@@ -56,8 +56,6 @@ export async function listDeudores(params) {
   `);
   const ids = q.recordset.map(r => String(r.ID_CLIENTE));
   const byClient = await getDebtsForClients(pool, ids);
-  const cinfo = await pool.query(`SELECT ID_CLIENTE, NOMBRE, DIRECCION, ZONA, TELEFONO FROM dbo.CLIENTES WHERE ID_CLIENTE IN (${ids.length ? ids.map((_,i)=>`@c${i}`).join(',') : "'__none__'"})`);
-  // simple second query easier
   const cmap = {};
   if (ids.length) {
     const req = pool.request();
