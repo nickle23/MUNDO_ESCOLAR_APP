@@ -15,13 +15,20 @@
     viewingHistory: false,
     activeRouteId: null,
     routeTotals: null,
+    rutasHoy: [],
+    routeDate: "",
+    isAdmin: false,
+    admin: { fecha: "", dashboard: null, deudas: [], movimientos: [], section: "dashboard", usuarios: [], vendedores: [], clientes: [] },
   };
 
   function setView(name) {
-    ["login", "route", "detail", "deudores"].forEach(v => qs(`#view-${v}`).classList.toggle("hidden", v !== name));
+    ["login", "route", "detail", "deudores", "admin"].forEach(v => { const el = qs(`#view-${v}`); if (el) el.classList.toggle("hidden", v !== name); });
     const logged = !!state.session;
+    const admin = !!state.isAdmin;
+    const adminBtn = qs("#btn-admin");
+    if (adminBtn) adminBtn.classList.toggle("hidden", !logged || !admin);
     qs("#btn-refresh").classList.toggle("hidden", !logged || name === "login");
-    qs("#btn-deudores").classList.toggle("hidden", !logged || name === "login");
+    qs("#btn-deudores").classList.toggle("hidden", !logged || name === "login" || admin);
     qs("#btn-logout").classList.toggle("hidden", !logged);
   }
 
@@ -33,6 +40,15 @@
     return !!state.viewingHistory && !!state.route && !!state.activeRouteId && String(state.route.idRuta) !== String(state.activeRouteId);
   }
 
+  function setRouteSection(sec, { skipLoad = false } = {}) {
+    state.routeSection = sec === "historial" ? "historial" : "hoy";
+    qsa(".route-nav-btn").forEach(b => b.classList.toggle("active", b.getAttribute("data-route-sec") === state.routeSection));
+    const hoy = qs("#route-sec-hoy"); const hist = qs("#route-sec-historial");
+    if (hoy) hoy.classList.toggle("hidden", state.routeSection !== "hoy");
+    if (hist) hist.classList.toggle("hidden", state.routeSection !== "historial");
+    if (state.routeSection === "historial" && !skipLoad) loadRouteHistory();
+  }
+
   const ROUTE_CACHE_KEY = "me_route_cache";
   function saveSession() {
     if (state.session) localStorage.setItem("me_session", JSON.stringify(state.session));
@@ -41,6 +57,7 @@
   function loadSession() {
     try { state.session = JSON.parse(localStorage.getItem("me_session") || "null"); } catch { state.session = null; }
     state.puedeCobrarDeudas = !!(state.session && state.session.usuario && state.session.usuario.puedeCobrarDeudas);
+    state.isAdmin = !!(state.session && state.session.usuario && String(state.session.usuario.rol || "").toUpperCase() === "ADMIN");
   }
   function saveRouteCache(res) {
     try { sessionStorage.setItem(ROUTE_CACHE_KEY, JSON.stringify({ ts: Date.now(), res })); } catch(e) {}
@@ -64,8 +81,10 @@
       if (!res || !res.ok) throw new Error(res && res.error || "PIN incorrecto o usuario inactivo.");
       state.session = { usuario: res.usuario, pin }; // PIN kept locally for simple auth; for mayor seguridad usar token emitido por backend
       state.puedeCobrarDeudas = !!(res.usuario && res.usuario.puedeCobrarDeudas);
+      state.isAdmin = String(res.usuario?.rol || "").toUpperCase() === "ADMIN";
       saveSession();
-      await loadRoute();
+      if (state.isAdmin) await loadAdminDashboard();
+      else await loadRoute();
     } catch (e) {
       qs("#login-error").textContent = e.message || String(e);
     } finally {
@@ -74,12 +93,14 @@
   }
 
   function logout() {
-    state.session = null; state.route = null; state.entregas = []; state.current = null; state.debtsByClient = {}; state.deudores = []; state.puedeCobrarDeudas = false; state.returnTo = "route"; state.routeHistory = []; state.viewingHistory = false; state.activeRouteId = null; state.routeTotals = null;
-    try { saveSession(); } catch (e) {}
+    state.session = null; state.route = null; state.entregas = []; state.current = null; state.debtsByClient = {}; state.deudores = []; state.puedeCobrarDeudas = false; state.returnTo = "route"; state.debtBackTo = "deudores"; state.routeHistory = []; state.viewingHistory = false; state.activeRouteId = null; state.routeTotals = null; state.rutasHoy = [];
+    state.isAdmin = false; state.admin = { fecha: "", dashboard: null, deudas: [], movimientos: [] };
+    try { saveSession(); sessionStorage.removeItem(ROUTE_CACHE_KEY); } catch (e) {}
     const pin = qs("#pin"); if (pin) pin.value = "";
     const hist = qs("#history-panel"); if (hist) hist.classList.add("hidden");
-    const search = qs("#search"); if (search) search.value = "";
+    const search = qs("#search"); if (search) search.value = ""; const fq=qs("#f-q"); if(fq) fq.value=""; const fe=qs("#f-estado"); if(fe) fe.value="";
     const totals = qs("#route-totals"); if (totals) { totals.classList.add("hidden"); totals.innerHTML = ""; }
+    const am = qs("#admin-msg"); if (am) { am.textContent = ""; am.className = "msg"; }
     qs("#subtitle").textContent = "Rutas y Cobranza";
     setView("login");
   }
@@ -88,9 +109,12 @@
     state.route = res.ruta || null;
     state.entregas = Array.isArray(res.entregas) ? res.entregas : [];
     state.routeTotals = res.totales || null;
+    if (Array.isArray(res.rutasHoy)) state.rutasHoy = res.rutasHoy;
+    else if (res.ruta) state.rutasHoy = [{ idRuta: res.ruta.idRuta, fecha: res.ruta.fecha, conductor: res.ruta.conductor, hoja: res.ruta.hoja, estado: res.ruta.estado, totalEntregas: state.entregas.length }];
     if (res.deudasPorCliente) state.debtsByClient = { ...state.debtsByClient, ...res.deudasPorCliente };
     state.activeRouteId = state.route ? state.route.idRuta : null;
-    state.viewingHistory = false;
+    if (state.route?.fecha) { state.routeDate = state.route.fecha; const de=qs("#route-date"); if(de) de.value = state.route.fecha; }
+    state.viewingHistory = String(state.routeDate || state.route?.fecha || todayISO()) !== String(todayISO());
     renderRoute();
     setView("route");
     if (silent) toast("Ruta actualizada");
@@ -99,7 +123,10 @@
   async function loadRoute(opts = {}) {
     if (!state.session) return setView("login");
     const silent = !!opts.silent;
-    const fecha = (window.APP_CONFIG.DEFAULT_DATE === "today" || !window.APP_CONFIG.DEFAULT_DATE) ? todayISO() : window.APP_CONFIG.DEFAULT_DATE;
+    const dateEl = qs("#route-date");
+    const fecha = opts.fecha || (dateEl && dateEl.value) || state.routeDate || ((window.APP_CONFIG.DEFAULT_DATE === "today" || !window.APP_CONFIG.DEFAULT_DATE) ? todayISO() : window.APP_CONFIG.DEFAULT_DATE);
+    state.routeDate = fecha;
+    if (dateEl && !dateEl.value) dateEl.value = fecha;
 
     // Carga rápida: muestra cache de sesión mientras llega la red
     if (!silent) {
@@ -115,7 +142,10 @@
     }
 
     try {
-      const res = await API.getRouteToday({ pin: state.session.pin, fecha });
+      const paramsReq = { pin: state.session.pin, fecha };
+      if (opts.idRuta) paramsReq.idRuta = opts.idRuta;
+      else if (state.activeRouteId && !opts.forceToday && !opts.fecha) paramsReq.idRuta = state.activeRouteId;
+      const res = await API.getRouteToday(paramsReq);
       if (!res || !res.ok) throw new Error(res && res.error || "No se pudo cargar la ruta.");
       saveRouteCache(res);
       applyRouteResponse(res, { silent });
@@ -137,6 +167,10 @@
   function isNoEntregaEstado(est) {
     const e = String(est || "").toUpperCase();
     return e === "REPROGRAMADO" || e === "RECHAZADO";
+  }
+
+  function isDebtOnly(e) {
+    return state.returnTo === "deudores" || String((e || state.current || {}).idEntrega || "").startsWith("DEUDA_");
   }
 
   function getRouteTotals() {
@@ -177,9 +211,10 @@
     const t = getRouteTotals();
     const finalizada = routeIsFinalizada();
     const viewing = isViewingHistory();
+    const isOldDate = String(state.route?.fecha || state.routeDate || todayISO()) !== String(todayISO());
     box.classList.remove("hidden");
     box.innerHTML = `
-      <div class="totals-title">${viewing ? "Resumen de lo recaudado (ruta anterior)" : (finalizada ? "Total recaudado (ruta finalizada)" : "Recaudado hasta ahora")}</div>
+      <div class="totals-title">${isOldDate ? "Resumen de lo recaudado (fecha anterior)" : (viewing ? "Resumen de lo recaudado (ruta anterior)" : (finalizada ? "Total recaudado (ruta finalizada)" : "Recaudado hasta ahora"))}</div>
       <div class="totals-grid">
         <div class="totals-cell"><span class="k">Bultos totales</span><strong>${esc(roundMoney(t.bultos))}</strong></div>
         <div class="totals-cell"><span class="k">Efectivo</span><strong>${money(t.totalEf)}</strong></div>
@@ -188,39 +223,59 @@
         <div class="totals-cell total"><span class="k">TOTAL GENERAL</span><strong>${money(t.general)}</strong></div>
       </div>
       <div class="totals-sub">
-        <span>Entregas: Efectivo ${money(t.ef)} · Yape ${money(t.ya)} · Transf. ${money(t.tr)} = <strong>${money(t.entregasTotal)}</strong></span>
+        <span>Pedidos: Efectivo ${money(t.ef)} · Yape ${money(t.ya)} · Transf. ${money(t.tr)} = <strong>${money(t.entregasTotal)}</strong></span>
         <span>Cobro deudas: Efectivo ${money(t.cobroEf)} · Yape ${money(t.cobroYa)} · Transf. ${money(t.cobroTr)} = <strong>${money(t.cobroTotal)}</strong></span>
       </div>`;
   }
 
   function renderRoute() {
     const r = state.route;
-    qs("#route-conductor").textContent = r ? (r.conductor || state.session.usuario.nombre || "-") : (state.session.usuario.nombre || "-");
-    qs("#route-fecha").textContent = r ? (r.fecha || todayISO()) : todayISO();
-    qs("#route-hoja").textContent = r ? `${r.hoja || ""} (${r.idRuta || ""})` : "No tienes una ruta asignada para hoy. Si crees que es un error, contacta a oficina.";
+    const setText = (id, txt) => { const el = qs("#" + id); if (el) el.textContent = txt; };
+
+    const pickerWrap = qs("#route-picker-wrap");
+    const picker = qs("#route-picker");
+    if (pickerWrap && picker) {
+      const rutasHoy = Array.isArray(state.rutasHoy) ? state.rutasHoy : [];
+      const showPicker = rutasHoy.length > 1;
+      pickerWrap.classList.toggle("hidden", !showPicker);
+      if (showPicker) {
+        picker.innerHTML = rutasHoy.map(rt => `<option value="${esc(rt.idRuta)}">${esc(rt.hoja || rt.idRuta)} · ${esc(rt.estado || "")} · ${esc(rt.totalEntregas || 0)} pedidos</option>`).join("");
+        if (r?.idRuta) picker.value = String(r.idRuta);
+      }
+    }
+
+    setText("route-conductor", r ? (r.conductor || state.session.usuario.nombre || "-") : (state.session.usuario.nombre || "-"));
+    setText("route-fecha", r ? (r.fecha || state.routeDate || todayISO()) : (state.routeDate || todayISO()));
+    setText("route-hoja", r ? `${r.hoja || ""} (${r.idRuta || ""})` : "No tienes una ruta asignada para esta fecha. Si crees que es un error, contacta a oficina.");
+
     const finalizada = routeIsFinalizada();
     const viewingHistory = isViewingHistory();
-    qs("#subtitle").textContent = r ? (viewingHistory ? "Ruta anterior (solo lectura)" : (finalizada ? "Ruta finalizada" : "Ruta del día")) : "Sin ruta";
+    const isOldDate = String(r?.fecha || state.routeDate || todayISO()) !== String(todayISO());
+    setText("subtitle", r ? (isOldDate ? "Ruta de fecha anterior (solo lectura)" : (finalizada ? "Ruta finalizada" : "Ruta del día")) : "Sin ruta para la fecha seleccionada");
+
     const st = qs("#route-status");
     if (st) {
-      if (viewingHistory) st.textContent = "Estás viendo una ruta anterior en modo solo consulta. No se pueden hacer modificaciones.";
-      else if (finalizada) st.textContent = "Ruta finalizada: ya no puedes modificar cobros de entregas. Solo queda disponible la consulta/cobro de deudores (si estás autorizado).";
+      if (isOldDate) st.textContent = "Estás viendo una ruta de una fecha anterior en modo solo consulta. No se pueden hacer modificaciones.";
+      else if (viewingHistory) st.textContent = "Estás viendo una ruta anterior en modo solo consulta. No se pueden hacer modificaciones.";
+      else if (finalizada) st.textContent = "Ruta finalizada: ya no puedes modificar cobros de pedidos. Solo queda disponible la consulta/cobro de deudores (si estás autorizado).";
       else st.textContent = "";
     }
+
     const btnFin = qs("#btn-finalizar-ruta");
     if (btnFin) {
-      btnFin.disabled = !r || finalizada || viewingHistory;
-      btnFin.textContent = viewingHistory ? "Solo lectura" : (finalizada ? "Ruta finalizada" : "Finalizar ruta");
+      btnFin.disabled = !r || finalizada || isOldDate || viewingHistory;
+      btnFin.textContent = isOldDate || viewingHistory ? "Solo lectura" : (finalizada ? "Ruta finalizada" : "Finalizar ruta");
     }
 
     const total = state.entregas.length;
-    const pagados = state.entregas.filter(e => ["PAGADO","ENTREGADO"].includes((e.estadoEntrega||"").toUpperCase())).length;
-    const creditos = state.entregas.filter(e => ["CREDITO","PARCIAL"].includes((e.estadoEntrega||"").toUpperCase())).length;
-    const reprogramados = state.entregas.filter(e => String(e.estadoEntrega||"").toUpperCase() === "REPROGRAMADO").length;
-    const rechazados = state.entregas.filter(e => String(e.estadoEntrega||"").toUpperCase() === "RECHAZADO").length;
+    const pagados = state.entregas.filter(e => ["PAGADO", "ENTREGADO"].includes((e.estadoEntrega || "").toUpperCase())).length;
+    const creditos = state.entregas.filter(e => ["CREDITO", "PARCIAL"].includes((e.estadoEntrega || "").toUpperCase())).length;
+    const reprogramados = state.entregas.filter(e => String(e.estadoEntrega || "").toUpperCase() === "REPROGRAMADO").length;
+    const rechazados = state.entregas.filter(e => String(e.estadoEntrega || "").toUpperCase() === "RECHAZADO").length;
     const pendientes = Math.max(0, total - pagados - creditos - reprogramados - rechazados);
-    qs("#route-summary").innerHTML = `
-      <span class="pill">Entregas: ${total}</span>
+    const rs = qs("#route-summary");
+    if (rs) rs.innerHTML = `
+      <span class="pill">Pedidos: ${total}</span>
       <span class="pill">Pagadas: ${pagados}</span>
       <span class="pill">Crédito/Parcial: ${creditos}</span>
       <span class="pill">Reprogramadas: ${reprogramados}</span>
@@ -232,22 +287,27 @@
   }
 
   function renderList() {
-    const q = (qs("#search").value || "").toLowerCase().trim();
+    const qEl = qs("#f-q") || qs("#search");
+    const estEl = qs("#f-estado");
+    const q = ((qEl && qEl.value) || "").toLowerCase().trim();
+    const fEst = ((estEl && estEl.value) || "").toUpperCase().trim();
     const items = state.entregas.filter(e => {
+      const est = String(e.estadoEntrega||"PENDIENTE").toUpperCase();
+      if (fEst && est !== fEst) return false;
       if (!q) return true;
       return `${e.cliente||""} ${e.direccion||""}`.toLowerCase().includes(q);
     });
-    const list = qs("#route-list");
+    const list = qs("#list") || qs("#route-list");
     const empty = qs("#route-empty");
     if (empty) {
       if (items.length === 0) {
-        empty.textContent = state.entregas.length === 0 ? "Hoy no se te asignaron entregas." : "No hay resultados para tu búsqueda.";
+        empty.textContent = state.entregas.length === 0 ? "No se te asignaron pedidos para esta fecha." : "No hay resultados para tu búsqueda.";
         empty.classList.remove("hidden");
       } else {
         empty.classList.add("hidden");
       }
     }
-    list.innerHTML = items.map(e => {
+    if(!list){return;} list.innerHTML = items.map(e => {
       const monto = e.montoCobrar != null ? e.montoCobrar : e.totMont;
       const pagado = e.totalPagadoHoy != null ? e.totalPagadoHoy : 0;
       const saldoCliente = (state.debtsByClient[e.idCliente] && state.debtsByClient[e.idCliente].saldoTotal) || e.saldoPendienteCliente || 0;
@@ -277,6 +337,7 @@
     return state.entregas.find(e => String(e.idEntrega || e.row) === String(id));
   }
 
+
   function applyDetailMode() {
     const isDebtMode = state.returnTo === "deudores";
     const routeReadOnly = isViewingHistory() && !isDebtMode;
@@ -284,67 +345,71 @@
     const canDebt = !!state.puedeCobrarDeudas && !routeReadOnly;
     const est = String(qs("#estado-entrega")?.value || "PENDIENTE").toUpperCase();
     const noEntrega = isNoEntregaEstado(est);
+    const tog = (id, hide) => { const el = qs("#"+id); if (el) el.classList.toggle("hidden", !!hide); };
+    const setDis = (id, dis) => { const el = qs("#"+id); if (el) el.disabled = !!dis; };
+    const setTxt = (id, txt) => { const el = qs("#"+id); if (el) el.textContent = txt; };
 
-    qs("#pago-card").classList.toggle("hidden", isDebtMode);
-    qs("#credito-card").classList.toggle("hidden", isDebtMode || noEntrega);
-    qs("#obs-card").classList.toggle("hidden", isDebtMode);
-    qs("#debts-card").classList.toggle("hidden", isDebtMode);
-    qs("#detail-monto-wrap").classList.toggle("hidden", isDebtMode);
-    qs("#detail-bultos-wrap").classList.toggle("hidden", isDebtMode);
-    qs("#detail-estado-wrap").classList.toggle("hidden", isDebtMode);
+    tog("pago-card", isDebtMode);
+    tog("credito-card", isDebtMode || noEntrega);
+    tog("obs-card", isDebtMode);
+    tog("debts-card", isDebtMode);
+    tog("detail-monto-wrap", isDebtMode);
+    tog("detail-bultos-wrap", isDebtMode);
+    tog("detail-estado-wrap", isDebtMode);
+    const agCard = qs("#agregados-card"); if (agCard) agCard.classList.toggle("hidden", isDebtMode || !state.isAdmin);
+    // Repartidor: mostrar desglose solo lectura si existe
+    const agRead = qs("#detail-agregados-readonly"); if (agRead) agRead.classList.toggle("hidden", isDebtMode || state.isAdmin);
 
-    qs("#cobro-deuda-card").classList.remove("hidden");
-    qs("#cobro-title").textContent = isDebtMode ? "Abonar deuda" : "Cobro de deudas anteriores";
-    qs("#cobro-subtitle").textContent = routeReadOnly
+    const cdc = qs("#cobro-deuda-card"); if (cdc) cdc.classList.remove("hidden");
+    setTxt("cobro-title", isDebtMode ? "Abonar deuda" : "Cobro de deudas anteriores");
+    setTxt("cobro-subtitle", routeReadOnly
       ? "Ruta anterior en solo lectura. No se pueden registrar cobros ni modificar datos."
       : (isDebtMode
         ? "Ingresa el pago y la app lo reparte automáticamente a las deudas más antiguas. Puedes ajustar un monto manualmente."
-        : "Ingresa el pago (Efectivo/Yape/Transferencia). Se reparte automáticamente a las deudas más antiguas; puedes ajustar montos manualmente.");
-    qs("#btn-save").textContent = isDebtMode ? "Registrar cobro de deuda" : (routeReadOnly ? "Solo lectura" : (routeIsFinalizada() ? "Ruta finalizada" : "Guardar y sincronizar"));
-    qs("#btn-save").disabled = isDebtMode ? !canDebt : locked;
-    qs("#cobro-no-deudas").classList.add("hidden");
-    qs("#cobro-deuda-body").classList.remove("hidden");
+        : "Ingresa el pago (Efectivo/Yape/Transferencia). Se reparte automáticamente a las deudas más antiguas; puedes ajustar montos manualmente."));
+    const bs = qs("#btn-save");
+    if (bs) { bs.textContent = isDebtMode ? "Registrar cobro de deuda" : (routeReadOnly ? "Solo lectura" : (routeIsFinalizada() ? "Ruta finalizada" : "Guardar y sincronizar")); bs.disabled = isDebtMode ? !canDebt : locked; }
+    tog("cobro-no-deudas", true);
+    const cdb = qs("#cobro-deuda-body"); if (cdb) cdb.classList.remove("hidden");
 
     const payDisabled = (!isDebtMode && locked) || (!isDebtMode && noEntrega);
-    ["p-efectivo","p-yape","p-transferencia","p-recibido","genera-deuda","vence-deuda"].forEach(id => {
-      const el = qs(`#${id}`); if (el) el.disabled = payDisabled;
-    });
-    ["estado-entrega","observacion"].forEach(id => {
-      const el = qs(`#${id}`); if (el) el.disabled = !isDebtMode && locked;
-    });
-    ["cd-efectivo","cd-yape","cd-transferencia","cd-recibido"].forEach(id => {
-      const el = qs(`#${id}`); if (el) el.disabled = !canDebt || (routeReadOnly && isDebtMode);
-    });
+    ["p-efectivo","p-yape","p-transferencia","p-recibido","genera-deuda","vence-deuda"].forEach(id => setDis(id, payDisabled));
+    ["estado-entrega","observacion"].forEach(id => setDis(id, !isDebtMode && locked));
+    ["cd-efectivo","cd-yape","cd-transferencia","cd-recibido"].forEach(id => setDis(id, !canDebt || (routeReadOnly && isDebtMode)));
   }
 
   async function openDetail(id, from = "route") {
     const e = findEntrega(id);
-    if (!e) return;
+    if (!e) { toast("No se encontró la entrega seleccionada.", 3500); return; }
     state.current = e;
     state.returnTo = from;
-    qs("#detail-cliente").textContent = e.cliente || "(Sin cliente)";
-    qs("#detail-meta").textContent = `${e.direccion || ""}${e.vend ? " · Vend: " + e.vend : ""} · ID Cliente: ${e.idCliente || "-"}`;
+    const dc=qs("#detail-cliente"); if(dc) dc.textContent = e.cliente || "(Sin cliente)";
+    const dm=qs("#detail-meta"); if(dm) dm.textContent = `${e.direccion || ""}${e.vend ? " · Vend: " + e.vend : ""} · ID Cliente: ${e.idCliente || "-"}`;
     const monto = e.montoCobrar != null ? e.montoCobrar : e.totMont;
-    qs("#detail-monto").textContent = money(monto);
+    const dmo=qs("#detail-monto"); if(dmo) dmo.textContent = money(monto);
     const bultosWrap = qs("#detail-bultos-wrap");
     if (bultosWrap) bultosWrap.classList.toggle("hidden", state.returnTo === "deudores");
     const bultosEl = qs("#detail-bultos");
     if (bultosEl) bultosEl.textContent = (e.totB != null && e.totB !== "") ? String(roundMoney(num(e.totB))) : "-";
-    qs("#detail-estado").innerHTML = badgeEstado(e.estadoEntrega || "PENDIENTE");
+    const de=qs("#detail-estado"); if(de) de.innerHTML = badgeEstado(e.estadoEntrega || "PENDIENTE");
 
-    qs("#p-efectivo").value = e.efectivo != null ? e.efectivo : "";
-    qs("#p-yape").value = e.yape != null ? e.yape : "";
-    qs("#p-transferencia").value = e.transferencia != null ? e.transferencia : "";
-    qs("#p-recibido").value = "";
-    qs("#observacion").value = e.observacion || "";
-    qs("#estado-entrega").value = (e.estadoEntrega || "PENDIENTE").toUpperCase();
-    qs("#vence-deuda").value = e.venceDeuda || "";
-    qs("#genera-deuda").checked = !!(e.deudaGeneradaHoy && Number(e.deudaGeneradaHoy) > 0) || (e.estadoEntrega || "").toUpperCase() === "CREDITO";
-    qs("#cd-efectivo").value = e.cobroDeudaEfectivo || "";
-    qs("#cd-yape").value = e.cobroDeudaYape || "";
-    qs("#cd-transferencia").value = e.cobroDeudaTransferencia || "";
-    qs("#cd-recibido").value = "";
-    qs("#save-msg").textContent = ""; qs("#save-msg").className = "msg";
+    const pe=qs("#p-efectivo"); if(pe) pe.value = e.efectivo != null ? e.efectivo : "";
+    const py=qs("#p-yape"); if(py) py.value = e.yape != null ? e.yape : "";
+    const pt=qs("#p-transferencia"); if(pt) pt.value = e.transferencia != null ? e.transferencia : "";
+    const pr=qs("#p-recibido"); if(pr) pr.value = "";
+    const ob=qs("#observacion"); if(ob) ob.value = e.observacion || "";
+    const ee=qs("#estado-entrega"); if(ee) ee.value = (e.estadoEntrega || "PENDIENTE").toUpperCase();
+    const vd=qs("#vence-deuda"); if(vd) vd.value = e.venceDeuda || "";
+    const gd=qs("#genera-deuda"); if(gd) gd.checked = !!(e.deudaGeneradaHoy && Number(e.deudaGeneradaHoy) > 0) || (e.estadoEntrega || "").toUpperCase() === "CREDITO";
+    const cde=qs("#cd-efectivo"); if(cde) cde.value = e.cobroDeudaEfectivo || "";
+    const cdy=qs("#cd-yape"); if(cdy) cdy.value = e.cobroDeudaYape || "";
+    const cdt=qs("#cd-transferencia"); if(cdt) cdt.value = e.cobroDeudaTransferencia || "";
+    const cdr=qs("#cd-recibido"); if(cdr) cdr.value = "";
+    const sm=qs("#save-msg"); if(sm){sm.textContent=""; sm.className="msg";}
+
+    const agData = { baseBultos: num(e.baseBultos ?? e.totB ?? 0), baseMonto: num(e.baseMonto ?? e.montoCobrar ?? e.totMont ?? 0), items: Array.isArray(e.agregados)?e.agregados:[], totB: e.totB, montoCobrar: e.montoCobrar, totMont: e.totMont };
+    if (typeof renderAgregadosUI === "function") renderAgregadosUI(agData);
+    renderAgregadosBreakdown({ baseBultos: agData.baseBultos, baseMonto: agData.baseMonto, items: agData.items, totalBultos: num(e.totB), totalMonto: num(e.montoCobrar ?? e.totMont) });
 
     applyDetailMode();
     updateCalcs();
@@ -386,7 +451,7 @@
   }
 
   function renderDeudores() {
-    const q = (qs("#search-deudores").value || "").toLowerCase().trim();
+    const q = ((qs("#f-deudor-q")?.value || qs("#search-deudores")?.value || "") || "").toLowerCase().trim();
     const items = state.deudores.filter(d => !q || `${d.clienteNombre||""} ${d.idCliente||""} ${d.direccion||""}`.toLowerCase().includes(q));
     qs("#deudores-empty").classList.toggle("hidden", items.length !== 0);
     const can = state.puedeCobrarDeudas;
@@ -420,8 +485,9 @@
     qs("#detail-estado").innerHTML = badgeEstado("CREDITO");
     ["p-efectivo","p-yape","p-transferencia","p-efectivo-recibido","cd-efectivo","cd-yape","cd-transferencia","cd-efectivo-recibido"].forEach(id => { const el = qs("#"+id); if (el) el.value = ""; });
     qs("#observacion").value = ""; qs("#estado-entrega").value = "PENDIENTE"; qs("#vence-deuda").value = ""; qs("#genera-deuda").checked = false;
-    qs("#save-msg").textContent = ""; qs("#save-msg").className = "msg";
+    const sm=qs("#save-msg"); if(sm){sm.textContent=""; sm.className="msg";}
     state.debtsByClient[d.idCliente] = { saldoTotal: d.saldoTotal, items: d.deudas || [] };
+    if (typeof renderAgregadosUI === "function") renderAgregadosUI({ baseBultos:0, baseMonto:0, items:[], totB:0, montoCobrar:0 });
     applyDetailMode();
     renderDebts(state.debtsByClient[d.idCliente]);
     updateCalcs();
@@ -431,8 +497,8 @@
   async function loadDebtsForCurrent() {
     const e = state.current;
     if (!e || !e.idCliente) {
-      qs("#debts-list").textContent = "Cliente sin ID_CLIENTE; no se pueden asociar deudas.";
-      qs("#cobro-deudas-list").textContent = "Sin deudas pendientes.";
+      const dl=qs("#debts-list"); if(dl) dl.textContent="Cliente sin ID_CLIENTE; no se pueden asociar deudas.";
+      const cdl=qs("#cobro-deudas-list"); if(cdl) cdl.textContent="Sin deudas pendientes.";
       return;
     }
     let data = state.debtsByClient[e.idCliente];
@@ -440,16 +506,16 @@
       renderDebts(data); // muestra cache inmediato, sin spinner
       return;
     }
-    qs("#debts-list").textContent = "Cargando...";
-    qs("#cobro-deudas-list").textContent = "Cargando...";
+    {const dl=qs("#debts-list"); if(dl) dl.textContent="Cargando...";}
+    {const cdl=qs("#cobro-deudas-list"); if(cdl) cdl.textContent="Cargando...";}
     try {
       const res = await API.getClientDebts({ pin: state.session.pin, idCliente: e.idCliente });
       data = (res && res.ok) ? { saldoTotal: res.saldoTotal || 0, items: res.deudas || [] } : { saldoTotal: 0, items: [] };
       state.debtsByClient[e.idCliente] = data;
       renderDebts(data);
     } catch (err) {
-      qs("#debts-list").textContent = "No se pudieron cargar las deudas.";
-      qs("#cobro-deudas-list").textContent = "No se pudieron cargar las deudas.";
+      {const dl=qs("#debts-list"); if(dl) dl.textContent="No se pudieron cargar las deudas.";}
+      {const cdl=qs("#cobro-deudas-list"); if(cdl) cdl.textContent="No se pudieron cargar las deudas.";}
     }
   }
 
@@ -561,28 +627,130 @@
     updateCalcs();
   }
 
+
+  function getAgregadosFromUI() {
+    const items = qsa(".ag-row").map((row, i) => ({
+      desc: (row.querySelector(".ag-desc")?.value || `Agregado ${i+1}`).trim(),
+      bultos: roundMoney(num(row.querySelector(".ag-bultos")?.value)),
+      monto: roundMoney(num(row.querySelector(".ag-monto")?.value)),
+    })).filter(it => it.desc || it.bultos > 0 || it.monto > 0);
+    const baseBultos = roundMoney(num(qs("#ag-base-bultos")?.value));
+    const baseMonto = roundMoney(num(qs("#ag-base-monto")?.value));
+    const addBultos = roundMoney(items.reduce((a,it)=>a+num(it.bultos),0));
+    const addMonto = roundMoney(items.reduce((a,it)=>a+num(it.monto),0));
+    return { baseBultos, baseMonto, items, addBultos, addMonto, totalBultos: roundMoney(baseBultos+addBultos), totalMonto: roundMoney(baseMonto+addMonto) };
+  }
+
+  function renderAgregadosUI(data = {}) {
+    const list = qs("#agregados-list"); if (!list) return;
+    list.innerHTML = "";
+    const items = Array.isArray(data.items) ? data.items : [];
+    items.forEach((it, idx) => addAgregadoRow(it, idx+1));
+    const bb=qs("#ag-base-bultos"); if(bb) bb.value = data.baseBultos ?? data.totB ?? "";
+    const bm=qs("#ag-base-monto"); if(bm) bm.value = data.baseMonto ?? data.montoCobrar ?? data.totMont ?? "";
+    updateAgregadosTotals();
+  }
+
+  function addAgregadoRow(item = {}, n) {
+    const list = qs("#agregados-list"); if (!list) return;
+    const idx = n || (qsa(".ag-row", list).length + 1);
+    const row = document.createElement("div");
+    row.className = "item ag-row";
+    row.innerHTML = `
+      <div class="grid2">
+        <div><label>Descripción</label><input class="ag-desc" value="${esc(item.desc || `Agregado ${idx}`)}" /></div>
+        <div><label>Bultos</label><input class="ag-bultos" type="number" step="0.01" min="0" value="${esc(item.bultos ?? "")}" /></div>
+        <div><label>Monto (S/)</label><input class="ag-monto" type="number" step="0.01" min="0" value="${esc(item.monto ?? "")}" /></div>
+        <div style="display:flex;align-items:flex-end"><button type="button" class="btn btn-light ag-remove">Quitar</button></div>
+      </div>`;
+    row.querySelector(".ag-remove").addEventListener("click", () => { row.remove(); updateAgregadosTotals(); });
+    ["ag-desc","ag-bultos","ag-monto"].forEach(cls => row.querySelector("."+cls).addEventListener("input", updateAgregadosTotals));
+    list.appendChild(row);
+  }
+
+  function renderAgregadosBreakdown(ag) {
+    const items = Array.isArray(ag?.items) ? ag.items : [];
+    const baseB = roundMoney(num(ag?.baseBultos));
+    const baseM = roundMoney(num(ag?.baseMonto));
+    const totalB = roundMoney(num(ag?.totalBultos));
+    const totalM = roundMoney(num(ag?.totalMonto));
+    const rows = [];
+    rows.push(`<div class="item" style="margin:0"><div class="item-head"><div><div class="item-name">Pedido original</div><div class="item-addr">Bultos: ${esc(baseB)} · Monto: ${money(baseM)}</div></div><span class="badge st-PENDIENTE">BASE</span></div></div>`);
+    items.forEach((it, idx) => {
+      rows.push(`<div class="item" style="margin:0"><div class="item-head"><div><div class="item-name">${esc(it.desc || `Agregado ${idx+1}`)}</div><div class="item-addr">Bultos: ${esc(roundMoney(num(it.bultos)))} · Monto: ${money(roundMoney(num(it.monto)))}</div></div><span class="badge st-REPROGRAMADO">AGREGADO ${idx+1}</span></div></div>`);
+    });
+    if (!items.length) rows.push(`<div class="item" style="margin:0"><div class="item-head"><div><div class="item-name">Sin agregados</div><div class="item-addr">Este pedido no tiene agregados registrados.</div></div></div></div>`);
+    rows.push(`<div class="item" style="margin:0;border-left-color:#0a6ed1"><div class="item-head"><div><div class="item-name">Total pedido</div><div class="item-addr">Bultos: ${esc(totalB)} · Monto: ${money(totalM)}</div></div><span class="badge st-PAGADO">TOTAL</span></div></div>`);
+    const html = rows.join("");
+    const box = qs("#detail-agregados-breakdown"); if (box) box.innerHTML = html;
+    const ro = qs("#detail-agregados-readonly-body"); if (ro) ro.innerHTML = html;
+  }
+
+  function updateAgregadosTotals() {
+    const ag = getAgregadosFromUI();
+    const set = (id,v) => { const el=qs("#"+id); if(el) el.textContent = v; };
+    set("ag-add-bultos", ag.addBultos);
+    set("ag-add-monto", money(ag.addMonto));
+    set("ag-total-bultos", ag.totalBultos);
+    set("ag-total-monto", money(ag.totalMonto));
+    const e = state.current;
+    if (e && state.isAdmin && !isDebtOnly(e)) {
+      e.montoCobrar = ag.totalMonto; e.totB = ag.totalBultos; e.baseBultos = ag.baseBultos; e.baseMonto = ag.baseMonto; e.agregados = ag.items;
+      const tot = qs("#detail-monto"); if (tot) tot.textContent = money(ag.totalMonto);
+      const bul = qs("#detail-bultos"); if (bul) bul.textContent = ag.totalBultos;
+      const info = qs("#detail-agregados-info");
+      if (info) {
+        const has = ag.items.length || ag.baseBultos || ag.baseMonto;
+        info.textContent = has ? `Original: ${money(ag.baseMonto)} / ${ag.baseBultos} bultos | Agregados: ${money(ag.addMonto)} / ${ag.addBultos} bultos` : "";
+        info.classList.toggle("hidden", !has);
+      }
+      renderAgregadosBreakdown(ag);
+      updateCalcs();
+    } else if (e) {
+      renderAgregadosBreakdown({
+        baseBultos: num(e.baseBultos ?? e.totB), baseMonto: num(e.baseMonto ?? e.montoCobrar ?? e.totMont),
+        items: Array.isArray(e.agregados)?e.agregados:[], totalBultos: num(e.totB), totalMonto: num(e.montoCobrar ?? e.totMont)
+      });
+    }
+  }
+
   function updateCalcs() {
     const e = state.current || {};
     const est = String(qs("#estado-entrega")?.value || "PENDIENTE").toUpperCase();
     const noEntrega = isNoEntregaEstado(est);
+    const isDebtMode = state.returnTo === "deudores";
     if (noEntrega) {
       ["p-efectivo","p-yape","p-transferencia","p-recibido"].forEach(id => { const el = qs(`#${id}`); if (el) el.value = ""; });
       const gd = qs("#genera-deuda"); if (gd) gd.checked = false;
       const vd = qs("#vence-deuda"); if (vd) vd.value = "";
     }
+    const ag = (!isDebtMode && typeof getAgregadosFromUI === "function" && qs("#ag-base-monto")) ? getAgregadosFromUI() : null;
+    if (ag) { e.montoCobrar = ag.totalMonto; e.totB = ag.totalBultos; e.baseBultos = ag.baseBultos; e.baseMonto = ag.baseMonto; e.agregados = ag.items; }
     const monto = roundMoney(num(e.montoCobrar != null ? e.montoCobrar : e.totMont));
-    const ef = num(qs("#p-efectivo").value);
-    const ya = num(qs("#p-yape").value);
-    const tr = num(qs("#p-transferencia").value);
+    const ef = num(qs("#p-efectivo")?.value);
+    const ya = num(qs("#p-yape")?.value);
+    const tr = num(qs("#p-transferencia")?.value);
     const total = roundMoney(ef + ya + tr);
     const saldo = noEntrega ? 0 : Math.max(0, roundMoney(monto - total));
 
     const calcMonto = qs("#calc-monto");
     if (calcMonto) calcMonto.textContent = money(monto);
-    qs("#calc-total").textContent = money(total);
+    const totalEl = qs("#calc-total"); if (totalEl) totalEl.textContent = money(total);
     const saldoEl = qs("#calc-saldo");
-    saldoEl.textContent = money(saldo);
-    saldoEl.className = saldo > 0 ? "text-danger" : "text-success";
+    if (saldoEl) { saldoEl.textContent = money(saldo); saldoEl.className = saldo > 0 ? "text-danger" : "text-success"; }
+
+    const gd = qs("#genera-deuda");
+    const cf = qs("#credito-fields");
+    const shouldDebt = !noEntrega && !!gd && gd.checked && saldo > 0.009;
+    if (cf) cf.classList.toggle("hidden", !shouldDebt);
+    if (gd && !noEntrega && saldo <= 0.009) { gd.checked = false; }
+    if (shouldDebt) {
+      const vd = qs("#vence-deuda");
+      if (vd && !vd.value) {
+        const d = new Date(); d.setDate(d.getDate()+7);
+        vd.value = d.toISOString().slice(0,10);
+      }
+    }
 
     const recibido = num(qs("#p-recibido") && qs("#p-recibido").value);
     const vueltoWrap = qs("#calc-vuelto-wrap");
@@ -601,15 +769,11 @@
       }
     }
 
-    qs("#credito-fields").classList.toggle("hidden", !(qs("#genera-deuda").checked && saldo > 0 && !noEntrega));
-    if (saldo <= 0 || noEntrega) { const gd = qs("#genera-deuda"); if (gd) gd.checked = false; }
-
-    const cdEf = num(qs("#cd-efectivo").value);
-    const cdYa = num(qs("#cd-yape").value);
-    const cdTr = num(qs("#cd-transferencia").value);
+    const cdEfEl=qs("#cd-efectivo"), cdYaEl=qs("#cd-yape"), cdTrEl=qs("#cd-transferencia");
+    const cdEf = num(cdEfEl && cdEfEl.value);
+    const cdYa = num(cdYaEl && cdYaEl.value);
+    const cdTr = num(cdTrEl && cdTrEl.value);
     const cobro = roundMoney(cdEf + cdYa + cdTr);
-
-    // Autorreparto: el pago se distribuye a deudas más antiguas; montos manuales se respetan
     autoAllocateDebts();
 
     const cdMontoInputs = qsa(".cd-monto");
@@ -633,7 +797,7 @@
     const exceso = Math.max(0, roundMoney(cobro - selTotal));
     const selEl = qs("#calc-deuda-seleccionado");
     if (selEl) selEl.textContent = money(selTotal);
-    qs("#calc-cobro-deuda").textContent = money(cobro);
+    const cc=qs("#calc-cobro-deuda"); if(cc) cc.textContent = money(cobro);
     const faltaEl = qs("#calc-deuda-falta");
     if (faltaEl) {
       if (selTotal > 0 && exceso > 0) {
@@ -645,7 +809,8 @@
       }
     }
 
-    const cdRecibido = num(qs("#cd-recibido") && qs("#cd-recibido").value);
+    const cdRecibidoEl = qs("#cd-recibido");
+    const cdRecibido = num(cdRecibidoEl && cdRecibidoEl.value);
     const cdVueltoWrap = qs("#calc-deuda-vuelto-wrap");
     if (cdVueltoWrap) {
       const baseAbono = selTotal > 0 ? selTotal : cobro;
@@ -675,17 +840,17 @@
     if (routeIsFinalizada() && state.returnTo !== "deudores") {
       msg.textContent = "La ruta está finalizada. No se pueden modificar cobros de entregas."; msg.classList.add("err"); return;
     }
-    const estadoEntrega = String(qs("#estado-entrega").value || "PENDIENTE").toUpperCase();
+    const estadoEntrega = String(qs("#estado-entrega")?.value || "PENDIENTE").toUpperCase();
     const noEntrega = isNoEntregaEstado(estadoEntrega);
     const monto = num(e.montoCobrar != null ? e.montoCobrar : e.totMont);
     const pago = noEntrega
       ? { efectivo: 0, yape: 0, transferencia: 0 }
-      : { efectivo: num(qs("#p-efectivo").value), yape: num(qs("#p-yape").value), transferencia: num(qs("#p-transferencia").value) };
+      : { efectivo: num(qs("#p-efectivo")?.value), yape: num(qs("#p-yape")?.value), transferencia: num(qs("#p-transferencia")?.value) };
     const totalPagado = +(pago.efectivo + pago.yape + pago.transferencia).toFixed(2);
     const saldo = noEntrega ? 0 : Math.max(0, +(monto - totalPagado).toFixed(2));
     const generaDeuda = !noEntrega && qs("#genera-deuda").checked && saldo > 0;
-    const vence = qs("#vence-deuda").value;
-    if (noEntrega && !String(qs("#observacion").value || "").trim()) {
+    const vence = qs("#vence-deuda")?.value || "";
+    if (noEntrega && !String(qs("#observacion")?.value || "").trim()) {
       msg.textContent = estadoEntrega === "REPROGRAMADO" ? "Indica el motivo/fecha acordada para reprogramar." : "Indica el motivo por el que el cliente rechazó el pedido.";
       msg.classList.add("err"); return;
     }
@@ -700,7 +865,7 @@
       return { idDeuda, monto: +montoAbono.toFixed(2) };
     }).filter(x => x.monto > 0);
     const totalAbonoSel = +seleccion.reduce((a,b)=>a+b.monto,0).toFixed(2);
-    const cobroMet = { efectivo: num(qs("#cd-efectivo").value), yape: num(qs("#cd-yape").value), transferencia: num(qs("#cd-transferencia").value) };
+    const cobroMet = { efectivo: num(qs("#cd-efectivo")?.value), yape: num(qs("#cd-yape")?.value), transferencia: num(qs("#cd-transferencia")?.value) };
     const totalCobroMet = +(cobroMet.efectivo + cobroMet.yape + cobroMet.transferencia).toFixed(2);
     if (totalAbonoSel > 0 && !state.puedeCobrarDeudas) {
       msg.textContent = "No tienes autorización para cobrar deudas. Solicita autorización al administrador."; msg.classList.add("err"); return;
@@ -725,8 +890,8 @@
         if (!res || !res.ok) throw new Error(res && res.error || "No se pudo registrar el cobro de deuda.");
         msg.textContent = "Cobro de deuda registrado correctamente."; msg.classList.add("ok");
         toast("Cobro registrado");
-        await loadDeudores();
-        setView("deudores");
+        if (state.debtBackTo === "admin") { await loadAdminDashboard(); await loadAdminSection("deudas"); setView("admin"); }
+        else { await loadDeudores(); setView("deudores"); }
       } catch (err) {
         msg.textContent = err.message || String(err); msg.classList.add("err");
       } finally {
@@ -736,6 +901,13 @@
       return;
     }
 
+    const agSrc = (!noEntrega && typeof getAgregadosFromUI === "function" && qs("#ag-base-monto")) ? getAgregadosFromUI() : { totalMonto: roundMoney(monto), totalBultos: roundMoney(num(e.totB)), baseBultos: roundMoney(num(e.baseBultos ?? e.totB)), baseMonto: roundMoney(num(e.baseMonto ?? monto)), items: Array.isArray(e.agregados)?e.agregados:[] };
+    const ag = state.isAdmin ? agSrc : { totalMonto: roundMoney(num(e.montoCobrar != null ? e.montoCobrar : e.totMont)), totalBultos: roundMoney(num(e.totB)), baseBultos: roundMoney(num(e.baseBultos ?? e.totB)), baseMonto: roundMoney(num(e.baseMonto ?? (e.montoCobrar!=null?e.montoCobrar:e.totMont))), items: Array.isArray(e.agregados)?e.agregados:[] };
+    const montoFinal = roundMoney(ag.totalMonto);
+    const totBFinal = roundMoney(ag.totalBultos);
+    const totalPagadoFinal = noEntrega ? 0 : roundMoney(num(pago.efectivo)+num(pago.yape)+num(pago.transferencia));
+    const saldoFinal = noEntrega ? 0 : Math.max(0, roundMoney(montoFinal - totalPagadoFinal));
+    const generaDeudaFinal = !noEntrega && qs("#genera-deuda").checked && saldoFinal > 0;
     const payload = {
       pin: state.session.pin,
       idUsuario: state.session.usuario.id,
@@ -746,16 +918,21 @@
         row: e.row,
         idCliente: e.idCliente || "",
         cliente: e.cliente || "",
-        montoCobrar: monto,
+        montoCobrar: montoFinal,
+        totB: totBFinal,
+        baseBultos: roundMoney(ag.baseBultos),
+        baseMonto: roundMoney(ag.baseMonto),
+        agregados: ag.items || []
       },
       pagoHoy: pago,
-      totalPagadoHoy: totalPagado,
-      generaDeuda: generaDeuda,
-      deudaNueva: generaDeuda ? { monto: saldo, vencimiento: vence } : null,
+      totalPagadoHoy: totalPagadoFinal,
+      generaDeuda: generaDeudaFinal,
+      deudaNueva: generaDeudaFinal ? { monto: saldoFinal, vencimiento: vence } : null,
       cobroDeudas: seleccion,
       cobroDeudasMetodos: cobroMet,
       estadoEntrega: estadoEntrega,
-      observacion: qs("#observacion").value || ""
+      observacion: qs("#observacion")?.value || "",
+      adminEdit: state.returnTo === "admin" && !!state.isAdmin
     };
 
     try {
@@ -765,10 +942,15 @@
       if (!res || !res.ok) throw new Error(res && res.error || "No se pudo guardar.");
       msg.textContent = "Guardado y sincronizado correctamente."; msg.classList.add("ok");
       toast("Guardado correctamente");
-      // actualizar estado local básico y recargar ruta para reflejar maestro/saldos
-      await loadRoute();
-      // volver a la ruta
-      setView("route");
+      if (state.debtsByClient[e.idCliente]) delete state.debtsByClient[e.idCliente];
+      if (state.returnTo === "admin") {
+        await loadAdminDashboard();
+        await loadAdminRouteDetail(state.route?.idRuta);
+        setView("admin");
+      } else {
+        await loadRoute();
+        setView("route");
+      }
     } catch (err) {
       msg.textContent = err.message || String(err); msg.classList.add("err");
       toast("Error al guardar", 3000);
@@ -778,14 +960,18 @@
     }
   }
 
-  async function loadRouteHistory() {
+  let _historyReq = 0;
+  async function loadRouteHistory(opts = {}) {
     if (!state.session) return;
+    if (!opts.keepSection) setRouteSection("historial", { skipLoad: true });
     const panel = qs("#history-panel");
     const list = qs("#history-list");
-    panel.classList.remove("hidden");
-    list.innerHTML = `<span class="muted small">Cargando rutas...</span>`;
+    if (panel) panel.classList.remove("hidden");
+    const reqId = ++_historyReq;
+    if (!opts.silent) list.innerHTML = `<span class="muted small">Cargando rutas...</span>`;
     try {
       const res = await API.listRoutes({ pin: state.session.pin, limit: 20 });
+      if (reqId !== _historyReq) return;
       if (!res || !res.ok) throw new Error(res && res.error || "No se pudo cargar el historial de rutas.");
       state.routeHistory = Array.isArray(res.rutas) ? res.rutas : [];
       if (!state.routeHistory.length) { list.innerHTML = `<span class="muted small">No hay rutas anteriores.</span>`; return; }
@@ -802,7 +988,7 @@
       }).join("");
       qsa("[data-hist]").forEach(btn => btn.addEventListener("click", () => openHistoricalRoute(btn.getAttribute("data-hist"))));
     } catch (e) {
-      list.innerHTML = `<span class="msg err">${esc(e.message || String(e))}</span>`;
+      if (reqId === _historyReq) list.innerHTML = `<span class="msg err">${esc(e.message || String(e))}</span>`;
     }
   }
 
@@ -816,37 +1002,969 @@
       state.entregas = Array.isArray(res.entregas) ? res.entregas : [];
       state.routeTotals = res.totales || null;
       if (res.deudasPorCliente) state.debtsByClient = { ...state.debtsByClient, ...res.deudasPorCliente };
-      state.viewingHistory = String(idRuta) !== String(state.activeRouteId || "");
+      state.viewingHistory = String(idRuta) !== String(state.activeRouteId || "") || String(res.ruta?.fecha || "") !== String(todayISO());
+      setRouteSection("hoy", { skipLoad: true });
       renderRoute();
       setView("route");
-      loadRouteHistory(); // refresca estado "Viendo" sin bloquear
+      loadRouteHistory({ silent: true, keepSection: true });
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      toast(state.viewingHistory ? "Ruta histórica cargada (solo lectura)" : "Ruta activa cargada", 1800);
     } catch (e) {
       toast(e.message || String(e), 4000);
     } finally { showLoading(false); }
   }
 
   async function backToActiveRoute() {
-    qs("#history-panel").classList.add("hidden");
-    if (isViewingHistory()) await loadRoute();
+    setRouteSection("hoy", { skipLoad: true });
+    const t = todayISO(); const de = qs("#route-date"); if (de) de.value = t; state.routeDate = t;
+    if (isViewingHistory()) await loadRoute({ forceToday: true, fecha: t, idRuta: null });
+    else await loadRoute({ fecha: t, idRuta: null, forceToday: true });
+  }
+
+  // ===== ADMIN =====
+  function adminFecha() {
+    const el = qs("#admin-fecha");
+    const v = el && el.value ? el.value : (state.admin.fecha || todayISO());
+    if (el && !el.value) el.value = v;
+    state.admin.fecha = v;
+    return v;
+  }
+
+  function setAdminSection(sec) {
+    const allowed = ["dashboard","rutas","clientes","usuarios","deudas","vendedores"];
+    state.admin.section = allowed.includes(sec) ? sec : "dashboard";
+    qsa(".admin-nav-btn[data-admin-sec]").forEach(b => b.classList.toggle("active", b.getAttribute("data-admin-sec") === state.admin.section));
+    qsa(".admin-section").forEach(el => el.classList.toggle("hidden", el.id !== `admin-sec-${state.admin.section}`));
+  }
+
+  async function loadAdminSection(sec, opts = {}) {
+    if (!state.session || !state.isAdmin) return;
+    if (sec) setAdminSection(sec);
+    const current = state.admin.section;
+    const msg = qs("#admin-msg");
+    if (msg && !opts.silent) { msg.textContent = "Cargando..."; msg.className = "msg muted"; }
+    try {
+      if (current === "dashboard") {
+        if (!opts.silent) showLoading(true);
+        const res = await API.adminDashboard({ pin: state.session.pin, fecha: adminFecha() });
+        if (!res || !res.ok) throw new Error(res?.error || "No se pudo cargar el panel admin.");
+        state.admin.dashboard = res; renderAdminDashboard(res);
+      } else if (current === "deudas") {
+        await Promise.all([loadAdminDeudas(opts), loadAdminMovimientos(opts)]);
+      } else if (current === "usuarios") {
+        await loadAdminUsuarios(opts);
+      } else if (current === "clientes") {
+        await Promise.all([loadAdminVendedores({ silent: true }), loadAdminClientes(opts)]);
+      } else if (current === "vendedores") {
+        await loadAdminVendedores(opts);
+      } else if (current === "rutas") {
+        await Promise.all([loadAdminUsuarios({ silent: true }), loadAdminClientes({ silent: true }), loadAdminVendedores({ silent: true })]);
+        ensureAdminRouteForm();
+      }
+      if (msg && !opts.silent) { msg.textContent = "Listo."; msg.className = "msg ok"; }
+    } catch (e) {
+      if (msg) { msg.textContent = e.message || String(e); msg.className = "msg err"; }
+      if (!opts.silent) toast(e.message || String(e), 4000);
+    } finally { if (!opts.silent) showLoading(false); }
+  }
+
+  function renderAdminDashboard(res) {
+    const sum = qs("#admin-summary");
+    const tot = qs("#admin-totals");
+    const rutas = Array.isArray(res.rutas) ? res.rutas : [];
+    const cob = res.cobrosHoy || {};
+    const deu = res.resumenDeudas || {};
+    const totalRecaudado = roundMoney(rutas.reduce((a,r)=>a+num(r.recaudado),0));
+    const totalMonto = roundMoney(rutas.reduce((a,r)=>a+num(r.montoTotal),0));
+    const totalBultos = roundMoney(rutas.reduce((a,r)=>a+num(r.totalBultos),0));
+    if (sum) sum.innerHTML = `
+      <div class="sum-item"><div class="n">${rutas.length}</div><div class="t">Rutas</div></div>
+      <div class="sum-item"><div class="n">${money(totalRecaudado)}</div><div class="t">Recaudado</div></div>
+      <div class="sum-item"><div class="n">${money(totalMonto)}</div><div class="t">Monto rutas</div></div>
+      <div class="sum-item"><div class="n">${esc(totalBultos)}</div><div class="t">Bultos</div></div>
+      <div class="sum-item"><div class="n">${money(deu.saldoTotal||0)}</div><div class="t">Deuda pendiente</div></div>
+    `;
+    if (tot) {
+      tot.classList.remove("hidden");
+      tot.innerHTML = `
+        <h4>Resumen cobros del día</h4>
+        <div class="totals-grid">
+          <div class="totals-cell"><span class="k">Efectivo</span><strong>${money(cob.efectivo)}</strong></div>
+          <div class="totals-cell"><span class="k">Yape</span><strong>${money(cob.yape)}</strong></div>
+          <div class="totals-cell"><span class="k">Transferencia</span><strong>${money(cob.transferencia)}</strong></div>
+          <div class="totals-cell total"><span class="k">Total</span><strong>${money(cob.total)}</strong></div>
+        </div>`;
+    }
+    const list = qs("#admin-rutas");
+    if (list) {
+      if (!rutas.length) { list.innerHTML = `<div class="empty card" style="margin:0">No hay rutas para la fecha.</div>`; }
+      else list.innerHTML = rutas.map(r => `
+        <div class="item">
+          <div class="item-head">
+            <div><div class="item-name">${esc(r.conductor||r.idUsuario||"-")} · ${esc(r.hoja||r.idRuta)}</div>
+            <div class="item-addr">${esc(r.fecha||"")} · ${esc(r.estado||"")} · ${esc(r.totalEntregas||0)} entregas</div></div>
+            <div class="item-actions"><button class="btn btn-light" data-admin-print-route="${esc(r.idRuta)}">🖨 Imprimir</button><button class="btn btn-light" data-admin-route="${esc(r.idRuta)}">Ver</button></div>
+          </div>
+          <div class="item-meta">
+            <div><span class="label">Recaudado:</span> <strong>${money(r.recaudado)}</strong></div>
+            <div><span class="label">Monto:</span> <strong>${money(r.montoTotal)}</strong></div>
+          </div>
+        </div>`).join("");
+      qsa("[data-admin-route]", list).forEach(btn => btn.addEventListener("click", () => loadAdminRouteDetail(btn.getAttribute("data-admin-route"))));
+      qsa("[data-admin-print-route]", list).forEach(btn => btn.addEventListener("click", async () => {
+        const idRuta = btn.getAttribute("data-admin-print-route");
+        try { showLoading(true); const res = await API.adminRouteDetail({ pin: state.session.pin, idRuta }); if (!res?.ok) throw new Error(res?.error||"No se pudo cargar ruta"); printRouteSheet(res.ruta, res.entregas); }
+        catch(e){ toast(e.message||String(e), 3500); } finally { showLoading(false); }
+      }));
+    }
+  }
+
+  async function loadAdminRouteDetail(idRuta) {
+    const box = qs("#admin-route-detail");
+    if (!idRuta || !box) return;
+    box.innerHTML = `<span class="muted small">Cargando detalle...</span>`;
+    try {
+      const res = await API.adminRouteDetail({ pin: state.session.pin, idRuta });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudo cargar detalle.");
+      const r = res.ruta || {};
+      const ents = Array.isArray(res.entregas) ? res.entregas : [];
+      state.adminRouteDetail = { ruta: r, entregas: ents };
+      box.innerHTML = `
+        <div class="detail-head" style="margin-bottom:8px">
+          <div style="flex:1">
+            <div><strong>${esc(r.conductor||"")}</strong> · ${esc(r.fecha||"")} · ${esc(r.estado||"")} · ${esc(r.hoja||"")}</div>
+            <div class="muted small">Ruta: ${esc(r.idRuta||"")} · Pedidos: ${ents.length}</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-light" id="btn-admin-print-ruta">Imprimir ruta</button><button class="btn btn-primary" id="btn-admin-add-ent-ruta">+ Agregar pedido</button></div>
+        </div>
+        <div id="admin-add-ent-wrap" class="card hidden" style="margin:10px 0;padding:12px;background:var(--light)">
+          <h3 style="margin:0 0 8px">Nuevo pedido en esta ruta</h3>
+          <div class="grid2">
+            <div><label>Buscar cliente</label><input id="adm-re-q" placeholder="Nombre, ID, dirección..." /></div>
+            <div style="display:flex;align-items:flex-end"><button class="btn btn-light btn-block" id="btn-adm-re-buscar">Buscar</button></div>
+          </div>
+          <div id="adm-re-sug" class="list mt"></div>
+          <div class="grid2 mt">
+            <div><label>Cliente</label><input id="adm-re-cliente" /></div>
+            <div><label>ID Cliente (auto si vacío)</label><input id="adm-re-idcliente" /></div>
+            <div><label>Dirección</label><input id="adm-re-dir" /></div>
+            <div><label>Zona</label><input id="adm-re-zona" /></div>
+            <div><label>Bultos original</label><input id="adm-re-bultos" type="number" min="0" step="0.01" /></div>
+            <div><label>Monto original (S/)</label><input id="adm-re-monto" type="number" min="0" step="0.01" /></div>
+          </div>
+          <div class="mt">
+            <div class="detail-head" style="margin-bottom:6px"><label style="margin:0">Agregados (opcional)</label><button class="btn-back" type="button" id="btn-adm-re-add-ag">+ Agregado</button></div>
+            <div id="adm-re-ag-list" class="list"></div>
+            <div class="muted small mt">Total = original + agregados. <strong id="adm-re-total-preview">Total: S/ 0.00 / 0 bultos</strong></div>
+          </div>
+          <div class="mt"><label>Observación</label><input id="adm-re-obs" /></div>
+          <div class="item-actions mt"><button class="btn btn-primary" id="btn-adm-re-save">Guardar pedido</button><button class="btn btn-light" id="btn-adm-re-cancel">Cancelar</button></div>
+          <div id="adm-re-msg" class="msg"></div>
+        </div>
+        <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Cliente</th><th>Pedido original</th><th>Agregados</th><th>Total bultos</th><th>Total monto</th><th>Pagado</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>
+          ${ents.map(e => {
+            const agItems = Array.isArray(e.agregados) ? e.agregados : [];
+            const baseB = Number(e.baseBultos ?? e.totB ?? 0);
+            const baseM = Number(e.baseMonto ?? e.montoCobrar ?? e.totMont ?? 0);
+            const agText = agItems.length ? agItems.map((a,i)=>`${esc(a.desc||`Agregado ${i+1}`)} (${esc(Number(a.bultos||0))} b / S/ ${Number(a.monto||0).toFixed(2)})`).join("<br>") : '<span class="muted small">Sin agregados</span>';
+            const rid = esc(e.idEntrega);
+            return `<tr>
+            <td>${esc(e.cliente||"-")}<div class="muted small">${esc(e.direccion||"")}</div><div class="muted small">ID: ${esc(e.idCliente||"-")}</div></td>
+            <td><div>${esc(baseB)} b</div><div class="muted small">S/ ${baseM.toFixed(2)}</div></td>
+            <td style="min-width:220px">${agText}</td>
+            <td><strong>${esc(e.totB)}</strong></td><td><strong>${money(e.montoCobrar)}</strong></td><td>${money(e.totalPagadoHoy)}</td><td>${esc(e.estadoEntrega||"")}</td>
+            <td><div class="item-actions"><button class="btn btn-light btn-small" data-admin-inline-ent="${rid}">Editar pedido</button><button class="btn btn-light btn-small" data-admin-edit-ent="${rid}">Abrir detalle</button><button class="btn btn-danger btn-small" data-admin-del-ent="${rid}">Eliminar</button></div></td>
+          </tr>
+          <tr id="adm-inline-row-${rid}" class="hidden"><td colspan="8">
+            <div class="card adm-inline-panel" style="margin:8px 0;padding:12px;">
+              <div class="grid3">
+                <div><label>Cliente</label><input id="adm-ie-cliente-${rid}" value="${esc(e.cliente||"")}" /></div>
+                <div><label>Dirección</label><input id="adm-ie-dir-${rid}" value="${esc(e.direccion||"")}" /></div>
+                <div><label>Zona</label><input id="adm-ie-zona-${rid}" value="${esc(e.zona||"")}" /></div>
+                <div><label>Bultos original</label><input id="adm-ie-bb-${rid}" type="number" step="0.01" min="0" value="${esc(baseB)}" /></div>
+                <div><label>Monto original S/</label><input id="adm-ie-bm-${rid}" type="number" step="0.01" min="0" value="${esc(baseM)}" /></div>
+                <div><label>Observación</label><input id="adm-ie-obs-${rid}" value="${esc(e.observacion||"")}" /></div>
+              </div>
+              <div class="mt"><div class="detail-head" style="margin-bottom:6px"><label style="margin:0">Agregados</label><button class="btn-back" type="button" data-adm-ie-add-ag="${rid}">+ Agregado</button></div><div id="adm-ie-ag-${rid}" class="list"></div></div>
+              <div class="muted small mt" id="adm-ie-total-${rid}"></div>
+              <div class="item-actions mt"><button class="btn btn-primary btn-small" data-adm-ie-save="${rid}">Guardar pedido</button><button class="btn btn-light btn-small" data-adm-ie-cancel="${rid}">Cancelar</button></div>
+              <div class="msg" id="adm-ie-msg-${rid}"></div>
+            </div>
+          </td></tr>`; }).join("") || `<tr><td colspan="8">Sin pedidos</td></tr>`}
+        </tbody></table></div>`;
+      qs("#btn-admin-print-ruta")?.addEventListener("click", () => printRouteSheet(r, ents));
+      const wrap = qs("#admin-add-ent-wrap");
+      const calcAdmReTotal = () => {
+        const baseB=num(qs("#adm-re-bultos")?.value), baseM=num(qs("#adm-re-monto")?.value);
+        let addB=0, addM=0; qsa("#adm-re-ag-list .adm-re-ag-row").forEach(r=>{ addB+=num(r.querySelector('.a-b')?.value); addM+=num(r.querySelector('.a-m')?.value); });
+        const el=qs("#adm-re-total-preview"); if(el) el.textContent = `Total: ${money(baseM+addM)} / ${roundMoney(baseB+addB)} bultos`;
+      };
+      const addAdmReAgRow = (item={}) => {
+        const list=qs("#adm-re-ag-list"); if(!list) return;
+        const row=document.createElement("div"); row.className="item adm-re-ag-row"; row.style.padding="10px";
+        row.innerHTML=`<div class="grid3"><div><label>Descripción</label><input class="a-d" value="${esc(item.desc||'')}" placeholder="Agregado"></div><div><label>Bultos</label><input class="a-b" type="number" min="0" step="0.01" value="${esc(item.bultos??'')}"></div><div><label>Monto S/</label><input class="a-m" type="number" min="0" step="0.01" value="${esc(item.monto??'')}"></div></div><div class="item-actions"><button type="button" class="btn btn-danger btn-small a-rm">Quitar</button></div>`;
+        row.querySelector(".a-rm").addEventListener("click", ()=>{ row.remove(); calcAdmReTotal(); });
+        row.querySelectorAll("input").forEach(i=>i.addEventListener("input", calcAdmReTotal));
+        list.appendChild(row); calcAdmReTotal();
+      };
+      qs("#btn-admin-add-ent-ruta")?.addEventListener("click", () => { wrap?.classList.toggle("hidden"); });
+      qs("#btn-adm-re-cancel")?.addEventListener("click", () => { wrap?.classList.add("hidden"); });
+      qs("#btn-adm-re-add-ag")?.addEventListener("click", () => addAdmReAgRow());
+      ["adm-re-bultos","adm-re-monto"].forEach(id=>qs("#"+id)?.addEventListener("input", calcAdmReTotal));
+      const doAdmReSearch = async () => {
+        const q = (qs("#adm-re-q")?.value||"").trim();
+        const sug = qs("#adm-re-sug"); if (!sug) return;
+        if (!q) { sug.innerHTML=""; return; }
+        sug.innerHTML = `<span class="muted small">Buscando...</span>`;
+        try {
+          const cr = await API.adminListClientes({ pin: state.session.pin, q });
+          const cls = Array.isArray(cr.clientes) ? cr.clientes : [];
+          sug.innerHTML = cls.slice(0,8).map(c=>`<button class="btn btn-light" data-pick-re="${esc(c.idCliente)}" style="justify-content:flex-start;text-align:left">${esc(c.nombre)} <span class="muted small">(${esc(c.idCliente)}) ${esc(c.direccion||'')}</span></button>`).join("") || `<span class="muted small">Sin resultados. Puedes crear rápido abajo.</span>`;
+          qsa("[data-pick-re]", sug).forEach(b=>b.addEventListener("click", ()=>{
+            const c = cls.find(x=>String(x.idCliente)===String(b.getAttribute("data-pick-re"))); if(!c) return;
+            qs("#adm-re-cliente").value=c.nombre||""; qs("#adm-re-idcliente").value=c.idCliente||""; qs("#adm-re-dir").value=c.direccion||""; qs("#adm-re-zona").value=c.zona||"";
+            sug.innerHTML=`<span class="muted small">Cliente seleccionado: ${esc(c.nombre)}</span>`;
+          }));
+        } catch(err){ sug.innerHTML=`<span class="msg err">${esc(err.message||String(err))}</span>`; }
+      };
+      let admReTimer=null;
+      qs("#adm-re-q")?.addEventListener("input", () => { clearTimeout(admReTimer); admReTimer=setTimeout(doAdmReSearch, 250); });
+      qs("#btn-adm-re-buscar")?.addEventListener("click", doAdmReSearch);
+      qs("#btn-adm-re-save")?.addEventListener("click", async () => {
+        const msg = qs("#adm-re-msg"); if(msg){msg.textContent="Guardando...";msg.className="msg muted";}
+        try {
+          const agregados = qsa("#adm-re-ag-list .adm-re-ag-row").map(r=>({
+            desc: r.querySelector('.a-d')?.value.trim()||'',
+            bultos: r.querySelector('.a-b')?.value||0,
+            monto: r.querySelector('.a-m')?.value||0
+          })).filter(a=>a.desc || num(a.bultos)>0 || num(a.monto)>0);
+          const entrega = {
+            cliente: qs("#adm-re-cliente")?.value.trim()||"",
+            idCliente: qs("#adm-re-idcliente")?.value.trim()||"",
+            direccion: qs("#adm-re-dir")?.value.trim()||"",
+            zona: qs("#adm-re-zona")?.value.trim()||"",
+            baseBultos: qs("#adm-re-bultos")?.value||0,
+            baseMonto: qs("#adm-re-monto")?.value||0,
+            agregados,
+            observacion: qs("#adm-re-obs")?.value.trim()||""
+          };
+          const rr = await API.adminAddEntrega({ pin: state.session.pin, idRuta: r.idRuta, entrega });
+          if (!rr || !rr.ok) throw new Error(rr?.error || "No se pudo agregar pedido.");
+          toast("Pedido agregado");
+          await loadAdminRouteDetail(r.idRuta);
+          await loadAdminDashboard();
+        } catch(err){ if(msg){msg.textContent=err.message||String(err); msg.className="msg err";} }
+      });
+      const calcIeTotal = (id) => {
+        const baseB=num(qs(`#adm-ie-bb-${id}`)?.value), baseM=num(qs(`#adm-ie-bm-${id}`)?.value);
+        let addB=0, addM=0; qsa(`#adm-ie-ag-${id} .adm-ie-ag-row`).forEach(rw=>{ addB+=num(rw.querySelector('.a-b')?.value); addM+=num(rw.querySelector('.a-m')?.value); });
+        const el=qs(`#adm-ie-total-${id}`); if(el) el.textContent = `Total: ${roundMoney(baseB+addB)} bultos / ${money(baseM+addM)} (Original ${roundMoney(baseB)} b / ${money(baseM)} + Agregados ${roundMoney(addB)} b / ${money(addM)})`;
+      };
+      const addIeAgRow = (id, item={}) => {
+        const list=qs(`#adm-ie-ag-${id}`); if(!list) return;
+        const row=document.createElement("div"); row.className="item adm-ie-ag-row"; row.style.padding="10px";
+        row.innerHTML=`<div class="grid3"><div><label>Descripción</label><input class="a-d" value="${esc(item.desc||'')}"></div><div><label>Bultos</label><input class="a-b" type="number" min="0" step="0.01" value="${esc(item.bultos??'')}"></div><div><label>Monto S/</label><input class="a-m" type="number" min="0" step="0.01" value="${esc(item.monto??'')}"></div></div><div class="item-actions"><button type="button" class="btn btn-danger btn-small a-rm">Quitar</button></div>`;
+        row.querySelector(".a-rm").addEventListener("click", ()=>{ row.remove(); calcIeTotal(id); });
+        row.querySelectorAll("input").forEach(i=>i.addEventListener("input", ()=>calcIeTotal(id)));
+        list.appendChild(row); calcIeTotal(id);
+      };
+      qsa("[data-admin-inline-ent]", box).forEach(btn => btn.addEventListener("click", () => {
+        const id = btn.getAttribute("data-admin-inline-ent");
+        const tr = qs(`#adm-inline-row-${id}`); if(!tr) return;
+        const ent = ents.find(x => String(x.idEntrega) === String(id));
+        tr.classList.toggle("hidden");
+        if (!tr.classList.contains("hidden") && ent) {
+          const list = qs(`#adm-ie-ag-${id}`); if (list) list.innerHTML = "";
+          (Array.isArray(ent.agregados)?ent.agregados:[]).forEach(a=>addIeAgRow(id,a));
+          calcIeTotal(id);
+        }
+      }));
+      qsa("[data-adm-ie-add-ag]", box).forEach(btn => btn.addEventListener("click", ()=> addIeAgRow(btn.getAttribute("data-adm-ie-add-ag"))));
+      qsa("[data-adm-ie-cancel]", box).forEach(btn => btn.addEventListener("click", ()=> { const id=btn.getAttribute("data-adm-ie-cancel"); qs(`#adm-inline-row-${id}`)?.classList.add("hidden"); }));
+      qsa("[data-adm-ie-save]", box).forEach(btn => btn.addEventListener("click", async () => {
+        const id = btn.getAttribute("data-adm-ie-save");
+        const ent = ents.find(x => String(x.idEntrega) === String(id));
+        const msg = qs(`#adm-ie-msg-${id}`);
+        if (!ent) return;
+        try {
+          if (msg) { msg.textContent="Guardando..."; msg.className="msg muted"; }
+          const agregados = qsa(`#adm-ie-ag-${id} .adm-ie-ag-row`).map(rw=>({
+            desc: rw.querySelector('.a-d')?.value.trim()||'',
+            bultos: rw.querySelector('.a-b')?.value||0,
+            monto: rw.querySelector('.a-m')?.value||0
+          })).filter(a=>a.desc || num(a.bultos)>0 || num(a.monto)>0);
+          const baseBultos = roundMoney(num(qs(`#adm-ie-bb-${id}`)?.value));
+          const baseMonto = roundMoney(num(qs(`#adm-ie-bm-${id}`)?.value));
+          const addB = roundMoney(agregados.reduce((a,x)=>a+num(x.bultos),0));
+          const addM = roundMoney(agregados.reduce((a,x)=>a+num(x.monto),0));
+          const payload = {
+            pin: state.session.pin,
+            idUsuario: state.session.usuario.id,
+            usuarioNombre: state.session.usuario.nombre,
+            ruta: { idRuta: r.idRuta, spreadsheetId: r.spreadsheetId || "", hoja: r.hoja, fecha: r.fecha, conductor: r.conductor },
+            entrega: { ...ent, cliente: qs(`#adm-ie-cliente-${id}`)?.value.trim()||ent.cliente, direccion: qs(`#adm-ie-dir-${id}`)?.value.trim()||ent.direccion, zona: qs(`#adm-ie-zona-${id}`)?.value.trim()||ent.zona, baseBultos, baseMonto, agregados, totB: roundMoney(baseBultos+addB), montoCobrar: roundMoney(baseMonto+addM), observacion: qs(`#adm-ie-obs-${id}`)?.value||ent.observacion||"" },
+            pagoHoy: { efectivo: num(ent.efectivo), yape: num(ent.yape), transferencia: num(ent.transferencia) },
+            totalPagadoHoy: roundMoney(num(ent.efectivo)+num(ent.yape)+num(ent.transferencia)),
+            generaDeuda: false, deudaNueva: null, cobroDeudas: [], cobroDeudasMetodos: {efectivo:0,yape:0,transferencia:0},
+            estadoEntrega: ent.estadoEntrega || "PENDIENTE",
+            observacion: qs(`#adm-ie-obs-${id}`)?.value||ent.observacion||"",
+            adminEdit: true
+          };
+          const rr = await API.saveEntrega(payload);
+          if (!rr || !rr.ok) throw new Error(rr?.error || "No se pudo guardar el pedido.");
+          if (msg) { msg.textContent = "Pedido guardado."; msg.className = "msg ok"; }
+          toast("Pedido guardado");
+          await loadAdminRouteDetail(r.idRuta);
+          await loadAdminDashboard();
+        } catch (err) { if (msg) { msg.textContent = err.message||String(err); msg.className="msg err"; } toast(err.message||String(err), 4000); }
+      }));
+      // inputs recalc
+      ents.forEach(e => {
+        const id = e.idEntrega;
+        ["bb","bm"].forEach(k=> qs(`#adm-ie-${k}-${id}`)?.addEventListener("input", ()=>calcIeTotal(id)));
+      });
+
+      qsa("[data-admin-edit-ent]", box).forEach(btn => btn.addEventListener("click", async () => {
+        const id = btn.getAttribute("data-admin-edit-ent");
+        const ent = ents.find(x => String(x.idEntrega) === String(id));
+        if (!ent) { toast("No se encontró el pedido.", 3000); return; }
+        try {
+          showLoading(true);
+          state.route = { ...(r || {}), idRuta: r.idRuta, fecha: r.fecha, conductor: r.conductor, hoja: r.hoja, estado: r.estado };
+          state.entregas = ents.map(x => ({ ...x }));
+          state.routeTotals = null;
+          state.activeRouteId = state.activeRouteId || r.idRuta;
+          state.viewingHistory = false;
+          await openDetail(ent.idEntrega, "admin");
+        } catch (err) {
+          console.error("admin edit entrega", err);
+          toast(err?.message || String(err), 4500);
+        } finally {
+          showLoading(false);
+        }
+      }));
+      qsa("[data-admin-del-ent]", box).forEach(btn => btn.addEventListener("click", async () => {
+        const idEntrega = btn.getAttribute("data-admin-del-ent");
+        const ent = ents.find(x => String(x.idEntrega) === String(idEntrega));
+        if (!ent) return;
+        if (!confirm(`¿Eliminar entrega de ${ent.cliente || idEntrega}? Solo se permite si no tiene pagos/deuda/procesamiento.`)) return;
+        try {
+          const dr = await API.adminDeleteEntrega({ pin: state.session.pin, idRuta: r.idRuta, idEntrega });
+          if (!dr || !dr.ok) throw new Error(dr?.error || "No se pudo eliminar el pedido.");
+          toast("Pedido eliminado");
+          await loadAdminRouteDetail(r.idRuta);
+          await loadAdminDashboard();
+        } catch(err){ toast(err.message||String(err), 4000); }
+      }));
+    } catch (e) { box.innerHTML = `<div class="msg err">${esc(e.message||String(e))}</div>`; console.error("loadAdminRouteDetail", e); }
+  }
+  async function loadAdminDashboard(opts = {}) {
+    if (!state.session || !state.isAdmin) return;
+    setView("admin");
+    qs("#subtitle").textContent = "Administración";
+    setAdminSection(state.admin.section || "dashboard");
+    await loadAdminSection(state.admin.section || "dashboard");
+  }
+
+  async function loadAdminUsuarios(opts = {}) {
+    if (!state.session || !state.isAdmin) return;
+    const box = qs("#admin-users-list");
+    const msg = qs("#admin-users-msg");
+    if (box && !opts.silent) box.innerHTML = '<span class="muted small">Cargando...</span>';
+    try {
+      const res = await API.adminListUsuarios({ pin: state.session.pin });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudieron cargar usuarios.");
+      const users = Array.isArray(res.usuarios) ? res.usuarios : [];
+      state.admin.usuarios = users;
+      state.adminUsuarios = users;
+      if (box) box.innerHTML = users.map(u => `
+        <div class="item"><div class="item-head"><div><div class="item-name">${esc(u.nombre)} (${esc(u.rol)})</div><div class="item-addr">ID: ${esc(u.idUsuario)} · PIN: ${esc(u.pin)} · ${u.activo?"Activo":"Inactivo"} ${u.puedeCobrarDeudas?"· Cobra deudas":""}</div></div><button class="btn btn-light" data-edit-user="${esc(u.idUsuario)}">Editar</button></div></div>`).join("") || '<div class="empty card" style="margin:0">Sin usuarios.</div>';
+      qsa("[data-edit-user]", box || document).forEach(b => b.addEventListener("click", () => {
+        const u = users.find(x => String(x.idUsuario) === String(b.getAttribute("data-edit-user")));
+        if (!u) return;
+        qs("#adm-u-id").value=u.idUsuario||""; qs("#adm-u-nombre").value=u.nombre||""; qs("#adm-u-conductor").value=u.conductorHoja||"";
+        qs("#adm-u-pin").value=u.pin||""; qs("#adm-u-rol").value=u.rol||"REPARTIDOR"; qs("#adm-u-activo").value=u.activo?"1":"0";
+        const uc=qs("#adm-u-cumple"); if(uc) uc.value=u.fechaCumpleanos||"";
+        qs("#adm-u-pcd").checked=!!u.puedeCobrarDeudas; qs("#adm-u-notas").value=u.notas||"";
+        ensurePhoneRows("adm-u-tels", Array.isArray(u.telefonos)&&u.telefonos.length?u.telefonos:(u.telefono?[{tipo:"movil",numero:u.telefono}]:[]));
+        ensureAddressRows("adm-u-dirs", Array.isArray(u.direcciones)&&u.direcciones.length?u.direcciones:(u.direccion?[{tipo:"casa",direccion:u.direccion}]:[]));
+        if (msg) { msg.textContent = "Editando usuario " + u.idUsuario; msg.className = "msg muted"; }
+      }));
+      const sel = qs("#adm-r-usuario");
+      if (sel) {
+        const current = sel.value;
+        const reps = users.filter(u=>u.activo && String(u.rol).toUpperCase()==='REPARTIDOR');
+        sel.innerHTML = '<option value="">Seleccionar repartidor...</option>' + reps.map(u => `<option value="${esc(u.idUsuario)}" data-nombre="${esc(u.conductorHoja||u.nombre)}">${esc(u.nombre)} (${esc(u.idUsuario)})</option>`).join("");
+        state.admin.usuarios = users; state.adminUsuarios = users;
+        if (current) sel.value = current;
+      }
+    } catch (e) { if (msg && !opts.silent) { msg.textContent = e.message||String(e); msg.className = "msg err"; } }
+  }
+
+  async function saveAdminUsuario() {
+    const msg = qs("#admin-users-msg"); if (msg) { msg.textContent = "Guardando..."; msg.className = "msg muted"; }
+    try {
+      const telefonos = getPhoneValues("adm-u-tels");
+      const direcciones = getAddressValues("adm-u-dirs");
+      const res = await API.adminSaveUsuario({
+        pin: state.session.pin,
+        idUsuario: qs("#adm-u-id").value.trim(),
+        nombre: qs("#adm-u-nombre").value.trim(),
+        conductorHoja: qs("#adm-u-conductor").value.trim(),
+        userPin: qs("#adm-u-pin").value.trim(),
+        rol: qs("#adm-u-rol").value,
+        activo: qs("#adm-u-activo").value === "1",
+        direccion: direcciones[0]?.direccion||"",
+        direcciones,
+        fechaCumpleanos: qs("#adm-u-cumple")?.value || "",
+        telefonos,
+        telefono: telefonos[0]?.numero||"",
+        puedeCobrarDeudas: !!qs("#adm-u-pcd").checked,
+        notas: qs("#adm-u-notas").value.trim()
+      });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudo guardar usuario.");
+      if (msg) { msg.textContent = "Usuario guardado: " + res.idUsuario; msg.className = "msg ok"; }
+      ["adm-u-id","adm-u-nombre","adm-u-conductor","adm-u-pin","adm-u-cumple","adm-u-notas"].forEach(id=>{ const el=qs("#"+id); if(el) el.value=""; });
+      qs("#adm-u-rol").value = "REPARTIDOR"; qs("#adm-u-activo").value="1"; qs("#adm-u-pcd").checked=false; ensurePhoneRows("adm-u-tels",[]); ensureAddressRows("adm-u-dirs",[]);
+      await loadAdminUsuarios({ silent:true });
+    } catch (e) { if (msg) { msg.textContent = e.message||String(e); msg.className = "msg err"; } }
+  }
+
+
+  function ensureAdminRouteForm() {
+    const f = qs("#adm-r-fecha"); if (f && !f.value) f.value = todayISO();
+    const sel = qs("#adm-r-usuario");
+    if (sel) {
+      const prev = sel.value;
+      const users = Array.isArray(state.admin.usuarios) ? state.admin.usuarios : (Array.isArray(state.adminUsuarios)?state.adminUsuarios:[]);
+      const repartidores = users.filter(u => String(u.rol||"").toUpperCase()==="REPARTIDOR" && (u.activo===true||String(u.activo).toUpperCase()==="SI"));
+      sel.innerHTML = '<option value="">Selecciona repartidor...</option>' + repartidores.map(u => `<option value="${esc(u.idUsuario)}" data-nombre="${esc(u.conductorHoja||u.nombre||'')}">${esc(u.nombre||u.idUsuario)} (${esc(u.idUsuario)})</option>`).join('');
+      if (prev && repartidores.some(u=>String(u.idUsuario)===String(prev))) sel.value = prev;
+    }
+    const box = qs("#admin-ruta-entregas");
+    if (box && !box.children.length) addAdminEntregaRow();
+  }
+
+
+  async function loadAdminVendedores(opts = {}) {
+    if (!state.session || !state.isAdmin) return;
+    const box = qs("#admin-vendedores-list");
+    const msg = qs("#admin-vendedores-msg");
+    if (box && !opts.silent) box.innerHTML = '<span class="muted small">Cargando...</span>';
+    try {
+      const res = await API.adminListVendedores({ pin: state.session.pin });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudieron cargar vendedores.");
+      const vendedores = Array.isArray(res.vendedores) ? res.vendedores : [];
+      state.admin.vendedores = vendedores;
+      const sel = qs("#adm-c-vendedor");
+      if (sel) {
+        const cur = sel.value;
+        sel.innerHTML = '<option value="">Sin vendedor</option>' + vendedores.filter(v=>v.activo!==false).map(v=>`<option value="${esc(v.idVendedor)}">${esc(v.nombre)} (${esc(v.idVendedor)})</option>`).join("");
+        if (cur) sel.value = cur;
+      }
+      if (box) box.innerHTML = vendedores.map(v => `
+        <div class="item"><div class="item-head"><div><div class="item-name">${esc(v.nombre)}</div><div class="item-addr">ID: ${esc(v.idVendedor)} ${v.telefono?`· ${esc(v.telefono)}`:""} ${v.activo?"":"· INACTIVO"}</div></div><button class="btn btn-light" data-edit-vend="${esc(v.idVendedor)}">Editar</button></div></div>`).join("") || '<div class="empty card" style="margin:0">Sin vendedores. Registra uno arriba.</div>';
+      qsa("[data-edit-vend]", box||document).forEach(b=>b.addEventListener("click", ()=>{
+        const v = vendedores.find(x=>String(x.idVendedor)===String(b.getAttribute("data-edit-vend"))); if(!v) return;
+        qs("#adm-v-id").value=v.idVendedor||""; qs("#adm-v-nombre").value=v.nombre||""; if(qs("#adm-v-cumple")) qs("#adm-v-cumple").value=v.fechaCumpleanos||""; qs("#adm-v-activo").value=v.activo?"1":"0"; qs("#adm-v-notas").value=v.notas||""; ensurePhoneRows("adm-v-tels", Array.isArray(v.telefonos)&&v.telefonos.length?v.telefonos:(v.telefono?[{tipo:"movil",numero:v.telefono}]:[])); ensureAddressRows("adm-v-dirs", Array.isArray(v.direcciones)&&v.direcciones.length?v.direcciones:(v.direccion?[{tipo:"tienda",direccion:v.direccion}]:[]));
+        if (msg) { msg.textContent = "Editando vendedor " + v.idVendedor; msg.className="msg muted"; }
+      }));
+      if (res.missingTable && msg && !opts.silent) { msg.textContent = "Falta tabla VENDEDORES. Ejecuta sql/migration_vendedores.sql en SQL Server."; msg.className = "msg err"; }
+    } catch (e) { if (msg && !opts.silent) { msg.textContent = e.message||String(e); msg.className="msg err"; } }
+  }
+
+  async function saveAdminVendedor() {
+    const msg = qs("#admin-vendedores-msg"); if (msg) { msg.textContent="Guardando..."; msg.className="msg muted"; }
+    try {
+      const telefonos = getPhoneValues("adm-v-tels");
+      const direcciones = getAddressValues("adm-v-dirs");
+      const res = await API.adminSaveVendedor({ pin: state.session.pin, idVendedor: qs("#adm-v-id").value.trim(), nombre: qs("#adm-v-nombre").value.trim(), telefonos, telefono: telefonos[0]?.numero||"", direcciones, direccion: direcciones[0]?.direccion||"", fechaCumpleanos: qs("#adm-v-cumple").value, activo: qs("#adm-v-activo").value==="1", notas: qs("#adm-v-notas").value.trim() });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudo guardar vendedor.");
+      if (msg) { msg.textContent = "Vendedor guardado: " + res.idVendedor; msg.className="msg ok"; }
+      ["adm-v-id","adm-v-nombre","adm-v-cumple","adm-v-notas"].forEach(id=>{ const el=qs("#"+id); if(el) el.value=""; }); qs("#adm-v-activo").value="1"; ensurePhoneRows("adm-v-tels",[]); ensureAddressRows("adm-v-dirs",[]);
+      await loadAdminVendedores({ silent:true });
+      await loadAdminClientes({ silent:true });
+    } catch(e) { if (msg) { msg.textContent=e.message||String(e); msg.className="msg err"; } }
+  }
+  async function loadAdminClientes(opts = {}) {
+    if (!state.session || !state.isAdmin) return;
+    const box = qs("#admin-clientes-list");
+    const msg = qs("#admin-clientes-msg");
+    const q = (qs("#adm-c-q")?.value || "").trim();
+    if (box && !opts.silent) box.innerHTML = '<span class="muted small">Cargando...</span>';
+    try {
+      const res = await API.adminListClientes({ pin: state.session.pin, q });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudieron cargar clientes.");
+      const clientes = Array.isArray(res.clientes) ? res.clientes : [];
+      if (!q) adminClientesCache = clientes;
+      clientes.forEach(c => { const i = adminClientesCache.findIndex(x=>String(x.idCliente)===String(c.idCliente)); if (i>=0) adminClientesCache[i]=c; else adminClientesCache.push(c); });
+      if (box) box.innerHTML = clientes.map(c => `
+        <div class="item"><div class="item-head"><div><div class="item-name">${esc(c.nombre)}</div><div class="item-addr">ID: ${esc(c.idCliente)} · ${esc(c.direccion||"")} ${c.activo?"":"· INACTIVO"}</div></div><div class="item-actions"><button class="btn btn-light" data-edit-cli="${esc(c.idCliente)}">Editar</button><button class="btn btn-primary" data-use-cli="${esc(c.idCliente)}">Usar en ruta</button></div></div></div>`).join("") || '<div class="empty card" style="margin:0">Sin clientes.</div>';
+      qsa("[data-edit-cli]", box || document).forEach(b => b.addEventListener("click", () => {
+        const c = (clientes.find(x => String(x.idCliente) === String(b.getAttribute("data-edit-cli"))) || getAdminClienteById(b.getAttribute("data-edit-cli")));
+        if (!c) return;
+        qs("#adm-c-id").value = c.idCliente||""; qs("#adm-c-nombre").value = c.nombre||"";
+        qs("#adm-c-zona").value = c.zona||""; qs("#adm-c-activo").value = c.activo?"1":"0"; qs("#adm-c-notas").value = c.notas||""; qs("#adm-c-cumple").value=c.fechaCumpleanos||"";
+        ensurePhoneRows("adm-c-tels", Array.isArray(c.telefonos)&&c.telefonos.length?c.telefonos:(c.telefono?[{tipo:"movil",numero:c.telefono}]:[]));
+        ensureAddressRows("adm-c-dirs", Array.isArray(c.direcciones)&&c.direcciones.length?c.direcciones:(c.direccion?[{tipo:"casa",direccion:c.direccion}]:[]));
+        const sv = qs("#adm-c-vendedor"); if (sv) sv.value = c.idVendedor || "";
+        if (msg) { msg.textContent = "Editando cliente " + c.idCliente; msg.className = "msg muted"; }
+      }));
+      qsa("[data-use-cli]", box || document).forEach(b => b.addEventListener("click", () => {
+        const c = (getAdminClienteById(b.getAttribute("data-use-cli")) || clientes.find(x=>String(x.idCliente)===String(b.getAttribute("data-use-cli"))));
+        if (!c) return;
+        ensureAdminRouteForm(); addAdminEntregaRow({ cliente: c.nombre, idCliente: c.idCliente, direccion: c.direccion, zona: c.zona });
+        toast("Cliente agregado a la ruta"); qs("#admin-ruta-entregas")?.scrollIntoView({ behavior:"smooth", block:"start" });
+      }));
+    } catch (e) { if (msg && !opts.silent) { msg.textContent = e.message||String(e); msg.className = "msg err"; } }
+  }
+
+  async function saveAdminCliente() {
+    const msg = qs("#admin-clientes-msg"); if (msg) { msg.textContent = "Guardando..."; msg.className = "msg muted"; }
+    try {
+      const telefonos = getPhoneValues("adm-c-tels");
+      const direcciones = getAddressValues("adm-c-dirs");
+      const res = await API.adminSaveCliente({
+        pin: state.session.pin,
+        idCliente: qs("#adm-c-id").value.trim(),
+        nombre: qs("#adm-c-nombre").value.trim(),
+        direccion: direcciones[0]?.direccion||"",
+        direcciones,
+        zona: qs("#adm-c-zona").value.trim(),
+        telefonos,
+        telefono: telefonos[0]?.numero||"",
+        fechaCumpleanos: qs("#adm-c-cumple")?.value || "",
+        idVendedor: qs("#adm-c-vendedor")?.value || "",
+        activo: qs("#adm-c-activo").value === "1",
+        notas: qs("#adm-c-notas").value.trim()
+      });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudo guardar cliente.");
+      if (msg) { msg.textContent = "Cliente guardado: " + res.idCliente; msg.className = "msg ok"; }
+      ["adm-c-id","adm-c-nombre","adm-c-zona","adm-c-cumple","adm-c-notas"].forEach(id=>{ const el=qs("#"+id); if(el) el.value=""; });
+      qs("#adm-c-activo").value="1"; const sv=qs("#adm-c-vendedor"); if(sv) sv.value=""; ensurePhoneRows("adm-c-tels",[]); ensureAddressRows("adm-c-dirs",[]);
+      await loadAdminClientes({ silent:true });
+    } catch (e) { if (msg) { msg.textContent = e.message||String(e); msg.className = "msg err"; } }
+  }
+
+  let adminClientesCache = [];
+  state.adminUsuarios = state.adminUsuarios || [];
+  function getAdminClienteById(id) { return adminClientesCache.find(c => String(c.idCliente) === String(id)); }
+  function fillEntregaRowFromCliente(row, c) {
+    if (!row || !c) return;
+    row.querySelector(".ar-cliente").value = c.nombre || "";
+    row.querySelector(".ar-idcliente").value = c.idCliente || "";
+    row.querySelector(".ar-dir").value = c.direccion || "";
+    row.querySelector(".ar-zona").value = c.zona || "";
+    row.dataset.clientId = c.idCliente || "";
+    const s = row.querySelector(".ar-search"); if (s) s.value = c.nombre || "";
+  }
+
+  const PHONE_TYPES = [["movil","📱 Móvil"],["casa","🏠 Casa"],["trabajo","💼 Trabajo"],["whatsapp","🟢 WhatsApp"],["otro","☎️ Otro"]];
+  const ADDR_TYPES = [["casa","🏠 Casa"],["trabajo","💼 Trabajo"],["tienda","🏪 Tienda"],["entrega","📦 Entrega"],["otro","📍 Otro"]];
+  function typeOptions(list, cur){ return list.map(([v,l])=>`<option value="${v}" ${cur===v?"selected":""}>${l}</option>`).join(""); }
+  function ensurePhoneRows(containerId, values=[]) {
+    const box = qs("#"+containerId); if (!box) return; box.innerHTML = "";
+    const vals = Array.isArray(values) && values.length ? values : [{tipo:"movil",numero:""}];
+    vals.forEach(v => addPhoneRow(containerId, v));
+  }
+  function addPhoneRow(containerId, value="") {
+    const box = qs("#"+containerId); if (!box) return;
+    const v = (value && typeof value==="object") ? value : {tipo:"movil", numero:String(value||"")};
+    const row = document.createElement("div"); row.className="item"; row.style.padding="8px";
+    row.innerHTML = `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><select class="phone-tipo" style="max-width:160px">${typeOptions(PHONE_TYPES,v.tipo||"movil")}</select><input class="phone-val" placeholder="Teléfono" value="${esc(v.numero||"")}" style="flex:1;min-width:140px" /><button type="button" class="btn btn-danger btn-small phone-rm">Quitar</button></div>`;
+    row.querySelector(".phone-rm").addEventListener("click", ()=>{ row.remove(); if(!box.querySelector(".phone-val")) addPhoneRow(containerId,{tipo:"movil",numero:""}); });
+    box.appendChild(row);
+  }
+  function getPhoneValues(containerId) {
+    return qsa(`#${containerId} .item, #${containerId} > div`).map(row=>{
+      const numero = String(row.querySelector(".phone-val")?.value||"").trim();
+      const tipo = String(row.querySelector(".phone-tipo")?.value||"movil").trim();
+      return numero ? {tipo, numero} : null;
+    }).filter(Boolean);
+  }
+  function ensureAddressRows(containerId, values=[]) {
+    const box = qs("#"+containerId); if (!box) return; box.innerHTML = "";
+    const vals = Array.isArray(values) && values.length ? values : [{tipo:"casa",direccion:""}];
+    vals.forEach(v => addAddressRow(containerId, v));
+  }
+  function addAddressRow(containerId, value="") {
+    const box = qs("#"+containerId); if (!box) return;
+    const v = (value && typeof value==="object") ? value : {tipo:"casa", direccion:String(value||"")};
+    const row = document.createElement("div"); row.className="item"; row.style.padding="8px";
+    row.innerHTML = `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><select class="addr-tipo" style="max-width:160px">${typeOptions(ADDR_TYPES,v.tipo||"casa")}</select><input class="addr-val" placeholder="Dirección" value="${esc(v.direccion||"")}" style="flex:1;min-width:180px" /><button type="button" class="btn btn-danger btn-small addr-rm">Quitar</button></div>`;
+    row.querySelector(".addr-rm").addEventListener("click", ()=>{ row.remove(); if(!box.querySelector(".addr-val")) addAddressRow(containerId,{tipo:"casa",direccion:""}); });
+    box.appendChild(row);
+  }
+  function getAddressValues(containerId) {
+    return qsa(`#${containerId} .item, #${containerId} > div`).map(row=>{
+      const direccion = String(row.querySelector(".addr-val")?.value||"").trim();
+      const tipo = String(row.querySelector(".addr-tipo")?.value||"casa").trim();
+      return direccion ? {tipo, direccion} : null;
+    }).filter(Boolean);
+  }
+  function bindEntregaSearch(row) {
+    const input = row.querySelector(".ar-search");
+    const sug = row.querySelector(".ar-suggestions");
+    if (!input || !sug) return;
+    const close = () => { sug.classList.add("hidden"); sug.innerHTML = ""; };
+    const renderSug = (q) => {
+      const term = String(q||"").toLowerCase().trim();
+      if (!term) return close();
+      const matches = adminClientesCache.filter(c => (`${c.nombre} ${c.idCliente} ${c.direccion||""} ${c.zona||""}`).toLowerCase().includes(term)).slice(0, 6);
+      if (!matches.length) { sug.innerHTML = `<div class="ar-sug-empty">Sin coincidencias. Puedes escribir manual o usar “Cliente rápido”.</div>`; sug.classList.remove("hidden"); return; }
+      sug.innerHTML = matches.map(c => `<button type="button" class="ar-sug-item" data-cid="${esc(c.idCliente)}"><strong>${esc(c.nombre)}</strong><span>${esc(c.idCliente)} · ${esc(c.direccion||"-")}</span></button>`).join("");
+      sug.classList.remove("hidden");
+      qsa(".ar-sug-item", sug).forEach(btn => btn.addEventListener("click", () => {
+        const c = getAdminClienteById(btn.getAttribute("data-cid"));
+        fillEntregaRowFromCliente(row, c); close();
+      }));
+    };
+    input.addEventListener("input", (e) => { row.dataset.clientId = ""; row.querySelector(".ar-idcliente").value = ""; renderSug(e.target.value); });
+    input.addEventListener("focus", (e) => renderSug(e.target.value));
+    document.addEventListener("click", (e) => { if (!row.contains(e.target)) close(); });
+  }
+  function addAdminEntregaRow(data = {}) {
+    const box = qs("#admin-ruta-entregas"); if (!box) return;
+    const row = document.createElement("div");
+    row.className = "item admin-entrega-row";
+    row.innerHTML = `
+      <div class="ar-search-wrap">
+        <label>Buscar cliente registrado</label>
+        <input class="ar-search" placeholder="Escribe nombre, ID o dirección..." value="${esc(data.cliente||"")}">
+        <div class="ar-suggestions hidden"></div>
+      </div>
+      <div class="grid2 mt">
+        <div><label>Cliente</label><input class="ar-cliente" placeholder="Nombre cliente" value="${esc(data.cliente||"")}"></div>
+        <div><label>ID Cliente (auto)</label><input class="ar-idcliente" placeholder="Se asigna automático" value="${esc(data.idCliente||"")}" readonly></div>
+        <div><label>Dirección</label><input class="ar-dir" placeholder="Dirección" value="${esc(data.direccion||"")}"></div>
+        <div><label>Zona</label><input class="ar-zona" placeholder="Zona" value="${esc(data.zona||"")}"></div>
+        <div><label>Bultos pedido original</label><input class="ar-base-bultos" type="number" step="0.01" min="0" value="${esc(data.baseBultos ?? data.totB ?? "")}"></div>
+        <div><label>Monto original (S/)</label><input class="ar-base-monto" type="number" step="0.01" min="0" value="${esc(data.baseMonto ?? data.montoCobrar ?? "")}"></div>
+      </div>
+      <div class="mt" style="border-top:1px dashed #e5e7eb;padding-top:8px">
+        <div class="detail-head" style="margin-bottom:0"><span class="muted small"><strong>Agregados</strong> (opcionales)</span><button type="button" class="btn-back ar-add-ag">+ Agregado</button></div>
+        <div class="ar-agregados-list"></div>
+        <div class="muted small mt">Total: <strong class="ar-total-bultos">0</strong> bultos · <strong class="ar-total-monto">S/ 0.00</strong></div>
+      </div>
+      <div class="item-actions"><button class="btn btn-light ar-remove">Quitar entrega</button></div>`;
+    const recalc = () => {
+      const baseB = roundMoney(num(row.querySelector(".ar-base-bultos")?.value));
+      const baseM = roundMoney(num(row.querySelector(".ar-base-monto")?.value));
+      let addB=0, addM=0;
+      qsa(".ar-ag-row", row).forEach(ar => { addB = roundMoney(addB + num(ar.querySelector(".ar-ag-b")?.value)); addM = roundMoney(addM + num(ar.querySelector(".ar-ag-m")?.value)); });
+      const tb = row.querySelector(".ar-total-bultos"); const tm = row.querySelector(".ar-total-monto");
+      if (tb) tb.textContent = String(roundMoney(baseB+addB));
+      if (tm) tm.textContent = money(roundMoney(baseM+addM));
+    };
+    const addAg = (ag={}) => {
+      const wrap = row.querySelector(".ar-agregados-list");
+      const div = document.createElement("div");
+      div.className = "grid2 ar-ag-row";
+      div.style.cssText = "gap:8px;margin-top:8px;padding:8px;background:#f8fafc;border-radius:8px";
+      div.innerHTML = `<div><label>Agregado</label><input class="ar-ag-desc" value="${esc(ag.desc||`Agregado ${qsa(".ar-ag-row",row).length+1}`)}"></div>
+        <div><label>Bultos</label><input class="ar-ag-b" type="number" step="0.01" min="0" value="${esc(ag.bultos??"")}"></div>
+        <div><label>Monto (S/)</label><input class="ar-ag-m" type="number" step="0.01" min="0" value="${esc(ag.monto??"")}"></div>
+        <div style="display:flex;align-items:flex-end"><button type="button" class="btn btn-light ar-ag-del">Quitar</button></div>`;
+      div.querySelector(".ar-ag-del").addEventListener("click", ()=>{div.remove(); recalc();});
+      ["ar-ag-desc","ar-ag-b","ar-ag-m"].forEach(c=>div.querySelector("."+c).addEventListener("input", recalc));
+      wrap.appendChild(div); recalc();
+    };
+    row.querySelector(".ar-add-ag").addEventListener("click", () => addAg());
+    ["ar-base-bultos","ar-base-monto"].forEach(c=>row.querySelector("."+c).addEventListener("input", recalc));
+    (Array.isArray(data.agregados)?data.agregados:[]).forEach(a=>addAg(a));
+    row.querySelector(".ar-remove").addEventListener("click", () => { row.remove(); if (!box.children.length) addAdminEntregaRow(); });
+    row.querySelector(".ar-cliente").addEventListener("input", () => { if (!row.dataset.clientId) row.querySelector(".ar-idcliente").value = ""; });
+    bindEntregaSearch(row);
+    if (data.idCliente) { const c = getAdminClienteById(data.idCliente); if (c) fillEntregaRowFromCliente(row, c); }
+    recalc();
+    box.appendChild(row);
+  }
+
+  function clearAdminRutaForm() {
+    ["adm-r-id","adm-r-hoja"].forEach(id=>{ const el=qs("#"+id); if(el) el.value=""; });
+    const f=qs("#adm-r-fecha"); if(f && !f.value) f.value=todayISO();
+    const sel=qs("#adm-r-usuario"); if(sel) sel.value="";
+    const box=qs("#admin-ruta-entregas"); if(box) box.innerHTML="";
+    addAdminEntregaRow();
+    const msg=qs("#admin-ruta-msg"); if(msg){msg.textContent=""; msg.className="msg";}
+  }
+
+  async function saveQuickClienteAndAddToRuta() {
+    const msg = qs("#admin-quick-client-msg"); if (msg) { msg.textContent = "Guardando cliente..."; msg.className = "msg muted"; }
+    try {
+      const nombre = qs("#adm-qc-nombre").value.trim();
+      const direccion = qs("#adm-qc-dir").value.trim();
+      const zona = qs("#adm-qc-zona").value.trim();
+      const telefono = qs("#adm-qc-tel").value.trim();
+      if (!nombre) throw new Error("Nombre de cliente es requerido.");
+      const res = await API.adminSaveCliente({ pin: state.session.pin, nombre, direccion, zona, telefono, telefonos: telefono ? [{tipo:"movil", numero: telefono}] : [], direcciones: direccion ? [{tipo:"entrega", direccion}] : [], activo: true, notas: "Creado desde Crear Ruta" });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudo guardar cliente.");
+      const cliente = { idCliente: res.idCliente, nombre, direccion, zona, telefono, activo: true };
+      adminClientesCache.push(cliente);
+      ensureAdminRouteForm();
+      addAdminEntregaRow({ cliente: nombre, idCliente: res.idCliente, direccion, zona });
+      ["adm-qc-nombre","adm-qc-dir","adm-qc-zona","adm-qc-tel"].forEach(id=>{ const el=qs("#"+id); if(el) el.value=""; });
+      if (msg) { msg.textContent = "Cliente creado y agregado: " + res.idCliente; msg.className = "msg ok"; }
+      toast("Cliente agregado a la ruta");
+      loadAdminClientes({ silent:true });
+    } catch (e) { if (msg) { msg.textContent = e.message || String(e); msg.className = "msg err"; } }
+  }
+
+  async function createAdminRuta() {
+    const msg = qs("#admin-ruta-msg"); if (msg) { msg.textContent = "Creando ruta..."; msg.className = "msg muted"; }
+    try {
+      const sel = qs("#adm-r-usuario");
+      const idUsuario = sel?.value || "";
+      const uSel = (state.admin.usuarios||state.adminUsuarios||[]).find(u=>String(u.idUsuario)===String(idUsuario));
+      const conductor = sel?.selectedOptions?.[0]?.getAttribute("data-nombre") || uSel?.conductorHoja || uSel?.nombre || "";
+      const entregas = qsa(".admin-entrega-row").map(r => {
+        const agregados = qsa(".ar-ag-row", r).map(ar => ({
+          desc: ar.querySelector(".ar-ag-desc")?.value.trim() || "",
+          bultos: ar.querySelector(".ar-ag-b")?.value || 0,
+          monto: ar.querySelector(".ar-ag-m")?.value || 0,
+        })).filter(a => a.desc || Number(a.bultos)>0 || Number(a.monto)>0);
+        return {
+          cliente: r.querySelector(".ar-cliente")?.value.trim() || "",
+          idCliente: r.querySelector(".ar-idcliente")?.value.trim() || "",
+          direccion: r.querySelector(".ar-dir")?.value.trim() || "",
+          zona: r.querySelector(".ar-zona")?.value.trim() || "",
+          baseBultos: r.querySelector(".ar-base-bultos")?.value || 0,
+          baseMonto: r.querySelector(".ar-base-monto")?.value || 0,
+          agregados
+        };
+      }).filter(e => e.cliente || Number(e.baseMonto)>0 || (e.agregados||[]).some(a=>Number(a.monto)>0));
+
+      const res = await API.adminCreateRuta({
+        pin: state.session.pin,
+        fecha: qs("#adm-r-fecha").value,
+        idUsuario,
+        conductor,
+        hoja: qs("#adm-r-hoja").value.trim(),
+        idRuta: qs("#adm-r-id").value.trim(),
+        entregas
+      });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudo crear ruta.");
+      if (msg) { const warn = res.warning ? ` Aviso: ${res.warning}` : ""; msg.textContent = `Ruta creada: ${res.idRuta} (${res.totalEntregas} pedidos).${warn}`; msg.className = res.warning ? "msg text-warn" : "msg ok"; }
+      toast("Ruta creada");
+      clearAdminRutaForm();
+      await loadAdminDashboard();
+      await loadAdminSection("rutas");
+    } catch (e) { if (msg) { msg.textContent = e.message||String(e); msg.className = "msg err"; } }
+  }
+  async function loadAdminDeudas(opts = {}) {
+    if (!state.session || !state.isAdmin) return;
+    const box = qs("#admin-deudas");
+    if (box && !opts.silent) box.innerHTML = `<span class="muted small">Cargando...</span>`;
+    try {
+      const res = await API.adminDeudas({ pin: state.session.pin });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudieron cargar deudas.");
+      const deudas = Array.isArray(res.deudas) ? res.deudas : [];
+      state.admin.deudas = deudas;
+      if (!box) return;
+      if (!deudas.length) { box.innerHTML = `<div class="empty card" style="margin:0">No hay deudas pendientes.</div>`; return; }
+            box.innerHTML = deudas.slice(0, 200).map(d => `
+        <div class="item">
+          <div class="item-head"><div><div class="item-name">${esc(d.clienteNombre||d.idCliente)}</div><div class="item-addr">${esc(d.direccion||d.zona||"-")}${d.vendedorNombre?` · Vendedor: ${esc(d.vendedorNombre)}`:""} · Vence: ${esc(d.fechaVencimiento||"-")}</div></div><span class="badge st-CREDITO">${money(d.saldoPendiente)}</span></div>
+          <div class="item-meta"><div><span class="label">ID Cliente:</span> <strong>${esc(d.idCliente||"-")}</strong></div><div><span class="label">Original:</span> <strong>${money(d.montoOriginal)}</strong></div><div><span class="label">Ruta origen:</span> <strong>${esc(d.idRutaOrigen||"-")}</strong></div></div>
+          ${state.puedeCobrarDeudas ? `<div class="item-actions"><button class="btn btn-primary" data-admin-cobrar-deuda="${esc(d.idCliente)}">Cobrar / Abonar</button></div>` : `<div class="muted small mt">Para cobrar aquí, activa "Puede cobrar deudas" en tu usuario admin.</div>`}
+        </div>`).join("");
+      qsa("[data-admin-cobrar-deuda]", box).forEach(btn => btn.addEventListener("click", async () => {
+        if (!state.puedeCobrarDeudas) { toast("No tienes autorización para cobrar deudas.", 3000); return; }
+        const idCliente = btn.getAttribute("data-admin-cobrar-deuda");
+        const clienteDeudas = deudas.filter(x => String(x.idCliente) === String(idCliente));
+        const d = clienteDeudas[0]; if (!d) return;
+        state.deudores = [{ idCliente: d.idCliente, clienteNombre: d.clienteNombre || d.idCliente, direccion: d.direccion || d.zona || "", vendedor: d.vendedorNombre || "", saldoTotal: clienteDeudas.reduce((a,x)=>a+num(x.saldoPendiente),0), deudas: clienteDeudas.map(x=>({ idDeuda:x.idDeuda, fechaOrigen:x.fechaOrigen, fechaVencimiento:x.fechaVencimiento, saldoPendiente:x.saldoPendiente, montoOriginal:x.montoOriginal, idRutaOrigen:x.idRutaOrigen })) }];
+        await openDeudor(idCliente, "admin");
+      }));
+    } catch (e) { if (box) box.innerHTML = `<span class="msg err">${esc(e.message||String(e))}</span>`; }
+  }
+
+  async function loadAdminMovimientos(opts = {}) {
+    if (!state.session || !state.isAdmin) return;
+    const box = qs("#admin-movs");
+    if (box && !opts.silent) box.innerHTML = `<span class="muted small">Cargando...</span>`;
+    try {
+      const res = await API.adminMovimientos({ pin: state.session.pin, limit: 50 });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudieron cargar movimientos.");
+      const movs = Array.isArray(res.movimientos) ? res.movimientos : [];
+      state.admin.movimientos = movs;
+      if (!box) return;
+      if (!movs.length) { box.innerHTML = `<div class="empty card" style="margin:0">Sin movimientos.</div>`; return; }
+      box.innerHTML = movs.map(m => `
+        <div class="item">
+          <div class="item-head"><div><div class="item-name">${esc(m.tipo||"MOV")} · ${esc(m.clienteNombre||m.idCliente||"-")}</div><div class="item-addr">${esc(String(m.fechaHora||"").replace('T',' ').slice(0,19))} · ${esc(m.usuario||"")}</div></div><span class="badge st-PAGADO">${money(m.montoAplicado)}</span></div>
+          <div class="item-meta"><div><span class="label">Ef/Yape/Tr:</span> <strong>${money(m.efectivo)} / ${money(m.yape)} / ${money(m.transferencia)}</strong></div><div><span class="label">Resultado:</span> <strong>${esc(m.resultado||"-")}</strong></div></div>
+        </div>`).join("");
+    } catch (e) { if (box) box.innerHTML = `<span class="msg err">${esc(e.message||String(e))}</span>`; }
+  }
+
+  function applyTheme(theme) {
+    const dark = theme === "dark";
+    document.body.classList.toggle("dark", dark);
+    const btn = qs("#btn-theme");
+    if (btn) { btn.textContent = dark ? "☀️" : "🌙"; btn.title = dark ? "Modo claro" : "Modo oscuro"; btn.setAttribute("aria-label", btn.title); }
+    try { localStorage.setItem("me_theme", dark ? "dark" : "light"); } catch {}
+  }
+  function initTheme() {
+    let t = "light";
+    try { t = localStorage.getItem("me_theme") || (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"); } catch {}
+    applyTheme(t);
+  }
+
+
+
+
+  function printDeudoresReport(deudas) {
+    const list = Array.isArray(deudas) ? deudas : [];
+    if (!list.length) { toast("No hay deudas cargadas para imprimir.", 3000); return; }
+    const rows = list.map((d,i)=>`<tr>
+      <td class="c">${i+1}</td>
+      <td><strong>${esc(d.clienteNombre||"-")}</strong><div class="sm">ID: ${esc(d.idCliente||"-")}</div><div class="sm">${esc(d.direccion||d.zona||"")}</div></td>
+      <td>${esc(d.vendedorNombre||"Sin vendedor")}</td>
+      <td class="c">${esc(d.fechaOrigen||"-")}</td>
+      <td class="c">${esc(d.fechaVencimiento||"-")}</td>
+      <td class="r">S/ ${Number(d.montoOriginal||0).toFixed(2)}</td>
+      <td class="r"><strong>S/ ${Number(d.saldoPendiente||0).toFixed(2)}</strong></td>
+      <td>${esc(d.idRutaOrigen||"-")}</td>
+      <td class="write"></td>
+    </tr>`).join("");
+    const total = list.reduce((a,d)=>a+Number(d.saldoPendiente||0),0);
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Reporte de Deudores</title>
+      <style>body{font-family:Arial,sans-serif;color:#111;margin:20px}h1{margin:0;font-size:22px}h2{margin:3px 0 0;font-size:13px;color:#444;font-weight:normal}
+      .meta{display:flex;gap:18px;flex-wrap:wrap;margin:12px 0 16px;font-size:13px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #333;padding:6px 5px;vertical-align:top}th{background:#f2f2f2}.c{text-align:center}.r{text-align:right}.sm{font-size:11px;color:#333;margin-top:2px}.write{min-width:90px;height:30px}@media print{body{margin:8mm}.noprint{display:none}}</style></head><body>
+      <div class="noprint" style="margin-bottom:10px"><button onclick="window.print()" style="padding:8px 14px">Imprimir / Guardar PDF</button></div>
+      <h1>Mundo Escolar - Reporte de Deudores</h1><h2>Clientes con saldo pendiente, vendedor asignado y detalle de deuda</h2>
+      <div class="meta"><div><strong>Fecha:</strong> ${esc(todayISO())}</div><div><strong>Registros:</strong> ${list.length}</div><div><strong>Saldo total:</strong> S/ ${total.toFixed(2)}</div></div>
+      <table><thead><tr><th>#</th><th>Cliente / Dirección</th><th>Vendedor</th><th>Origen</th><th>Vence</th><th>Original</th><th>Saldo</th><th>Ruta</th><th>Obs. cobro</th></tr></thead><tbody>${rows}</tbody></table>
+      </body></html>`;
+    const w = window.open("", "_blank");
+    if (!w) { toast("Permite ventanas emergentes para imprimir el reporte.", 4000); return; }
+    w.document.open(); w.document.write(html); w.document.close(); w.focus();
+  }
+  function printRouteSheet(route, entregas) {
+    const r = route || state.route || {};
+    const ents = Array.isArray(entregas) ? entregas : (state.entregas || []);
+    const fecha = esc(r.fecha || todayISO());
+    const conductor = esc(r.conductor || "-");
+    const idRuta = esc(r.idRuta || "-");
+    const hoja = esc(r.hoja || "");
+    const showAg = true; // mostrar detalle para admin y repartidor
+    const rows = ents.map((e,i) => {
+      const agItems = Array.isArray(e.agregados) ? e.agregados : [];
+      const baseB = Number(e.baseBultos ?? e.totB ?? 0);
+      const baseM = Number(e.baseMonto ?? e.montoCobrar ?? e.totMont ?? 0);
+      const totalB = Number(e.totB ?? baseB);
+      const totalM = Number(e.montoCobrar ?? e.totMont ?? baseM);
+      let detalle = `<div class="sm"><strong>Total:</strong> ${esc(totalB)} bultos / S/ ${totalM.toFixed(2)}</div>`;
+      if (showAg) {
+        detalle = `<div class="sm"><strong>Original:</strong> ${esc(baseB)} bultos / S/ ${baseM.toFixed(2)}</div>`;
+        if (agItems.length) {
+          detalle += `<div class="sm"><strong>Agregados:</strong></div><ul class="ag-print">${agItems.map((a,idx)=>`<li>${esc(a.desc||`Agregado ${idx+1}`)}: ${esc(Number(a.bultos||0))} bultos / S/ ${Number(a.monto||0).toFixed(2)}</li>`).join("")}</ul>`;
+        } else {
+          detalle += `<div class="sm">Sin agregados</div>`;
+        }
+        detalle += `<div class="sm"><strong>Total:</strong> ${esc(totalB)} bultos / S/ ${totalM.toFixed(2)}</div>`;
+      }
+      return `<tr>
+        <td class="c">${i+1}</td>
+        <td><div><strong>${esc(e.cliente||"-")}</strong></div><div class="sm">${esc(e.direccion||"")}</div><div class="sm">ID: ${esc(e.idCliente||"-")} ${e.observacion?`| Obs: ${esc(e.observacion)}`:""}</div></td>
+        <td>${detalle}</td>
+        <td class="c">${esc(totalB)}</td>
+        <td class="r">S/ ${totalM.toFixed(2)}</td>
+        <td class="write"></td>
+        <td class="write"></td>
+        <td class="write"></td>
+        <td class="write"></td>
+      </tr>`;
+    }).join("");
+    const totalMonto = ents.reduce((a,e)=>a+Number(e.montoCobrar ?? e.totMont ?? 0),0);
+    const detalleHeader = showAg ? "Detalle pedido (original + agregados)" : "Detalle pedido";
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Ruta ${idRuta}</title>
+      <style>
+        body{font-family:Arial,sans-serif;color:#111;margin:16px;}
+        h1{margin:0;font-size:22px} h2{margin:2px 0 0;font-size:13px;color:#444;font-weight:normal}
+        .meta{display:flex;flex-wrap:wrap;gap:10px 20px;margin:12px 0 14px;font-size:13px}
+        table{width:100%;border-collapse:collapse;font-size:11.5px}
+        th,td{border:1px solid #333;padding:5px 4px;vertical-align:top}
+        th{background:#f2f2f2}
+        .c{text-align:center} .r{text-align:right} .sm{font-size:10.5px;color:#222;margin-top:2px;line-height:1.35}
+        .ag-print{margin:2px 0 2px 16px;padding:0}
+        .ag-print li{margin:1px 0}
+        .write{height:32px;min-width:56px}
+        .foot{margin-top:12px;font-size:12px;display:flex;justify-content:space-between;gap:20px}
+        .sign{margin-top:24px;border-top:1px solid #333;width:220px;padding-top:4px;font-size:12px}
+        @media print { body{margin:7mm} .noprint{display:none} }
+      </style></head><body>
+      <div class="noprint" style="margin-bottom:10px"><button onclick="window.print()" style="padding:8px 14px">Imprimir / Guardar PDF</button></div>
+      <h1>Mundo Escolar - Hoja de Ruta</h1>
+      <h2>${showAg ? "Detalle por entrega: pedido original, agregados y total. Columnas manuales para uso en campo sin señal." : "Hoja de ruta para reparto. Columnas manuales para uso en campo sin señal."}</h2>
+      <div class="meta"><div><strong>Ruta:</strong> ${idRuta}</div><div><strong>Fecha:</strong> ${fecha}</div><div><strong>Conductor:</strong> ${conductor}</div><div><strong>Hoja:</strong> ${hoja}</div><div><strong>Pedidos:</strong> ${ents.length}</div></div>
+      <table><thead><tr><th>#</th><th>Cliente / Dirección / Obs.</th><th>${detalleHeader}</th><th>Bultos total</th><th>Monto total</th><th>Efectivo</th><th>Yape</th><th>Transf.</th><th>Firma / Obs. manual</th></tr></thead><tbody>${rows || '<tr><td colspan="9">Sin pedidos</td></tr>'}</tbody></table>
+      <div class="foot"><div>Total pedidos: <strong>${ents.length}</strong></div><div>Total monto: <strong>S/ ${totalMonto.toFixed(2)}</strong></div></div>
+      <div style="display:flex;gap:40px;flex-wrap:wrap"><div class="sign">Firma repartidor</div><div class="sign">Firma responsable almacén</div></div>
+      </body></html>`;
+    const w = window.open("", "_blank");
+    if (!w) { toast("Permite ventanas emergentes para imprimir la ruta.", 4000); return; }
+    w.document.open(); w.document.write(html); w.document.close();
+    w.focus();
   }
 
   function bind() {
+    initTheme();
+    const themeBtn = qs("#btn-theme"); if (themeBtn) themeBtn.addEventListener("click", () => applyTheme(document.body.classList.contains("dark") ? "light" : "dark"));
     qs("#btn-login").addEventListener("click", handleLogin);
     qs("#pin").addEventListener("keydown", (e) => { if (e.key === "Enter") handleLogin(); });
     qs("#btn-logout").addEventListener("click", logout);
     qs("#btn-refresh").addEventListener("click", () => {
-      if (qs("#view-deudores") && !qs("#view-deudores").classList.contains("hidden")) loadDeudores();
-      else if (isViewingHistory() && state.route) openHistoricalRoute(state.route.idRuta);
-      else loadRoute({ silent: !!state.route });
+      if (state.isAdmin && qs("#view-admin") && !qs("#view-admin").classList.contains("hidden")) return loadAdminSection();
+      if (qs("#view-deudores") && !qs("#view-deudores").classList.contains("hidden")) return loadDeudores();
+      if (isViewingHistory() && state.route) return openHistoricalRoute(state.route.idRuta);
+      return loadRoute({ silent: !!state.route });
     });
+    const adminBtn = qs("#btn-admin"); if (adminBtn) adminBtn.addEventListener("click", loadAdminDashboard);
+    const adminLoad = qs("#btn-admin-load"); if (adminLoad) adminLoad.addEventListener("click", () => loadAdminSection());
+    qsa(".admin-nav-btn[data-admin-sec]").forEach(btn => btn.addEventListener("click", () => loadAdminSection(btn.getAttribute("data-admin-sec"))));
+    const adminDeudasBtn = qs("#btn-admin-deudas"); if (adminDeudasBtn) adminDeudasBtn.addEventListener("click", () => loadAdminSection("deudas"));
+    const adminMovsBtn = qs("#btn-admin-movs"); if (adminMovsBtn) adminMovsBtn.addEventListener("click", () => loadAdminSection("deudas"));
+    const adminUsersBtn = qs("#btn-admin-users"); if (adminUsersBtn) adminUsersBtn.addEventListener("click", () => loadAdminSection("usuarios"));
+    const adminClientesBtn = qs("#btn-admin-clientes"); if (adminClientesBtn) adminClientesBtn.addEventListener("click", () => loadAdminSection("clientes"));
+    const adminBuscarCli = qs("#btn-admin-buscar-cliente"); if (adminBuscarCli) adminBuscarCli.addEventListener("click", () => loadAdminClientes());
+    let admCliTimer=null; const admCQ = qs("#adm-c-q"); if (admCQ) admCQ.addEventListener("input", () => { clearTimeout(admCliTimer); admCliTimer=setTimeout(()=>loadAdminClientes({silent:true}), 250); });
+    const adminSaveUser = qs("#btn-admin-save-user"); if (adminSaveUser) adminSaveUser.addEventListener("click", saveAdminUsuario);
+    const adminSaveCli = qs("#btn-admin-save-cliente"); if (adminSaveCli) adminSaveCli.addEventListener("click", saveAdminCliente);
+    const adminSaveVend = qs("#btn-admin-save-vendedor"); if (adminSaveVend) adminSaveVend.addEventListener("click", saveAdminVendedor);
+    const adminReloadVend = qs("#btn-admin-reload-vendedores"); if (adminReloadVend) adminReloadVend.addEventListener("click", () => loadAdminVendedores());
+    const addVT = qs("#btn-adm-v-add-tel"); if (addVT) addVT.addEventListener("click", ()=>addPhoneRow("adm-v-tels",{tipo:"movil",numero:""}));
+    const addCT = qs("#btn-adm-c-add-tel"); if (addCT) addCT.addEventListener("click", ()=>addPhoneRow("adm-c-tels",{tipo:"movil",numero:""}));
+    const addUT = qs("#btn-adm-u-add-tel"); if (addUT) addUT.addEventListener("click", ()=>addPhoneRow("adm-u-tels",{tipo:"movil",numero:""}));
+    const addVD = qs("#btn-adm-v-add-dir"); if (addVD) addVD.addEventListener("click", ()=>addAddressRow("adm-v-dirs",{tipo:"casa",direccion:""}));
+    const addCD = qs("#btn-adm-c-add-dir"); if (addCD) addCD.addEventListener("click", ()=>addAddressRow("adm-c-dirs",{tipo:"casa",direccion:""}));
+    const addUD = qs("#btn-adm-u-add-dir"); if (addUD) addUD.addEventListener("click", ()=>addAddressRow("adm-u-dirs",{tipo:"casa",direccion:""}));
+    ensurePhoneRows("adm-v-tels",[]); ensurePhoneRows("adm-c-tels",[]); ensurePhoneRows("adm-u-tels",[]);
+    ensureAddressRows("adm-v-dirs",[]); ensureAddressRows("adm-c-dirs",[]); ensureAddressRows("adm-u-dirs",[]);
+    const btnPrintDeudores = qs("#btn-print-deudores"); if (btnPrintDeudores) btnPrintDeudores.addEventListener("click", () => { const d = state.admin?.deudas || []; if (!d.length) { toast("No hay deudas cargadas para imprimir. Abre Deudas/Mov. y espera que carguen.", 3500); return; } printDeudoresReport(d); });
+    const adminAddEnt = qs("#btn-admin-add-entrega"); if (adminAddEnt) adminAddEnt.addEventListener("click", addAdminEntregaRow);
+    const adminCreateRutaBtn = qs("#btn-admin-create-ruta"); if (adminCreateRutaBtn) adminCreateRutaBtn.addEventListener("click", createAdminRuta);
+    const adminCreateRutaBottom = qs("#btn-admin-create-ruta-bottom"); if (adminCreateRutaBottom) adminCreateRutaBottom.addEventListener("click", createAdminRuta);
+    const adminClearRuta = qs("#btn-admin-clear-ruta"); if (adminClearRuta) adminClearRuta.addEventListener("click", clearAdminRutaForm);
+    const quickToggle = qs("#btn-admin-toggle-quick-client"); if (quickToggle) quickToggle.addEventListener("click", () => { const b=qs("#admin-quick-client-body"); if(!b) return; b.classList.toggle("hidden"); quickToggle.textContent = b.classList.contains("hidden")?"Mostrar":"Ocultar"; });
+    const quickSave = qs("#btn-admin-quick-save-client"); if (quickSave) quickSave.addEventListener("click", saveQuickClienteAndAddToRuta);
     qs("#btn-deudores").addEventListener("click", loadDeudores);
     qs("#btn-back-deudores").addEventListener("click", () => setView("route"));
-    qs("#btn-finalizar-ruta").addEventListener("click", finalizarRutaActual);
-    qs("#btn-history").addEventListener("click", loadRouteHistory);
-    qs("#btn-history-close").addEventListener("click", backToActiveRoute);
-    qs("#search-deudores").addEventListener("input", renderDeudores);
-    qs("#btn-back").addEventListener("click", () => setView(state.returnTo === "deudores" ? "deudores" : "route"));
-    qs("#search").addEventListener("input", renderList);
+    const finBtn = qs("#btn-finalizar-ruta"); if (finBtn) finBtn.addEventListener("click", finalizarRutaActual);
+    const hBtn = qs("#btn-history"); if (hBtn) hBtn.addEventListener("click", loadRouteHistory);
+    const hClose = qs("#btn-history-close"); if (hClose) hClose.addEventListener("click", () => backToActiveRoute());
+    qsa(".route-nav-btn[data-route-sec]").forEach(btn => btn.addEventListener("click", () => { const sec=btn.getAttribute("data-route-sec"); if(sec==="historial") return loadRouteHistory(); return backToActiveRoute(); }));
+    const btnPrintRoute = qs("#btn-print-route"); if (btnPrintRoute) btnPrintRoute.addEventListener("click", () => printRouteSheet(state.route, state.entregas));
+    const routePicker = qs("#route-picker"); if (routePicker) routePicker.addEventListener("change", async () => { const idRuta = routePicker.value; if (idRuta) await loadRoute({ idRuta, fecha: qs("#route-date")?.value || state.routeDate || todayISO() }); });
+    const routeDate = qs("#route-date"); if (routeDate) { routeDate.value = state.routeDate || todayISO(); routeDate.addEventListener("change", async () => { state.routeDate = routeDate.value || todayISO(); await loadRoute({ fecha: state.routeDate, idRuta: null, forceToday: false }); }); }
+    const btnRouteToday = qs("#btn-route-today"); if (btnRouteToday) btnRouteToday.addEventListener("click", async () => { const t=todayISO(); const de=qs("#route-date"); if(de) de.value=t; state.routeDate=t; await loadRoute({ fecha:t, idRuta:null, forceToday:true }); });
+    const btnRouteLoadDate = qs("#btn-route-load-date"); if (btnRouteLoadDate) btnRouteLoadDate.addEventListener("click", async () => { const d=qs("#route-date")?.value || todayISO(); state.routeDate=d; await loadRoute({ fecha:d, idRuta:null }); });
+    const sd=qs("#search-deudores"); if(sd) sd.addEventListener("input", renderDeudores); const fd=qs("#f-deudor-q"); if(fd) fd.addEventListener("input", renderDeudores);
+    qs("#btn-back").addEventListener("click", () => { if (state.returnTo === "deudores") { if (state.debtBackTo === "admin") { setView("admin"); return loadAdminSection("deudas"); } return setView("deudores"); } if (state.returnTo === "admin") { setView("admin"); return loadAdminSection(state.admin.section||"dashboard"); } return setView("route"); });
+    const searchEl = qs("#search"); if (searchEl) searchEl.addEventListener("input", renderList);
+    const fq = qs("#f-q"); if (fq) fq.addEventListener("input", renderList);
+    const fe = qs("#f-estado"); if (fe) fe.addEventListener("change", renderList);
     const estEl = qs("#estado-entrega");
     if (estEl) estEl.addEventListener("change", () => {
       const v = String(estEl.value || "PENDIENTE").toUpperCase();
@@ -860,6 +1978,8 @@
       el.addEventListener("change", updateCalcs);
     });
     qs("#btn-save").addEventListener("click", saveCurrent);
+    const addAgBtn = qs("#btn-add-agregado"); if (addAgBtn) addAgBtn.addEventListener("click", () => { addAgregadoRow({}, (qsa(".ag-row").length+1)); updateAgregadosTotals(); });
+    ["ag-base-bultos","ag-base-monto"].forEach(id => { const el=qs("#"+id); if (el) el.addEventListener("input", updateAgregadosTotals); });
 
     if ("serviceWorker" in navigator) {
       const reloadOnce = () => {
@@ -889,7 +2009,8 @@
     bind();
     loadSession();
     if (state.session && state.session.pin) {
-      loadRoute();
+      if (state.isAdmin) loadAdminDashboard();
+      else loadRoute();
     } else {
       setView("login");
     }

@@ -1,14 +1,13 @@
-// Configuración del frontend (GitHub Pages)
-// 1) Despliega el Google Apps Script como Web App y copia la URL que termina en /exec
-// 2) Pega la URL en API_URL
+// Configuración del frontend
+// Apunta a la API Node.js + SQL Server 2022.
+// - Local (misma PC): http://localhost:3001/api
+// - Desde GitHub Pages / repartidores en calle: usa la URL HTTPS de tu túnel (Cloudflare Tunnel/ngrok)
+//   Ejemplo: https://api-mundoescolar.tudominio.com/api
 
 window.APP_CONFIG = {
   APP_NAME: "Mundo Escolar - Rutas",
-  // Ejemplo: "https://script.google.com/macros/s/AKfycb.../exec"
-  API_URL: "https://script.google.com/macros/s/AKfycbyq-oHPqXHQZw4--a2F1NorjfPBORx9BT5ZghUAsHPW0BrPNinp-X3WVyJSQzWl_uE/exec",
+  API_URL: "http://localhost:3001/api",
   TIMEZONE: "America/Lima",
-  // Fecha a consultar por defecto: "today" usa la fecha local del dispositivo
   DEFAULT_DATE: "today",
-  // Si el navegador bloquea respuestas por CORS desde GitHub Pages, puedes probar "jsonp" para lecturas (si el backend lo soporta)
-  REQUEST_MODE: "auto" // "auto" | "post" | "get"
+  REQUEST_MODE: "auto"
 };

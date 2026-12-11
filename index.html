@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#0b5ed7" />
+  <meta name="theme-color" content="#354a5f" />
   <title>Mundo Escolar - Rutas</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="stylesheet" href="css/styles.css" />
@@ -15,6 +15,8 @@
       <div class="subtitle" id="subtitle">Rutas y Cobranza</div>
     </div>
     <div class="top-actions">
+      <button id="btn-theme" class="theme-toggle" title="Modo oscuro" aria-label="Modo oscuro">🌙</button>
+      <button id="btn-admin" class="btn btn-light hidden" title="Administración">Admin</button>
       <button id="btn-deudores" class="btn btn-light hidden" title="Deudores">Deudores</button>
       <button id="btn-refresh" class="btn btn-light hidden" title="Actualizar">Actualizar</button>
       <button id="btn-logout" class="btn btn-light hidden" title="Salir">Salir</button>
@@ -33,65 +35,93 @@
       </div>
     </section>
 
-    <section id="view-route" class="view hidden">
-      <div class="route-header card">
-        <div>
-          <div class="label">Repartidor</div>
-          <div id="route-conductor" class="value"></div>
-        </div>
-        <div>
-          <div class="label">Fecha</div>
-          <div id="route-fecha" class="value"></div>
-        </div>
-        <div class="full">
-          <div class="label">Ruta</div>
-          <div id="route-hoja" class="value small"></div>
-        </div>
-        <div id="route-status" class="full muted small"></div>
-        <div id="route-summary" class="summary full"></div>
-        <div id="route-totals" class="full route-totals hidden"></div>
-        <div class="full" style="margin-top:8px; display:flex; gap:8px; flex-wrap:wrap;">
-          <button id="btn-finalizar-ruta" class="btn btn-light">Finalizar ruta</button>
-          <button id="btn-history" class="btn btn-primary">Rutas anteriores</button>
-        </div>
-      </div>
-
-      <div id="history-panel" class="card hidden">
-        <div class="detail-head">
-          <div style="flex:1">
-            <h3 style="margin:0;">Rutas anteriores</h3>
-            <p class="muted small" style="margin:4px 0 0;">Solo consulta: selecciona una ruta para ver su resumen y estado de clientes.</p>
-          </div>
-          <button id="btn-history-close" class="btn-back">Cerrar</button>
-        </div>
-        <div id="history-list" class="history-list"></div>
-      </div>
-
-      <div class="toolbar">
-        <input id="search" type="search" placeholder="Buscar cliente o dirección..." />
-      </div>
-
-      <div id="route-list" class="list"></div>
-      <div id="route-empty" class="empty hidden card">Hoy no se te asignaron entregas.</div>
-    </section>
-
-    <section id="view-deudores" class="view hidden">
+        <section id="view-route" class="view hidden">
       <div class="card">
-        <div class="detail-head">
-          <button id="btn-back-deudores" class="btn-back">&larr; Volver</button>
-          <h2 class="detail-title">Clientes deudores</h2>
+        <div class="detail-head" style="margin-bottom:0">
+          <div style="flex:1">
+            <h2 class="detail-title" style="margin:0">Mi ruta</h2>
+            <p class="muted small" style="margin:4px 0 0">Usa secciones para navegar más fácil en celular.</p>
+          </div>
         </div>
-        <p class="muted small" style="margin-top:8px;">Consulta deudas pendientes. Solo podrás registrar cobros si el administrador te autorizó.</p>
-        <div id="deudores-status" class="msg"></div>
+        <div class="admin-nav" id="route-nav">
+          <button class="route-nav-btn admin-nav-btn active" data-route-sec="hoy">Ruta de hoy</button>
+          <button class="route-nav-btn admin-nav-btn" data-route-sec="historial">Historial</button>
+          <button class="route-nav-btn admin-nav-btn" id="btn-print-route" type="button">🖨 Imprimir ruta</button>
+        </div>
       </div>
-      <div class="toolbar">
-        <input id="search-deudores" type="search" placeholder="Buscar cliente deudor..." />
+
+      <div id="route-sec-hoy" class="route-section">
+        <div class="route-header card">
+          <div class="full route-date-row">
+            <div>
+              <label for="route-date">Fecha de rutas</label>
+              <input id="route-date" type="date" />
+            </div>
+            <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap">
+              <button id="btn-route-today" class="btn btn-light" type="button">Rutas de hoy</button>
+              <button id="btn-route-load-date" class="btn btn-primary" type="button">Ver fecha</button>
+            </div>
+            <p class="muted small full" style="margin:0">Puedes revisar rutas asignadas de cualquier fecha. La ruta activa de hoy se puede seguir trabajando; las anteriores quedan en solo lectura.</p>
+          </div>
+          <div id="route-picker-wrap" class="full hidden">
+            <label for="route-picker">Rutas asignadas</label>
+            <select id="route-picker"></select>
+            <p class="muted small" style="margin:6px 0 0">Tienes varias rutas en esta fecha. Selecciona en cuál trabajar.</p>
+          </div>
+          <div>
+            <div class="label">Repartidor</div>
+            <div id="route-conductor" class="value"></div>
+          </div>
+          <div>
+            <div class="label">Fecha</div>
+            <div id="route-fecha" class="value"></div>
+          </div>
+          <div class="full">
+            <div class="label">Ruta</div>
+            <div id="route-hoja" class="value small"></div>
+          </div>
+          <div id="route-status" class="full muted small"></div>
+          <div id="route-summary" class="summary full"></div>
+          <div id="route-totals" class="full route-totals hidden"></div>
+          <div class="full" style="margin-top:8px; display:flex; gap:8px; flex-wrap:wrap;">
+            <button id="btn-finalizar-ruta" class="btn btn-light">Finalizar ruta</button>
+          </div>
+        </div>
+
+        <div class="filters card">
+          <label>Filtrar por estado</label>
+          <select id="f-estado">
+            <option value="">Todos</option>
+            <option value="PENDIENTE">Pendiente</option>
+            <option value="ENTREGADO">Entregado</option>
+            <option value="PARCIAL">Parcial</option>
+            <option value="NO_ENTREGADO">No entregado</option>
+            <option value="REPROGRAMADO">Reprogramado</option>
+            <option value="RECHAZADO">Rechazó pedido</option>
+          </select>
+          <label>Buscar cliente/dirección</label>
+          <input id="f-q" placeholder="Buscar..." />
+        </div>
+
+        <div id="list" class="list"></div>
+        <div id="route-empty" class="empty hidden card">Hoy no se te asignaron pedidos.</div>
       </div>
-      <div id="deudores-list" class="list"></div>
-      <div id="deudores-empty" class="empty hidden card">No hay clientes con deudas pendientes.</div>
+
+      <div id="route-sec-historial" class="route-section hidden">
+        <div id="history-panel" class="card">
+          <div class="detail-head">
+            <div style="flex:1">
+              <h3 style="margin:0;">Rutas anteriores</h3>
+              <p class="muted small" style="margin:4px 0 0;">Solo lectura: revisa lo que hiciste en días anteriores.</p>
+            </div>
+            <button id="btn-history-close" class="btn-back">Ir a ruta de hoy</button>
+          </div>
+          <div id="history-list" class="history-list"></div>
+        </div>
+      </div>
     </section>
 
-    <section id="view-detail" class="view hidden">
+<section id="view-detail" class="view hidden">
       <div class="card">
         <div class="detail-head">
           <button id="btn-back" class="btn-back">&larr; Volver</button>
@@ -199,11 +229,187 @@
         <textarea id="observacion" rows="3" placeholder="Escribe una observación..."></textarea>
       </div>
 
+
+      <div class="card" id="agregados-card">
+        <div class="detail-head" style="margin-bottom:0">
+          <h3 style="margin:0">Pedido / Agregados (Admin)</h3>
+          <button id="btn-add-agregado" type="button" class="btn-back">+ Agregar ítem</button>
+        </div>
+        <p class="muted small" style="margin:6px 0 0">Edita el pedido original y agrega ítems extra. El total se calcula automáticamente (original + agregados). Luego pulsa <strong>Guardar y sincronizar</strong>.</p>
+        <div id="detail-agregados-info" class="muted small hidden mt"></div>
+        <div id="detail-agregados-breakdown" class="list mt"></div>
+        <div class="grid2 mt">
+          <div><label>Bultos pedido original</label><input id="ag-base-bultos" type="number" step="0.01" min="0" /></div>
+          <div><label>Monto original (S/)</label><input id="ag-base-monto" type="number" step="0.01" min="0" /></div>
+        </div>
+        <div id="agregados-list" class="list" style="margin-top:10px"></div>
+        <div class="totals-grid mt">
+          <div class="totals-cell"><span class="k">Bultos agregados</span><strong id="ag-add-bultos">0</strong></div>
+          <div class="totals-cell"><span class="k">Monto agregados</span><strong id="ag-add-monto">S/ 0.00</strong></div>
+          <div class="totals-cell"><span class="k">Total bultos</span><strong id="ag-total-bultos">0</strong></div>
+          <div class="totals-cell"><span class="k">Total a cobrar</span><strong id="ag-total-monto">S/ 0.00</strong></div>
+        </div>
+      </div>
+      <div class="card hidden" id="detail-agregados-readonly">
+        <h3>Detalle del pedido</h3>
+        <div id="detail-agregados-readonly-body" class="list"></div>
+      </div>
       <div class="card actions-card">
         <button id="btn-save" class="btn btn-primary btn-block">Guardar y sincronizar</button>
         <div id="save-msg" class="msg"></div>
       </div>
     </section>
+
+    <section id="view-deudores" class="view hidden">
+      <div class="card">
+        <div class="detail-head">
+          <button id="btn-back-deudores" class="btn-back">&larr; Volver</button>
+          <h2 class="detail-title">Clientes deudores</h2>
+        </div>
+        <p class="muted small" style="margin-top:8px;">Consulta deudas pendientes. Solo podrás registrar cobros si el administrador te autorizó.</p>
+        <div id="deudores-status" class="msg"></div>
+      </div>
+      <div class="toolbar">
+        <input id="search-deudores" type="search" placeholder="Buscar cliente deudor..." />
+      </div>
+      <div id="deudores-list" class="list"></div>
+      <div id="deudores-empty" class="empty hidden card">No hay clientes con deudas pendientes.</div>
+    </section>
+
+    <section id="view-admin" class="view hidden">
+      <div class="card">
+        <div class="detail-head" style="margin-bottom:0">
+          <div style="flex:1">
+            <h2 class="detail-title" style="margin:0">Panel administrador</h2>
+            <p class="muted small" style="margin:4px 0 0">Gestiona rutas, clientes, usuarios, deudas y movimientos.</p>
+          </div>
+        </div>
+        <div class="admin-nav">
+          <button class="admin-nav-btn active" data-admin-sec="dashboard">Resumen</button>
+          <button class="admin-nav-btn" data-admin-sec="rutas">Crear ruta</button>
+          <button class="admin-nav-btn" data-admin-sec="clientes">Clientes</button>
+          <button class="admin-nav-btn" data-admin-sec="usuarios">Usuarios</button>
+          <button class="admin-nav-btn" data-admin-sec="deudas">Deudas/Mov.</button>
+          <button class="admin-nav-btn" data-admin-sec="vendedores">Vendedores</button>
+        </div>
+        <div class="grid2 mt">
+          <div><label for="admin-fecha">Fecha</label><input id="admin-fecha" type="date" /></div>
+          <div style="display:flex;align-items:flex-end"><button id="btn-admin-load" class="btn btn-primary btn-block">Cargar datos</button></div>
+        </div>
+        <div id="admin-msg" class="msg"></div>
+      </div>
+
+      <div id="admin-sec-dashboard" class="admin-section">
+        <div class="card"><h3>Resumen</h3><div id="admin-summary" class="summary"></div></div>
+        <div id="admin-totals" class="card hidden"></div>
+        <div class="card"><h3>Rutas del día</h3><div id="admin-rutas" class="list"></div></div>
+        <div class="card"><h3>Detalle de ruta</h3><div id="admin-route-detail" class="muted small">Selecciona una ruta para ver detalle.</div></div>
+      </div>
+
+      <div id="admin-sec-rutas" class="admin-section hidden">
+        <div class="card">
+          <div class="detail-head" style="margin-bottom:0"><h3 style="margin:0">Crear ruta</h3></div>
+          <div class="grid2 mt">
+            <div><label>ID Ruta (auto)</label><input id="adm-r-id" placeholder="Automático" readonly /></div>
+            <div><label>Fecha</label><input id="adm-r-fecha" type="date" /></div>
+            <div><label>Repartidor</label><select id="adm-r-usuario"></select></div>
+            <div><label>Hoja/Nombre</label><input id="adm-r-hoja" placeholder="Hoja 1" /></div>
+          </div>
+          <div class="mt" style="display:flex;gap:8px;flex-wrap:wrap">
+            <button id="btn-admin-add-entrega" class="btn btn-light" type="button">+ Agregar pedido</button>
+            <button id="btn-admin-clear-ruta" class="btn btn-light" type="button">Limpiar</button>
+            <button id="btn-admin-create-ruta" class="btn btn-primary" type="button">Crear ruta</button>
+          </div>
+          <div id="admin-ruta-msg" class="msg"></div>
+        </div>
+        <div class="card">
+          <div class="detail-head" style="margin-bottom:0"><h3 style="margin:0">Cliente rápido</h3><button id="btn-admin-toggle-quick-client" type="button" class="btn-back">Mostrar</button></div>
+          <div id="admin-quick-client-body" class="hidden mt">
+            <div class="grid2">
+              <div><label>Nombre</label><input id="adm-qc-nombre" /></div>
+              <div><label>Dirección</label><input id="adm-qc-dir" /></div>
+              <div><label>Zona</label><input id="adm-qc-zona" /></div>
+              <div><label>Teléfono</label><input id="adm-qc-tel" /></div>
+            </div>
+            <div class="mt"><button id="btn-admin-quick-save-client" class="btn btn-primary" type="button">Guardar y agregar a ruta</button></div>
+            <div id="admin-quick-client-msg" class="msg"></div>
+          </div>
+        </div>
+        <div class="card"><h3>Pedidos de la ruta</h3><div id="admin-ruta-entregas" class="list"></div><div class="mt" style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button id="btn-admin-create-ruta-bottom" class="btn btn-primary" type="button">Crear ruta</button></div></div>
+      </div>
+
+            <div id="admin-sec-clientes" class="admin-section hidden">
+        <div class="card">
+          <h3>Registrar / editar cliente</h3>
+          <div class="grid2">
+            <div><label>ID Cliente (automático si se deja vacío)</label><input id="adm-c-id" placeholder="Automático" /></div>
+            <div><label>Nombre</label><input id="adm-c-nombre" /></div>
+            <div><label>Zona</label><input id="adm-c-zona" /></div>
+            <div><label>Fecha cumpleaños</label><input id="adm-c-cumple" type="date" /></div>
+            <div><label>Vendedor asignado</label><select id="adm-c-vendedor"><option value="">Sin vendedor</option></select></div>
+            <div><label>Activo</label><select id="adm-c-activo"><option value="1">SI</option><option value="0">NO</option></select></div>
+            <div style="grid-column:1/-1"><label>Notas</label><input id="adm-c-notas" /></div>
+          </div>
+          <div class="mt"><div class="detail-head" style="margin-bottom:6px"><label style="margin:0">Teléfonos</label><button class="btn-back" type="button" id="btn-adm-c-add-tel">+ Teléfono</button></div><div id="adm-c-tels" class="list"></div></div>
+          <div class="mt"><div class="detail-head" style="margin-bottom:6px"><label style="margin:0">Direcciones</label><button class="btn-back" type="button" id="btn-adm-c-add-dir">+ Dirección</button></div><div id="adm-c-dirs" class="list"></div></div>
+          <div class="mt" style="display:flex;gap:8px"><button id="btn-admin-save-cliente" class="btn btn-primary" type="button">Guardar cliente</button></div>
+          <div id="admin-clientes-msg" class="msg"></div>
+        </div>
+        <div class="card">
+          <div class="detail-head" style="margin-bottom:0"><h3 style="margin:0">Clientes</h3><div style="display:flex;gap:8px"><input id="adm-c-q" placeholder="Buscar..." /><button id="btn-admin-buscar-cliente" class="btn btn-light" type="button">Buscar</button></div></div>
+          <div id="admin-clientes-list" class="list mt"></div>
+        </div>
+      </div>
+
+<div id="admin-sec-usuarios" class="admin-section hidden">
+        <div class="card">
+          <h3>Registrar / editar usuario</h3>
+          <div class="grid2">
+            <div><label>ID Usuario (automático si se deja vacío)</label><input id="adm-u-id" placeholder="Automático" /></div>
+            <div><label>Nombre completo</label><input id="adm-u-nombre" /></div>
+            <div><label>Nombre en hoja/ruta (conductor)</label><input id="adm-u-conductor" placeholder="Si está vacío, se usa el nombre" /></div>
+            <div><label>PIN de acceso</label><input id="adm-u-pin" inputmode="numeric" /></div>
+            <div><label>Rol</label><select id="adm-u-rol"><option value="REPARTIDOR">REPARTIDOR</option><option value="ADMIN">ADMIN</option></select></div>
+            <div><label>Activo</label><select id="adm-u-activo"><option value="1">SI</option><option value="0">NO</option></select></div>
+            <div><label>Fecha cumpleaños</label><input id="adm-u-cumple" type="date" /></div>
+            <div style="display:flex;align-items:flex-end"><label class="check"><input id="adm-u-pcd" type="checkbox" /> Puede cobrar deudas</label></div>
+            <div style="grid-column:1/-1"><label>Notas</label><input id="adm-u-notas" /></div>
+          </div>
+          <div class="mt"><div class="detail-head" style="margin-bottom:6px"><label style="margin:0">Teléfonos</label><button class="btn-back" type="button" id="btn-adm-u-add-tel">+ Teléfono</button></div><div id="adm-u-tels" class="list"></div></div>
+          <div class="mt"><div class="detail-head" style="margin-bottom:6px"><label style="margin:0">Direcciones</label><button class="btn-back" type="button" id="btn-adm-u-add-dir">+ Dirección</button></div><div id="adm-u-dirs" class="list"></div></div>
+          <div class="mt"><button id="btn-admin-save-user" class="btn btn-primary" type="button">Guardar usuario</button></div>
+          <div id="admin-users-msg" class="msg"></div>
+        </div>
+        <div class="card"><h3>Usuarios registrados</h3><div id="admin-users-list" class="list"></div></div>
+      </div>
+
+<div id="admin-sec-deudas" class="admin-section hidden">
+        <div class="card">
+          <div class="detail-head"><div><h3 style="margin:0">Deudas pendientes</h3><p class="muted small" style="margin:4px 0 0">Cliente, vendedor, dirección y saldo pendiente.</p></div><button class="btn btn-light" id="btn-print-deudores" type="button">Imprimir deudores</button></div>
+          <div id="admin-deudas" class="list mt"></div>
+        </div>
+        <div class="card"><h3>Movimientos recientes</h3><div id="admin-movs" class="list"></div></div>
+      </div>
+
+      <div id="admin-sec-vendedores" class="admin-section hidden">
+        <div class="card">
+          <h3>Registrar / editar vendedor</h3>
+          <div class="grid2">
+            <div><label>ID Vendedor (auto)</label><input id="adm-v-id" placeholder="Automático si lo dejas vacío" /></div>
+            <div><label>Nombre</label><input id="adm-v-nombre" /></div>
+            <div><label>Fecha cumpleaños</label><input id="adm-v-cumple" type="date" /></div>
+            <div><label>Activo</label><select id="adm-v-activo"><option value="1">SI</option><option value="0">NO</option></select></div>
+            <div style="grid-column:1/-1"><label>Notas</label><input id="adm-v-notas" /></div>
+          </div>
+          <div class="mt"><div class="detail-head" style="margin-bottom:6px"><label style="margin:0">Teléfonos</label><button class="btn-back" type="button" id="btn-adm-v-add-tel">+ Teléfono</button></div><div id="adm-v-tels" class="list"></div></div>
+          <div class="mt"><div class="detail-head" style="margin-bottom:6px"><label style="margin:0">Direcciones</label><button class="btn-back" type="button" id="btn-adm-v-add-dir">+ Dirección</button></div><div id="adm-v-dirs" class="list"></div></div>
+          <div class="mt" style="display:flex;gap:8px"><button id="btn-admin-save-vendedor" class="btn btn-primary" type="button">Guardar vendedor</button></div>
+          <div id="admin-vendedores-msg" class="msg"></div>
+        </div>
+        <div class="card"><div class="detail-head"><h3 style="margin:0">Vendedores</h3><button class="btn btn-light" id="btn-admin-reload-vendedores" type="button">Actualizar</button></div><div id="admin-vendedores-list" class="list mt"></div></div>
+      </div>
+    </section>
+
   </main>
 
   <div id="toast" class="toast hidden"></div>

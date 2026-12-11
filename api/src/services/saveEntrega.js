@@ -1,11 +1,12 @@
 import { getPool, sql } from '../db.js';
 import { requireAuth } from './auth.js';
-import { toNum, round2, norm, toDateStr, todayISO } from '../utils.js';
+import { toNum, round2, norm, toDateStr, todayISO, parseAgregados, calcAgregadosTotals } from '../utils.js';
 import { aplicarAbonosDeudaTx, registrarMovimientoTx, actualizarSaldoClienteTx } from './debts.js';
 
-function ensureAssigned(route, user) {
+function ensureAssigned(route, user, { adminEdit=false } = {}) {
   const estado = norm(route.ESTADO);
   if (estado === 'ANULADA') throw new Error('Esta ruta está anulada y no permite modificaciones.');
+  if (adminEdit && String(user.rol||'').toUpperCase()==='ADMIN') return;
   if (estado === 'FINALIZADA' || estado === 'CERRADA') throw new Error('Esta ruta ya fue finalizada. No se pueden modificar cobros de entregas.');
   if (toDateStr(route.FECHA) !== todayISO()) throw new Error('Solo se puede editar la ruta del día actual. Las rutas anteriores son solo de consulta.');
   const userId = String(user.id||'').trim();
@@ -73,7 +74,7 @@ export async function saveEntrega(payload) {
   const rr = await pool.request().input('idRuta', sql.NVarChar(100), idRuta).query(`SELECT TOP 1 * FROM dbo.INDICE_RUTAS WHERE ID_RUTA=@idRuta`);
   const route = rr.recordset[0];
   if (!route) throw new Error('Ruta no encontrada en INDICE_RUTAS.');
-  ensureAssigned(route, user);
+  ensureAssigned(route, user, { adminEdit: !!payload.adminEdit || String(user.rol||"").toUpperCase()==="ADMIN" });
 
   const entIn = payload.entrega || {};
   const idEntrega = String(entIn.idEntrega || '').trim();
@@ -85,7 +86,14 @@ export async function saveEntrega(payload) {
 
   const idCliente = String(entIn.idCliente || ent.ID_CLIENTE || '').trim();
   const clienteNombre = String(entIn.cliente || ent.CLIENTE || '').trim();
-  const montoCobrar = round2(toNum(entIn.montoCobrar || ent.MONTO_COBRAR || ent.TOT_MONT));
+  const agIn = entIn.agregados ?? entIn.AGREGADOS_JSON ?? payload.agregados;
+  const agParsed = parseAgregados(agIn ?? ent.AGREGADOS_JSON);
+  const baseB = round2(toNum(entIn.baseBultos ?? agParsed.base?.bultos ?? ent.TOT_B));
+  const baseM = round2(toNum(entIn.baseMonto ?? agParsed.base?.monto ?? ent.TOT_MONT ?? ent.MONTO_COBRAR));
+  const agTotals = calcAgregadosTotals(baseB, baseM, agParsed.items);
+  const montoCobrar = round2(toNum(entIn.montoCobrar ?? agTotals.totalMonto ?? ent.MONTO_COBRAR ?? ent.TOT_MONT));
+  const totBFinal = round2(toNum(entIn.totB ?? agTotals.totalBultos ?? ent.TOT_B));
+  const agregadosJson = (agTotals.items.length || agIn !== undefined) ? JSON.stringify({ base: { bultos: agTotals.baseBultos, monto: agTotals.baseMonto }, items: agTotals.items }) : (ent.AGREGADOS_JSON || null);
 
   const estadoEntrada = norm(payload.estadoEntrega);
   const esNoEntrega = estadoEntrada === 'REPROGRAMADO' || estadoEntrada === 'RECHAZADO';
@@ -157,6 +165,7 @@ export async function saveEntrega(payload) {
     u.input('idRuta', sql.NVarChar(100), idRuta)
      .input('idEntrega', sql.NVarChar(100), idEntrega)
      .input('idCliente', sql.NVarChar(50), idCliente || null)
+     .input('totB', sql.Decimal(12,2), totBFinal)
      .input('montoCobrar', sql.Decimal(12,2), montoCobrar)
      .input('ef', sql.Decimal(12,2), efectivo).input('ya', sql.Decimal(12,2), yape).input('tr', sql.Decimal(12,2), transferencia)
      .input('tph', sql.Decimal(12,2), totalPagadoHoy).input('saldo', sql.Decimal(12,2), saldoEntrega).input('dgh', sql.Decimal(12,2), montoDeudaNueva)
@@ -166,10 +175,11 @@ export async function saveEntrega(payload) {
      .input('est', sql.NVarChar(30), estadoEntrega)
      .input('usr', sql.NVarChar(150), user.nombre || user.id)
      .input('idDeuda', sql.NVarChar(100), idDeudaGenerada || null)
-     .input('obs', sql.NVarChar(sql.MAX), obsIn);
+     .input('obs', sql.NVarChar(sql.MAX), obsIn)
+     .input('agregados', sql.NVarChar(sql.MAX), agregadosJson);
     await u.query(`
       UPDATE dbo.ENTREGAS SET
-        ID_CLIENTE=@idCliente, MONTO_COBRAR=@montoCobrar, EFECTIVO=@ef, YAPE=@ya, TRANSFERENCIA=@tr,
+        ID_CLIENTE=@idCliente, TOT_B=@totB, TOT_MONT=@montoCobrar, MONTO_COBRAR=@montoCobrar, AGREGADOS_JSON=@agregados, EFECTIVO=@ef, YAPE=@ya, TRANSFERENCIA=@tr,
         TOTAL_PAGADO_HOY=@tph, SALDO_ENTREGA_HOY=@saldo, DEUDA_GENERADA_HOY=@dgh, VENCE_DEUDA=@venc,
         COBRO_DEUDA_ANTERIOR=@cda, COBRO_DEUDA_EFECTIVO=@cde, COBRO_DEUDA_YAPE=@cdy, COBRO_DEUDA_TRANSFERENCIA=@cdt,
         DETALLE_COBRO_DEUDA=@det, ESTADO_ENTREGA=@est, ID_DEUDA_GENERADA=@idDeuda, OBSERVACION=@obs,

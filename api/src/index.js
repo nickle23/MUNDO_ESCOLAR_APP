@@ -1,4 +1,4 @@
-import express from 'express';
+﻿import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import { ok, fail } from './utils.js';
@@ -6,12 +6,13 @@ import { requireAuth } from './services/auth.js';
 import { getRouteToday, listRoutes, getRouteById } from './services/routes.js';
 import { saveEntrega, finalizarRuta } from './services/saveEntrega.js';
 import { getClientDebts, listDeudores, cobrarDeudas } from './services/debts.js';
+import { adminDashboard, adminListRutas, adminRouteDetail, adminDeudas, adminMovimientos, adminListUsuarios, adminSaveUsuario, adminListClientes, adminSaveCliente, adminCreateRuta, adminAddEntrega, adminDeleteEntrega, adminListVendedores, adminSaveVendedor } from './services/admin.js';
 
 dotenv.config();
 
 const app = express();
 app.use(cors({ origin: process.env.CORS_ORIGIN || '*'}));
-// Acepta JSON aunque venga como text/plain (el frontend lo envía así para evitar preflight)
+// Acepta JSON aunque venga como text/plain (el frontend lo envÃ­a asÃ­ para evitar preflight)
 app.use(express.json({ limit: '2mb', type: ['application/json', 'text/plain'] }));
 app.use(express.urlencoded({ extended: true }));
 
@@ -46,6 +47,20 @@ async function dispatch(action, params) {
     case 'getClientDebts': return await getClientDebts(params);
     case 'listDeudores': return await listDeudores(params);
     case 'cobrarDeudas': return await cobrarDeudas(params);
+    case 'adminDashboard': return await adminDashboard(params);
+    case 'adminListRutas': return await adminListRutas(params);
+    case 'adminRouteDetail': return await adminRouteDetail(params);
+    case 'adminDeudas': return await adminDeudas(params);
+    case 'adminMovimientos': return await adminMovimientos(params);
+    case 'adminListUsuarios': return await adminListUsuarios(params);
+    case 'adminSaveUsuario': return await adminSaveUsuario(params);
+    case 'adminListClientes': return await adminListClientes(params);
+    case 'adminSaveCliente': return await adminSaveCliente(params);
+    case 'adminCreateRuta': return await adminCreateRuta(params);
+    case 'adminAddEntrega': return await adminAddEntrega(params);
+    case 'adminDeleteEntrega': return await adminDeleteEntrega(params);
+    case 'adminListVendedores': return await adminListVendedores(params);
+    case 'adminSaveVendedor': return await adminSaveVendedor(params);
     default: throw new Error('Acción no soportada: ' + action);
   }
 }
@@ -54,7 +69,7 @@ app.all('/api', async (req, res) => {
   try {
     const params = mergeParams(req);
     const action = params.action;
-    if (!action) return res.status(400).json(fail('Acción no especificada.'));
+    if (!action) return res.status(400).json(fail('AcciÃ³n no especificada.'));
     const result = await dispatch(action, params);
     res.json(result);
   } catch (e) {

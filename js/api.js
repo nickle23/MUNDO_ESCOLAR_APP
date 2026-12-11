@@ -17,24 +17,36 @@
     return usp.toString();
   }
 
+  async function fetchWithTimeout(url, options = {}, timeoutMs = 20000) {
+    const ctrl = new AbortController();
+    const tm = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...options, signal: ctrl.signal });
+    } catch (e) {
+      if (e && e.name === "AbortError") throw new Error("La solicitud tardó demasiado. Verifica tu conexión o el servidor API.");
+      if (e instanceof TypeError) throw new Error("No se pudo conectar con el servidor API. Verifica que la API esté encendida y la URL de configuración.");
+      throw e;
+    } finally { clearTimeout(tm); }
+  }
+
   async function request(action, payload = {}, method = "POST") {
     const base = getApiUrl();
     const mode = (cfg().REQUEST_MODE || "auto").toLowerCase();
 
     // Prefer GET for simple actions or when forced, to reduce CORS/preflight issues in some deployments
-    const preferGet = method === "GET" || mode === "get" || (mode === "auto" && ["ping", "login", "getRouteToday", "getClientDebts", "listDeudores", "listRoutes", "getRouteById"].includes(action));
+    const preferGet = method === "GET" || mode === "get" || (mode === "auto" && ["ping", "login", "getRouteToday", "getClientDebts", "listDeudores", "listRoutes", "getRouteById", "adminDashboard", "adminListRutas", "adminRouteDetail", "adminDeudas", "adminMovimientos", "adminListUsuarios", "adminListClientes", "adminListVendedores"].includes(action));
 
     if (preferGet) {
       const qs = toQuery({ action, ...payload });
       const url = base + (base.includes("?") ? "&" : "?") + qs;
-      const res = await fetch(url, { method: "GET", redirect: "follow" });
+      const res = await fetchWithTimeout(url, { method: "GET", redirect: "follow" });
       const text = await res.text();
       return parseResponse(text);
     }
 
     // POST: send as text/plain to avoid preflight where possible; Apps Script reads e.postData.contents
     const body = JSON.stringify({ action, ...payload });
-    const res = await fetch(base, {
+    const res = await fetchWithTimeout(base, {
       method: "POST",
       redirect: "follow",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
@@ -65,6 +77,20 @@
     finalizarRuta: (data) => request("finalizarRuta", data),
     listDeudores: (params) => request("listDeudores", params),
     cobrarDeudas: (data) => request("cobrarDeudas", data),
+    adminDashboard: (params) => request("adminDashboard", params),
+    adminListRutas: (params) => request("adminListRutas", params),
+    adminRouteDetail: (params) => request("adminRouteDetail", params),
+    adminDeudas: (params) => request("adminDeudas", params),
+    adminMovimientos: (params) => request("adminMovimientos", params),
+    adminListUsuarios: (params) => request("adminListUsuarios", params),
+    adminSaveUsuario: (data) => request("adminSaveUsuario", data),
+    adminListClientes: (params) => request("adminListClientes", params),
+    adminSaveCliente: (data) => request("adminSaveCliente", data),
+    adminListVendedores: (params) => request("adminListVendedores", params),
+    adminSaveVendedor: (data) => request("adminSaveVendedor", data),
+    adminCreateRuta: (data) => request("adminCreateRuta", data),
+    adminAddEntrega: (data) => request("adminAddEntrega", data),
+    adminDeleteEntrega: (data) => request("adminDeleteEntrega", data),
   };
 
   window.API = api;

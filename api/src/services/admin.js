@@ -1,0 +1,615 @@
+import { getPool, sql } from '../db.js';
+import { requireAuth } from './auth.js';
+import { toNum, round2, toDateStr, todayISO, parseAgregados, calcAgregadosTotals } from '../utils.js';
+
+function requireAdmin(user) {
+  const rol = String(user.rol || '').toUpperCase();
+  if (rol !== 'ADMIN') throw new Error('No autorizado: se requiere rol ADMIN.');
+}
+
+function cleanStr(v, max = 200) { return String(v ?? '').trim().slice(0, max); }
+async function nextId(pool, table, col, prefix, pad = 3) {
+  const safeTable = ['USUARIOS','CLIENTES','INDICE_RUTAS','ENTREGAS','VENDEDORES'].includes(table) ? table : null;
+  const safeCol = ['ID_USUARIO','ID_CLIENTE','ID_RUTA','ID_ENTREGA','ID_VENDEDOR'].includes(col) ? col : null;
+  if (!safeTable || !safeCol) throw new Error('Configuracion de ID invalida para ' + table + '.' + col);
+  const r = await pool.request().input('p', sql.NVarChar(30), prefix + '%').query(`SELECT ${safeCol} AS id FROM dbo.${safeTable} WHERE ${safeCol} LIKE @p`);
+  let maxN = 0;
+  for (const row of r.recordset) {
+    const m = String(row.id || '').match(/(\d+)$/);
+    if (m) maxN = Math.max(maxN, parseInt(m[1], 10));
+  }
+  return prefix + String(maxN + 1).padStart(pad, '0');
+}
+function makeId(prefix) { return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2,8).toUpperCase()}`; }
+
+export async function adminDashboard(params) {
+  const user = await requireAuth(params);
+  requireAdmin(user);
+  const pool = await getPool();
+  const fecha = toDateStr(params.fecha) || toDateStr(new Date());
+
+  const rutas = await pool.request().input('fecha', sql.Date, fecha).query(`
+    SELECT r.ID_RUTA, r.FECHA, r.CONDUCTOR, r.ID_USUARIO, r.HOJA, r.ESTADO, r.TOTAL_ENTREGAS,
+      ISNULL(e.TOTAL_BULTOS,0) AS TOTAL_BULTOS, ISNULL(e.MONTO_TOTAL,0) AS MONTO_TOTAL,
+      ISNULL(e.RECAUDADO,0) AS RECAUDADO, ISNULL(e.EFECTIVO,0) AS EFECTIVO,
+      ISNULL(e.YAPE,0) AS YAPE, ISNULL(e.TRANSFERENCIA,0) AS TRANSFERENCIA,
+      ISNULL(e.COBRO_DEUDA,0) AS COBRO_DEUDA
+    FROM dbo.INDICE_RUTAS r
+    OUTER APPLY (
+      SELECT
+        SUM(TOT_B) AS TOTAL_BULTOS,
+        SUM(MONTO_COBRAR) AS MONTO_TOTAL,
+        SUM(TOTAL_PAGADO_HOY + COBRO_DEUDA_ANTERIOR) AS RECAUDADO,
+        SUM(EFECTIVO + COBRO_DEUDA_EFECTIVO) AS EFECTIVO,
+        SUM(YAPE + COBRO_DEUDA_YAPE) AS YAPE,
+        SUM(TRANSFERENCIA + COBRO_DEUDA_TRANSFERENCIA) AS TRANSFERENCIA,
+        SUM(COBRO_DEUDA_ANTERIOR) AS COBRO_DEUDA
+      FROM dbo.ENTREGAS WHERE ID_RUTA = r.ID_RUTA
+    ) e
+    WHERE r.FECHA = @fecha
+    ORDER BY r.CREADO_EN DESC
+  `);
+
+  const deudas = await pool.request().query(`
+    SELECT COUNT(*) AS CANT, ISNULL(SUM(CASE WHEN UPPER(ESTADO)<>'ANULADA' AND SALDO_PENDIENTE>0.009 THEN SALDO_PENDIENTE ELSE 0 END),0) AS SALDO
+    FROM dbo.DEUDAS
+  `);
+
+  const cobrosHoy = await pool.request().input('fecha', sql.Date, fecha).query(`
+    SELECT ISNULL(SUM(MONTO_APLICADO),0) AS TOTAL, ISNULL(SUM(EFECTIVO),0) AS EFECTIVO, ISNULL(SUM(YAPE),0) AS YAPE, ISNULL(SUM(TRANSFERENCIA),0) AS TRANSFERENCIA
+    FROM dbo.MOVIMIENTOS
+    WHERE CAST(FECHA_HORA AS DATE) = @fecha
+  `);
+
+  return {
+    ok: true,
+    fecha,
+    rutas: rutas.recordset.map(r => ({
+      idRuta: r.ID_RUTA, fecha: toDateStr(r.FECHA), conductor: r.CONDUCTOR, idUsuario: r.ID_USUARIO,
+      hoja: r.HOJA, estado: r.ESTADO, totalEntregas: r.TOTAL_ENTREGAS,
+      totalBultos: round2(toNum(r.TOTAL_BULTOS)), montoTotal: round2(toNum(r.MONTO_TOTAL)),
+      recaudado: round2(toNum(r.RECAUDADO)), efectivo: round2(toNum(r.EFECTIVO)),
+      yape: round2(toNum(r.YAPE)), transferencia: round2(toNum(r.TRANSFERENCIA)),
+      cobroDeuda: round2(toNum(r.COBRO_DEUDA))
+    })),
+    resumenDeudas: { cantidad: deudas.recordset[0].CANT, saldoTotal: round2(toNum(deudas.recordset[0].SALDO)) },
+    cobrosHoy: {
+      total: round2(toNum(cobrosHoy.recordset[0].TOTAL)),
+      efectivo: round2(toNum(cobrosHoy.recordset[0].EFECTIVO)),
+      yape: round2(toNum(cobrosHoy.recordset[0].YAPE)),
+      transferencia: round2(toNum(cobrosHoy.recordset[0].TRANSFERENCIA)),
+    }
+  };
+}
+
+export async function adminListRutas(params) {
+  const user = await requireAuth(params);
+  requireAdmin(user);
+  const pool = await getPool();
+  const limit = Math.max(1, Math.min(100, Number(params.limit || 30)));
+  const rr = await pool.request().input('limit', sql.Int, limit).query(`
+    SELECT TOP (@limit) r.ID_RUTA, r.FECHA, r.CONDUCTOR, r.ID_USUARIO, r.HOJA, r.ESTADO,
+      ISNULL(e.RECAUDADO,0) AS RECAUDADO, ISNULL(e.MONTO_TOTAL,0) AS MONTO_TOTAL
+    FROM dbo.INDICE_RUTAS r
+    OUTER APPLY (
+      SELECT SUM(TOTAL_PAGADO_HOY + COBRO_DEUDA_ANTERIOR) AS RECAUDADO, SUM(MONTO_COBRAR) AS MONTO_TOTAL
+      FROM dbo.ENTREGAS WHERE ID_RUTA=r.ID_RUTA
+    ) e
+    ORDER BY r.FECHA DESC, r.CREADO_EN DESC
+  `);
+  return { ok: true, rutas: rr.recordset.map(r => ({
+    idRuta: r.ID_RUTA, fecha: toDateStr(r.FECHA), conductor: r.CONDUCTOR, idUsuario: r.ID_USUARIO,
+    hoja: r.HOJA, estado: r.ESTADO, recaudado: round2(toNum(r.RECAUDADO)), montoTotal: round2(toNum(r.MONTO_TOTAL))
+  })) };
+}
+
+export async function adminRouteDetail(params) {
+  const user = await requireAuth(params);
+  requireAdmin(user);
+  const idRuta = String(params.idRuta || '').trim();
+  if (!idRuta) throw new Error('Falta idRuta.');
+  const pool = await getPool();
+  const rr = await pool.request().input('idRuta', sql.NVarChar(100), idRuta).query(`SELECT TOP 1 * FROM dbo.INDICE_RUTAS WHERE ID_RUTA=@idRuta`);
+  const route = rr.recordset[0];
+  if (!route) throw new Error('Ruta no encontrada.');
+  const er = await pool.request().input('idRuta', sql.NVarChar(100), idRuta)
+    .query(`SELECT * FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta ORDER BY ISNULL(ROW_NUM,999999), ID_ENTREGA`);
+  const entregas = er.recordset.map(r => {
+    const ag = parseAgregados(r.AGREGADOS_JSON);
+    const baseB = ag.base?.bultos ?? toNum(r.TOT_B);
+    const baseM = ag.base?.monto ?? toNum(r.TOT_MONT || r.MONTO_COBRAR);
+    const totals = calcAgregadosTotals(baseB, baseM, ag.items);
+    return {
+      idEntrega: r.ID_ENTREGA, row: r.ROW_NUM, cliente: r.CLIENTE, direccion: r.DIRECCION, idCliente: r.ID_CLIENTE,
+      totB: totals.totalBultos, montoCobrar: totals.totalMonto, totMont: totals.totalMonto,
+      baseBultos: totals.baseBultos, baseMonto: totals.baseMonto, agregados: ag.items,
+      efectivo: toNum(r.EFECTIVO), yape: toNum(r.YAPE), transferencia: toNum(r.TRANSFERENCIA),
+      totalPagadoHoy: toNum(r.TOTAL_PAGADO_HOY), saldoEntregaHoy: toNum(r.SALDO_ENTREGA_HOY),
+      deudaGeneradaHoy: toNum(r.DEUDA_GENERADA_HOY), cobroDeudaAnterior: toNum(r.COBRO_DEUDA_ANTERIOR),
+      estadoEntrega: r.ESTADO_ENTREGA, observacion: r.OBSERVACION || '', vend: r.VEND || '',
+      agregadosJson: r.AGREGADOS_JSON || null
+    };
+  });
+  return { ok: true, ruta: { idRuta: route.ID_RUTA, fecha: toDateStr(route.FECHA), conductor: route.CONDUCTOR, estado: route.ESTADO, hoja: route.HOJA }, entregas };
+}
+
+export async function adminDeudas(params) {
+  const user = await requireAuth(params);
+  requireAdmin(user);
+  const pool = await getPool();
+  const hasVend = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','ID_VENDEDOR') AS c")).recordset[0]?.c != null;
+  const q = await pool.request().query(`
+    SELECT d.ID_DEUDA, d.ID_CLIENTE, d.CLIENTE_NOMBRE, d.FECHA_ORIGEN, d.MONTO_ORIGINAL, d.SALDO_PENDIENTE,
+           d.FECHA_VENCIMIENTO, d.ESTADO, d.ID_RUTA_ORIGEN, d.ID_ENTREGA_ORIGEN, d.OBSERVACION,
+           c.DIRECCION AS CLIENTE_DIRECCION, c.ZONA AS CLIENTE_ZONA, c.TELEFONO AS CLIENTE_TELEFONO
+           ${hasVend ? ", c.ID_VENDEDOR, v.NOMBRE AS VENDEDOR_NOMBRE" : ", NULL AS ID_VENDEDOR, NULL AS VENDEDOR_NOMBRE"}
+    FROM dbo.DEUDAS d
+    LEFT JOIN dbo.CLIENTES c ON c.ID_CLIENTE = d.ID_CLIENTE
+    ${hasVend ? "LEFT JOIN dbo.VENDEDORES v ON v.ID_VENDEDOR = c.ID_VENDEDOR" : ""}
+    WHERE UPPER(d.ESTADO) <> 'ANULADA' AND d.SALDO_PENDIENTE > 0.009
+    ORDER BY ${hasVend ? "ISNULL(v.NOMBRE,'ZZZ')," : ""} d.CLIENTE_NOMBRE, d.FECHA_VENCIMIENTO ASC, d.CREADO_EN ASC
+  `);
+  return { ok: true, deudas: q.recordset.map(r => ({
+    idDeuda: r.ID_DEUDA, idCliente: r.ID_CLIENTE, clienteNombre: r.CLIENTE_NOMBRE, fechaOrigen: toDateStr(r.FECHA_ORIGEN),
+    montoOriginal: round2(toNum(r.MONTO_ORIGINAL)), saldoPendiente: round2(toNum(r.SALDO_PENDIENTE)),
+    fechaVencimiento: toDateStr(r.FECHA_VENCIMIENTO), estado: r.ESTADO, idRutaOrigen: r.ID_RUTA_ORIGEN,
+    idEntregaOrigen: r.ID_ENTREGA_ORIGEN, observacion: r.OBSERVACION || '',
+    direccion: r.CLIENTE_DIRECCION || '', zona: r.CLIENTE_ZONA || '', telefono: r.CLIENTE_TELEFONO || '',
+    idVendedor: r.ID_VENDEDOR || '', vendedorNombre: r.VENDEDOR_NOMBRE || ''
+  })) };
+}
+
+export async function adminMovimientos(params) {
+  const user = await requireAuth(params);
+  requireAdmin(user);
+  const pool = await getPool();
+  const limit = Math.max(1, Math.min(200, Number(params.limit || 50)));
+  const q = await pool.request().input('limit', sql.Int, limit).query(`
+    SELECT TOP (@limit) ID_MOVIMIENTO, FECHA_HORA, TIPO, ID_CLIENTE, CLIENTE_NOMBRE, ID_RUTA, ID_ENTREGA, ID_DEUDA,
+           MONTO_APLICADO, EFECTIVO, YAPE, TRANSFERENCIA, RESULTADO, USUARIO, OBSERVACION
+    FROM dbo.MOVIMIENTOS
+    ORDER BY FECHA_HORA DESC
+  `);
+  return { ok: true, movimientos: q.recordset.map(r => ({
+    idMovimiento: r.ID_MOVIMIENTO, fechaHora: r.FECHA_HORA, tipo: r.TIPO, idCliente: r.ID_CLIENTE,
+    clienteNombre: r.CLIENTE_NOMBRE, idRuta: r.ID_RUTA, idDeuda: r.ID_DEUDA,
+    montoAplicado: round2(toNum(r.MONTO_APLICADO)), efectivo: round2(toNum(r.EFECTIVO)),
+    yape: round2(toNum(r.YAPE)), transferencia: round2(toNum(r.TRANSFERENCIA)),
+    resultado: r.RESULTADO, usuario: r.USUARIO, observacion: r.OBSERVACION || ''
+  })) };
+}
+// ===== ADMIN: USUARIOS =====
+export async function adminListUsuarios(params) {
+  const user = await requireAuth(params);
+  requireAdmin(user);
+  const pool = await getPool();
+  const hasTel = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','TELEFONOS_JSON') AS c")).recordset[0]?.c != null;
+  const hasDir = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','DIRECCION') AS c")).recordset[0]?.c != null;
+  const hasDirs = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','DIRECCIONES_JSON') AS c")).recordset[0]?.c != null;
+  const hasCumple = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','FECHA_CUMPLEANOS') AS c")).recordset[0]?.c != null;
+  const hasTel1 = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','TELEFONO') AS c")).recordset[0]?.c != null;
+  const r = await pool.request().query(`
+    SELECT ID_USUARIO, NOMBRE, CONDUCTOR_HOJA, PIN, ROL, ACTIVO, PUEDE_COBRAR_DEUDAS, NOTAS
+    ${hasTel1?', TELEFONO':''}${hasTel?', TELEFONOS_JSON':''}${hasDir?', DIRECCION':''}${hasDirs?', DIRECCIONES_JSON':''}${hasCumple?', FECHA_CUMPLEANOS':''}
+    FROM dbo.USUARIOS ORDER BY ROL, NOMBRE
+  `);
+  return { ok: true, usuarios: r.recordset.map(u => {
+    const telefonos = parsePhones(hasTel ? u.TELEFONOS_JSON : (hasTel1?u.TELEFONO:''));
+    if (!telefonos.length && hasTel1 && u.TELEFONO) telefonos.push({tipo:'movil',numero:cleanStr(u.TELEFONO,50)});
+    const direcciones = parseAddresses(hasDirs?u.DIRECCIONES_JSON:null, hasDir?u.DIRECCION:'');
+    return {
+      idUsuario: u.ID_USUARIO, nombre: u.NOMBRE || '', conductorHoja: u.CONDUCTOR_HOJA || '', pin: u.PIN || '',
+      rol: u.ROL || 'REPARTIDOR', activo: !!u.ACTIVO, puedeCobrarDeudas: !!u.PUEDE_COBRAR_DEUDAS, notas: u.NOTAS || '',
+      telefono: phonePrimary(telefonos), telefonos, direccion: addressPrimary(direcciones, hasDir?u.DIRECCION:''), direcciones, fechaCumpleanos: hasCumple?toDateStr(u.FECHA_CUMPLEANOS):''
+    };
+  }) };
+}
+
+export async function adminSaveUsuario(params) {
+  const user = await requireAuth(params);
+  requireAdmin(user);
+  const pool = await getPool();
+  let idUsuario = cleanStr(params.idUsuario, 50);
+  if (!idUsuario) idUsuario = await nextId(pool, 'USUARIOS', 'ID_USUARIO', 'USR', 3);
+  const nombre = cleanStr(params.nombre, 150);
+  const conductorHoja = cleanStr(params.conductorHoja, 150) || nombre;
+  const pinUsuario = cleanStr(params.userPin ?? params.pinUsuario ?? params.nuevoPin, 50);
+  const rol = cleanStr(params.rol, 30).toUpperCase() || 'REPARTIDOR';
+  const activo = params.activo === false || String(params.activo) === '0' ? 0 : 1;
+  const puedeCobrar = params.puedeCobrarDeudas === true || String(params.puedeCobrarDeudas) === '1' ? 1 : 0;
+  const notas = cleanStr(params.notas, 500);
+  if (!nombre) throw new Error('Nombre es requerido.');
+  if (!pinUsuario) throw new Error('PIN es requerido.');
+  if (!['ADMIN','REPARTIDOR'].includes(rol)) throw new Error('Rol inválido.');
+  const exists = await pool.request().input('id', sql.NVarChar(50), idUsuario).query('SELECT TOP 1 ID_USUARIO FROM dbo.USUARIOS WHERE ID_USUARIO=@id');
+  const req = pool.request().input('id',sql.NVarChar(50),idUsuario).input('nombre',sql.NVarChar(150),nombre).input('conductor',sql.NVarChar(150),conductorHoja).input('pin',sql.NVarChar(50),pinUsuario).input('rol',sql.NVarChar(30),rol).input('activo',sql.Bit,activo).input('pcd',sql.Bit,puedeCobrar).input('notas',sql.NVarChar(500),notas);
+  if (exists.recordset[0]) await req.query(`UPDATE dbo.USUARIOS SET NOMBRE=@nombre, CONDUCTOR_HOJA=@conductor, PIN=@pin, ROL=@rol, ACTIVO=@activo, PUEDE_COBRAR_DEUDAS=@pcd, NOTAS=@notas, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_USUARIO=@id`);
+  else await req.query(`INSERT INTO dbo.USUARIOS (ID_USUARIO,NOMBRE,CONDUCTOR_HOJA,PIN,ROL,ACTIVO,PUEDE_COBRAR_DEUDAS,NOTAS) VALUES (@id,@nombre,@conductor,@pin,@rol,@activo,@pcd,@notas)`);
+  return { ok:true, idUsuario };
+}
+
+
+
+// ===== ADMIN: VENDEDORES =====
+function parsePhones(v) {
+  let arr = [];
+  if (Array.isArray(v)) arr = v;
+  else if (typeof v === 'string' && v.trim()) { try { const j = JSON.parse(v); if (Array.isArray(j)) arr = j; else arr = [v]; } catch { arr = v.split(/[\n,;]+/); } }
+  const out = [];
+  for (const x of arr) {
+    if (x && typeof x === 'object') {
+      const numero = cleanStr(x.numero ?? x.value ?? x.telefono ?? x.tel ?? '', 50);
+      if (!numero) continue;
+      out.push({ tipo: cleanStr(x.tipo || 'movil', 20).toLowerCase(), numero });
+    } else {
+      const numero = cleanStr(x, 50);
+      if (numero) out.push({ tipo: 'movil', numero });
+    }
+  }
+  const seen = new Set();
+  return out.filter(p => { const k=p.tipo+'|'+p.numero; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 10);
+}
+function phonePrimary(telefonos){ const arr=parsePhones(telefonos); return arr[0]?.numero || ''; }
+function parseAddresses(v, fallback='') {
+  let arr = [];
+  if (Array.isArray(v)) arr = v;
+  else if (typeof v === 'string' && v.trim()) { try { const j=JSON.parse(v); if (Array.isArray(j)) arr=j; else arr=[v]; } catch { arr=[v]; } }
+  if (!arr.length && fallback) arr=[fallback];
+  const out=[];
+  for (const x of arr) {
+    if (x && typeof x==='object') { const direccion=cleanStr(x.direccion ?? x.value ?? x.dir ?? '',300); if(!direccion) continue; out.push({tipo:cleanStr(x.tipo||'casa',20).toLowerCase(), direccion}); }
+    else { const direccion=cleanStr(x,300); if(direccion) out.push({tipo:'casa', direccion}); }
+  }
+  return out.slice(0,5);
+}
+function addressPrimary(dirs, fallback=''){ const arr=parseAddresses(dirs,fallback); return arr[0]?.direccion || cleanStr(fallback,300); }
+
+export async function adminListVendedores(params) {
+  const user = await requireAuth(params);
+  requireAdmin(user);
+  const pool = await getPool();
+  const has = (await pool.request().query("SELECT OBJECT_ID('dbo.VENDEDORES','U') AS o")).recordset[0]?.o != null;
+  if (!has) return { ok: true, vendedores: [], missingTable: true };
+  const hasTel = (await pool.request().query("SELECT COL_LENGTH('dbo.VENDEDORES','TELEFONOS_JSON') AS c")).recordset[0]?.c != null;
+  const hasDir = (await pool.request().query("SELECT COL_LENGTH('dbo.VENDEDORES','DIRECCION') AS c")).recordset[0]?.c != null;
+  const hasDirs = (await pool.request().query("SELECT COL_LENGTH('dbo.VENDEDORES','DIRECCIONES_JSON') AS c")).recordset[0]?.c != null;
+  const hasCumple = (await pool.request().query("SELECT COL_LENGTH('dbo.VENDEDORES','FECHA_CUMPLEANOS') AS c")).recordset[0]?.c != null;
+  const r = await pool.request().query(`SELECT ID_VENDEDOR, NOMBRE, TELEFONO, ACTIVO, NOTAS${hasTel?', TELEFONOS_JSON':''}${hasDir?', DIRECCION':''}${hasDirs?', DIRECCIONES_JSON':''}${hasCumple?', FECHA_CUMPLEANOS':''} FROM dbo.VENDEDORES ORDER BY NOMBRE`);
+  return { ok: true, vendedores: r.recordset.map(v => {
+    const telefonos = parsePhones(hasTel ? v.TELEFONOS_JSON : v.TELEFONO);
+    if (!telefonos.length && v.TELEFONO) telefonos.push({tipo:'movil', numero: cleanStr(v.TELEFONO,50)});
+    const direcciones = parseAddresses(hasDirs ? v.DIRECCIONES_JSON : null, hasDir?v.DIRECCION:'');
+    return { idVendedor: v.ID_VENDEDOR, nombre: v.NOMBRE||'', telefono: phonePrimary(telefonos), telefonos, direccion: addressPrimary(direcciones, hasDir?v.DIRECCION:''), direcciones, fechaCumpleanos: hasCumple?toDateStr(v.FECHA_CUMPLEANOS):'', activo: !!v.ACTIVO, notas: v.NOTAS||'' };
+  }) };
+}
+
+export async function adminSaveVendedor(params) {
+  const user = await requireAuth(params);
+  requireAdmin(user);
+  const pool = await getPool();
+  const has = (await pool.request().query("SELECT OBJECT_ID('dbo.VENDEDORES','U') AS o")).recordset[0]?.o != null;
+  if (!has) throw new Error('Falta tabla VENDEDORES. Ejecuta sql/migration_vendedores.sql');
+  const hasTel = (await pool.request().query("SELECT COL_LENGTH('dbo.VENDEDORES','TELEFONOS_JSON') AS c")).recordset[0]?.c != null;
+  const hasDir = (await pool.request().query("SELECT COL_LENGTH('dbo.VENDEDORES','DIRECCION') AS c")).recordset[0]?.c != null;
+  const hasDirs = (await pool.request().query("SELECT COL_LENGTH('dbo.VENDEDORES','DIRECCIONES_JSON') AS c")).recordset[0]?.c != null;
+  const hasCumple = (await pool.request().query("SELECT COL_LENGTH('dbo.VENDEDORES','FECHA_CUMPLEANOS') AS c")).recordset[0]?.c != null;
+  let idVendedor = cleanStr(params.idVendedor, 50);
+  const nombre = cleanStr(params.nombre, 200);
+  const telefonos = parsePhones(params.telefonos ?? params.telefono);
+  let telefono = phonePrimary(telefonos);
+  if (!telefono) {
+    const rawTel = params.telefono;
+    telefono = (rawTel && typeof rawTel === 'object') ? cleanStr(rawTel.numero ?? rawTel.num ?? rawTel.value ?? '', 50) : cleanStr(rawTel, 50);
+  }
+  telefono = String(telefono ?? '').slice(0, 50);
+  const direcciones = parseAddresses(params.direcciones ?? params.direccion, params.direccion);
+  const direccion = addressPrimary(direcciones, params.direccion);
+  const fechaCumpleanos = toDateStr(params.fechaCumpleanos || params.cumpleanos) || null;
+  const activo = String(params.activo ?? '1') === '1' || params.activo === true;
+  const notas = cleanStr(params.notas, 500);
+  if (!nombre) throw new Error('Nombre de vendedor es requerido.');
+  if (!idVendedor) idVendedor = await nextId(pool, 'VENDEDORES', 'ID_VENDEDOR', 'VEND', 3);
+  const ex = await pool.request().input('id', sql.NVarChar(50), idVendedor).query('SELECT TOP 1 ID_VENDEDOR FROM dbo.VENDEDORES WHERE ID_VENDEDOR=@id');
+  const req = pool.request().input('id', sql.NVarChar(50), idVendedor).input('nombre', sql.NVarChar(200), nombre).input('tel', sql.NVarChar(50), String(telefono ?? '').slice(0,50)).input('activo', sql.Bit, activo?1:0).input('notas', sql.NVarChar(sql.MAX), notas);
+  if (hasTel) req.input('tels', sql.NVarChar(sql.MAX), JSON.stringify(telefonos));
+  if (hasDir) req.input('dir', sql.NVarChar(300), direccion);
+  if (hasDirs) req.input('dirs', sql.NVarChar(sql.MAX), JSON.stringify(direcciones));
+  if (hasCumple) req.input('cumple', sql.Date, fechaCumpleanos);
+  if (ex.recordset[0]) await req.query(`UPDATE dbo.VENDEDORES SET NOMBRE=@nombre, TELEFONO=@tel${hasTel?', TELEFONOS_JSON=@tels':''}${hasDir?', DIRECCION=@dir':''}${hasDirs?', DIRECCIONES_JSON=@dirs':''}${hasCumple?', FECHA_CUMPLEANOS=@cumple':''}, ACTIVO=@activo, NOTAS=@notas, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_VENDEDOR=@id`);
+  else await req.query(`INSERT INTO dbo.VENDEDORES (ID_VENDEDOR,NOMBRE,TELEFONO${hasTel?',TELEFONOS_JSON':''}${hasDir?',DIRECCION':''}${hasDirs?',DIRECCIONES_JSON':''}${hasCumple?',FECHA_CUMPLEANOS':''},ACTIVO,NOTAS) VALUES (@id,@nombre,@tel${hasTel?',@tels':''}${hasDir?',@dir':''}${hasDirs?',@dirs':''}${hasCumple?',@cumple':''},@activo,@notas)`);
+  return { ok: true, idVendedor };
+}
+
+// ===== ADMIN: CLIENTES =====
+export async function adminListClientes(params) {
+  const user = await requireAuth(params);
+  requireAdmin(user);
+  const pool = await getPool();
+  const hasVend = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','ID_VENDEDOR') AS c")).recordset[0]?.c != null;
+  const hasTel = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','TELEFONOS_JSON') AS c")).recordset[0]?.c != null;
+  const hasCumple = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','FECHA_CUMPLEANOS') AS c")).recordset[0]?.c != null;
+  const q = cleanStr(params.q, 100);
+  const req = pool.request();
+  let where = 'WHERE 1=1';
+  if (q) { req.input('q', sql.NVarChar(120), `%${q}%`); where += ` AND (c.ID_CLIENTE LIKE @q OR c.NOMBRE LIKE @q OR c.DIRECCION LIKE @q OR c.ZONA LIKE @q OR c.TELEFONO LIKE @q${hasVend?" OR v.NOMBRE LIKE @q":""})`; }
+  const r = await req.query(`SELECT TOP 200 c.ID_CLIENTE, c.NOMBRE, c.DIRECCION, c.ZONA, c.TELEFONO, c.ACTIVO, c.SALDO_PENDIENTE, c.NOTAS${hasTel?', c.TELEFONOS_JSON':''}${hasCumple?', c.FECHA_CUMPLEANOS':''}${hasVend?", c.ID_VENDEDOR, v.NOMBRE AS VENDEDOR_NOMBRE":", NULL AS ID_VENDEDOR, NULL AS VENDEDOR_NOMBRE"} FROM dbo.CLIENTES c ${hasVend?"LEFT JOIN dbo.VENDEDORES v ON v.ID_VENDEDOR=c.ID_VENDEDOR":""} ${where} ORDER BY c.NOMBRE`);
+  return { ok: true, clientes: r.recordset.map(c => {
+    const telefonos = parsePhones(hasTel ? c.TELEFONOS_JSON : c.TELEFONO);
+    if (!telefonos.length && c.TELEFONO) telefonos.push({tipo:'movil', numero: cleanStr(c.TELEFONO,50)});
+    return {
+      idCliente: c.ID_CLIENTE, nombre: c.NOMBRE||'', direccion: c.DIRECCION||'', zona: c.ZONA||'',
+      telefono: phonePrimary(telefonos)||cleanStr(c.TELEFONO,50)||'', telefonos,
+      fechaCumpleanos: hasCumple?toDateStr(c.FECHA_CUMPLEANOS):'',
+      idVendedor: c.ID_VENDEDOR||'', vendedorNombre: c.VENDEDOR_NOMBRE||'',
+      activo: !!c.ACTIVO, saldoPendiente: round2(toNum(c.SALDO_PENDIENTE)), notas: c.NOTAS||''
+    };
+  }) };
+}
+
+export async function adminSaveCliente(params) {
+  const user = await requireAuth(params);
+  requireAdmin(user);
+  const pool = await getPool();
+  const hasVend = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','ID_VENDEDOR') AS c")).recordset[0]?.c != null;
+  const hasTel = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','TELEFONOS_JSON') AS c")).recordset[0]?.c != null;
+  const hasCumple = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','FECHA_CUMPLEANOS') AS c")).recordset[0]?.c != null;
+  let idCliente = cleanStr(params.idCliente, 50);
+  if (!idCliente) idCliente = await nextId(pool, 'CLIENTES', 'ID_CLIENTE', 'CLI', 4);
+  const nombre = cleanStr(params.nombre, 200);
+  const direccion = cleanStr(params.direccion, 300);
+  const zona = cleanStr(params.zona, 150);
+  const telefonos = parsePhones(params.telefonos ?? params.telefono);
+  let telefono = phonePrimary(telefonos);
+  if (!telefono) {
+    const rawTel = params.telefono;
+    telefono = (rawTel && typeof rawTel === 'object') ? cleanStr(rawTel.numero ?? rawTel.num ?? rawTel.value ?? '', 50) : cleanStr(rawTel, 50);
+  }
+  telefono = String(telefono ?? '').slice(0, 50);
+  const fechaCumpleanos = toDateStr(params.fechaCumpleanos || params.cumpleanos) || null;
+  const notas = cleanStr(params.notas, 500);
+  const idVendedor = cleanStr(params.idVendedor, 50) || null;
+  const activo = params.activo === false || String(params.activo) === '0' ? 0 : 1;
+  if (!nombre) throw new Error('Nombre de cliente es requerido.');
+
+  const exists = await pool.request().input('id', sql.NVarChar(50), idCliente).query('SELECT TOP 1 ID_CLIENTE FROM dbo.CLIENTES WHERE ID_CLIENTE=@id');
+  const req = pool.request()
+      .input('id', sql.NVarChar(50), idCliente).input('nombre', sql.NVarChar(200), nombre)
+      .input('dir', sql.NVarChar(300), direccion).input('zona', sql.NVarChar(150), zona)
+      .input('tel', sql.NVarChar(50), String(telefono ?? '').slice(0,50)).input('notas', sql.NVarChar(500), notas)
+      .input('activo', sql.Bit, activo);
+  if (hasVend) req.input('idVendedor', sql.NVarChar(50), idVendedor);
+  if (hasTel) req.input('tels', sql.NVarChar(sql.MAX), JSON.stringify(telefonos));
+  if (hasCumple) req.input('cumple', sql.Date, fechaCumpleanos);
+  if (exists.recordset[0]) {
+    await req.query(`UPDATE dbo.CLIENTES SET NOMBRE=@nombre, DIRECCION=@dir, ZONA=@zona, TELEFONO=@tel${hasTel?', TELEFONOS_JSON=@tels':''}${hasCumple?', FECHA_CUMPLEANOS=@cumple':''}, NOTAS=@notas, ACTIVO=@activo${hasVend?', ID_VENDEDOR=@idVendedor':''}, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_CLIENTE=@id`);
+  } else {
+    await req.query(`INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION,ZONA,TELEFONO${hasTel?',TELEFONOS_JSON':''}${hasCumple?',FECHA_CUMPLEANOS':''}${hasVend?',ID_VENDEDOR':''},NOTAS,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir,@zona,@tel${hasTel?',@tels':''}${hasCumple?',@cumple':''}${hasVend?',@idVendedor':''},@notas,@activo,CAST(SYSDATETIME() AS DATE),0)`);
+  }
+  return { ok: true, idCliente };
+}
+
+// ===== ADMIN: CREAR RUTA =====
+export async function adminCreateRuta(params) {
+  const user = await requireAuth(params);
+  requireAdmin(user);
+  const pool = await getPool();
+
+  const fecha = toDateStr(params.fecha) || todayISO();
+  const idUsuario = cleanStr(params.idUsuario, 50);
+  const conductor = cleanStr(params.conductor, 150);
+  const hoja = cleanStr(params.hoja, 150) || `RUTA ${fecha}`;
+  let idRuta = cleanStr(params.idRuta, 100);
+  const entregas = Array.isArray(params.entregas) ? params.entregas : [];
+
+  if (!idUsuario && !conductor) throw new Error('Selecciona un repartidor o conductor.');
+  if (entregas.length === 0) throw new Error('Agrega al menos una entrega.');
+  if (entregas.length > 200) throw new Error('Máximo 200 entregas por ruta.');
+
+  // Resolver usuario
+  let usuarioRow = null;
+  if (idUsuario) {
+    const ur = await pool.request().input('id', sql.NVarChar(50), idUsuario).query('SELECT TOP 1 ID_USUARIO,NOMBRE,CONDUCTOR_HOJA,ACTIVO,ROL FROM dbo.USUARIOS WHERE ID_USUARIO=@id');
+    usuarioRow = ur.recordset[0];
+  }
+  const conductorFinal = conductor || usuarioRow?.CONDUCTOR_HOJA || usuarioRow?.NOMBRE || '';
+  const idUsuarioFinal = usuarioRow?.ID_USUARIO || idUsuario || null;
+  if (!conductorFinal) throw new Error('No se pudo determinar el conductor.');
+
+  if (!idRuta) {
+    idRuta = await nextId(pool, 'INDICE_RUTAS', 'ID_RUTA', 'RUTA', 4);
+  }
+
+  const existsRuta = await pool.request().input('idRuta', sql.NVarChar(100), idRuta).query('SELECT TOP 1 ID_RUTA FROM dbo.INDICE_RUTAS WHERE ID_RUTA=@idRuta');
+  if (existsRuta.recordset[0]) throw new Error('Ya existe una ruta con ese ID. Cambia el ID o deja que se genere automáticamente.');
+
+  const dupR = await pool.request().input('fecha', sql.Date, fecha).input('idUsuario', sql.NVarChar(50), idUsuarioFinal||'').input('conductor', sql.NVarChar(150), conductorFinal)
+    .query(`SELECT COUNT(*) AS c FROM dbo.INDICE_RUTAS WHERE FECHA=@fecha AND UPPER(ESTADO)<>'ANULADA' AND ((@idUsuario<>'' AND ID_USUARIO=@idUsuario) OR (@idUsuario='' AND UPPER(LTRIM(RTRIM(CONDUCTOR)))=UPPER(LTRIM(RTRIM(@conductor)))))`);
+  const rutaWarning = (dupR.recordset[0]?.c || 0) > 0 ? 'Este repartidor ya tiene otra ruta en esta fecha. Se creó la ruta adicional correctamente.' : null;
+
+  // Prevalidar/crear clientes y preparar entregas
+  const prepared = [];
+  for (let i = 0; i < entregas.length; i++) {
+    const e = entregas[i] || {};
+    const clienteNombre = cleanStr(e.cliente, 200);
+    const direccion = cleanStr(e.direccion, 300);
+    let idCliente = cleanStr(e.idCliente, 50);
+    const baseB = round2(toNum(e.baseBultos ?? e.totB));
+    const baseM = round2(toNum(e.baseMonto ?? e.montoCobrar ?? e.totMont));
+    const ag = parseAgregados(e.agregados ?? e.AGREGADOS_JSON);
+    const totals = calcAgregadosTotals(baseB, baseM, ag.items);
+    const totB = totals.totalBultos;
+    const monto = totals.totalMonto;
+    const vend = cleanStr(e.vend, 100);
+    const obs = cleanStr(e.observacion, 500);
+    if (!clienteNombre) throw new Error(`Entrega #${i + 1}: falta cliente.`);
+    if (!(monto > 0)) throw new Error(`Entrega #${i + 1} (${clienteNombre}): monto total debe ser mayor a 0.`);
+
+    if (!idCliente) {
+      // Buscar cliente existente por nombre exacto (case-insensitive)
+      const found = await pool.request().input('nombre', sql.NVarChar(200), clienteNombre)
+        .query('SELECT TOP 1 ID_CLIENTE, DIRECCION FROM dbo.CLIENTES WHERE UPPER(LTRIM(RTRIM(NOMBRE))) = UPPER(LTRIM(RTRIM(@nombre)))');
+      if (found.recordset[0]) {
+        idCliente = found.recordset[0].ID_CLIENTE;
+      } else {
+        idCliente = await nextId(pool, 'CLIENTES', 'ID_CLIENTE', 'CLI', 4);
+        await pool.request()
+          .input('id', sql.NVarChar(50), idCliente).input('nombre', sql.NVarChar(200), clienteNombre)
+          .input('dir', sql.NVarChar(300), direccion).input('zona', sql.NVarChar(150), cleanStr(e.zona,150))
+          .query(`INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION,ZONA,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir,@zona,1,CAST(SYSDATETIME() AS DATE),0)`);
+      }
+    } else {
+      const c = await pool.request().input('id', sql.NVarChar(50), idCliente).query('SELECT TOP 1 ID_CLIENTE, NOMBRE, DIRECCION FROM dbo.CLIENTES WHERE ID_CLIENTE=@id');
+      if (!c.recordset[0]) {
+        await pool.request()
+          .input('id', sql.NVarChar(50), idCliente).input('nombre', sql.NVarChar(200), clienteNombre)
+          .input('dir', sql.NVarChar(300), direccion).input('zona', sql.NVarChar(150), cleanStr(e.zona,150))
+          .query(`INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION,ZONA,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir,@zona,1,CAST(SYSDATETIME() AS DATE),0)`);
+      }
+    }
+
+    prepared.push({
+      idEntrega: cleanStr(e.idEntrega, 100) || `${idRuta}_E${String(i + 1).padStart(3,'0')}`,
+      rowNum: i + 1,
+      direccion, clienteNombre, idCliente, totB, monto, vend, obs,
+      agregadosJson: (ag.items.length || ag.base) ? JSON.stringify({ base: { bultos: totals.baseBultos, monto: totals.baseMonto }, items: totals.items }) : null
+    });
+  }
+
+  const tx = new sql.Transaction(pool);
+  await tx.begin();
+  try {
+    const rq = new sql.Request(tx);
+    await rq
+      .input('idRuta', sql.NVarChar(100), idRuta)
+      .input('fecha', sql.Date, fecha)
+      .input('conductor', sql.NVarChar(150), conductorFinal)
+      .input('idUsuario', sql.NVarChar(50), idUsuarioFinal)
+      .input('hoja', sql.NVarChar(150), hoja)
+      .input('total', sql.Int, prepared.length)
+      .query(`INSERT INTO dbo.INDICE_RUTAS (ID_RUTA,FECHA,CONDUCTOR,ID_USUARIO,HOJA,ESTADO,TOTAL_ENTREGAS) VALUES (@idRuta,@fecha,@conductor,@idUsuario,@hoja,'ABIERTA',@total)`);
+
+    for (const e of prepared) {
+      const er = new sql.Request(tx);
+      await er
+        .input('idEntrega', sql.NVarChar(100), e.idEntrega)
+        .input('idRuta', sql.NVarChar(100), idRuta)
+        .input('rowNum', sql.Int, e.rowNum)
+        .input('direccion', sql.NVarChar(300), e.direccion)
+        .input('cliente', sql.NVarChar(200), e.clienteNombre)
+        .input('idCliente', sql.NVarChar(50), e.idCliente)
+        .input('totB', sql.Decimal(12,2), e.totB)
+        .input('totMont', sql.Decimal(12,2), e.monto)
+        .input('montoCobrar', sql.Decimal(12,2), e.monto)
+        .input('vend', sql.NVarChar(100), e.vend)
+        .input('obs', sql.NVarChar(sql.MAX), e.obs)
+        .input('agregados', sql.NVarChar(sql.MAX), e.agregadosJson)
+        .query(`INSERT INTO dbo.ENTREGAS (ID_ENTREGA,ID_RUTA,ROW_NUM,DIRECCION,CLIENTE,ID_CLIENTE,TOT_B,TOT_MONT,MONTO_COBRAR,VEND,OBSERVACION,AGREGADOS_JSON,ESTADO_ENTREGA)
+                VALUES (@idEntrega,@idRuta,@rowNum,@direccion,@cliente,@idCliente,@totB,@totMont,@montoCobrar,@vend,@obs,@agregados,'PENDIENTE')`);
+    }
+
+    await tx.commit();
+    return { ok: true, idRuta, totalEntregas: prepared.length, warning: rutaWarning };
+  } catch (err) {
+    try { await tx.rollback(); } catch {}
+    throw err;
+  }
+}
+
+
+export async function adminAddEntrega(params) {
+  const user = await requireAuth(params);
+  requireAdmin(user);
+  const pool = await getPool();
+  const idRuta = cleanStr(params.idRuta, 100);
+  if (!idRuta) throw new Error('Falta idRuta.');
+  const rr = await pool.request().input('idRuta', sql.NVarChar(100), idRuta).query('SELECT TOP 1 * FROM dbo.INDICE_RUTAS WHERE ID_RUTA=@idRuta');
+  const route = rr.recordset[0];
+  if (!route) throw new Error('Ruta no encontrada.');
+
+  const e = params.entrega || params;
+  const clienteNombre = cleanStr(e.cliente || e.clienteNombre, 200);
+  const direccion = cleanStr(e.direccion, 300);
+  const zona = cleanStr(e.zona, 150);
+  let idCliente = cleanStr(e.idCliente, 50);
+  const baseB = round2(toNum(e.baseBultos ?? e.totB));
+  const baseM = round2(toNum(e.baseMonto ?? e.montoCobrar ?? e.totMont));
+  const ag = parseAgregados(e.agregados ?? e.AGREGADOS_JSON);
+  const totals = calcAgregadosTotals(baseB, baseM, ag.items);
+  const totB = totals.totalBultos;
+  const monto = totals.totalMonto;
+  const vend = cleanStr(e.vend, 100);
+  const obs = cleanStr(e.observacion, 500);
+  if (!clienteNombre) throw new Error('Falta cliente.');
+  if (!(monto > 0)) throw new Error('Monto total debe ser mayor a 0.');
+
+  if (!idCliente) {
+    const found = await pool.request().input('nombre', sql.NVarChar(200), clienteNombre)
+      .query('SELECT TOP 1 ID_CLIENTE FROM dbo.CLIENTES WHERE UPPER(LTRIM(RTRIM(NOMBRE))) = UPPER(LTRIM(RTRIM(@nombre)))');
+    if (found.recordset[0]) idCliente = found.recordset[0].ID_CLIENTE;
+    else {
+      idCliente = await nextId(pool, 'CLIENTES', 'ID_CLIENTE', 'CLI', 4);
+      await pool.request().input('id', sql.NVarChar(50), idCliente).input('nombre', sql.NVarChar(200), clienteNombre)
+        .input('dir', sql.NVarChar(300), direccion).input('zona', sql.NVarChar(150), zona)
+        .query(`INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION,ZONA,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir,@zona,1,CAST(SYSDATETIME() AS DATE),0)`);
+    }
+  } else {
+    const c = await pool.request().input('id', sql.NVarChar(50), idCliente).query('SELECT TOP 1 ID_CLIENTE FROM dbo.CLIENTES WHERE ID_CLIENTE=@id');
+    if (!c.recordset[0]) {
+      await pool.request().input('id', sql.NVarChar(50), idCliente).input('nombre', sql.NVarChar(200), clienteNombre)
+        .input('dir', sql.NVarChar(300), direccion).input('zona', sql.NVarChar(150), zona)
+        .query(`INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION,ZONA,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir,@zona,1,CAST(SYSDATETIME() AS DATE),0)`);
+    }
+  }
+
+  const mr = await pool.request().input('idRuta', sql.NVarChar(100), idRuta).query('SELECT ISNULL(MAX(ROW_NUM),0) AS mx, COUNT(*) AS c FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta');
+  const rowNum = Number(mr.recordset[0]?.mx || 0) + 1;
+  const totalCount = Number(mr.recordset[0]?.c || 0) + 1;
+  let idEntrega = cleanStr(e.idEntrega, 100) || `${idRuta}_E${String(rowNum).padStart(3,'0')}`;
+  const ex = await pool.request().input('idRuta', sql.NVarChar(100), idRuta).input('idEntrega', sql.NVarChar(100), idEntrega)
+    .query('SELECT TOP 1 ID_ENTREGA FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta AND ID_ENTREGA=@idEntrega');
+  if (ex.recordset[0]) idEntrega = `${idRuta}_E${Date.now().toString().slice(-6)}`;
+
+  const agregadosJson = (ag.items.length || baseB || baseM) ? JSON.stringify({ base: { bultos: totals.baseBultos, monto: totals.baseMonto }, items: totals.items }) : null;
+  await pool.request()
+    .input('idEntrega', sql.NVarChar(100), idEntrega)
+    .input('idRuta', sql.NVarChar(100), idRuta)
+    .input('rowNum', sql.Int, rowNum)
+    .input('direccion', sql.NVarChar(300), direccion)
+    .input('cliente', sql.NVarChar(200), clienteNombre)
+    .input('idCliente', sql.NVarChar(50), idCliente)
+    .input('totB', sql.Decimal(12,2), totB)
+    .input('totMont', sql.Decimal(12,2), monto)
+    .input('montoCobrar', sql.Decimal(12,2), monto)
+    .input('vend', sql.NVarChar(100), vend)
+    .input('obs', sql.NVarChar(sql.MAX), obs)
+    .input('agregados', sql.NVarChar(sql.MAX), agregadosJson)
+    .query(`INSERT INTO dbo.ENTREGAS (ID_ENTREGA,ID_RUTA,ROW_NUM,DIRECCION,CLIENTE,ID_CLIENTE,TOT_B,TOT_MONT,MONTO_COBRAR,VEND,OBSERVACION,AGREGADOS_JSON,ESTADO_ENTREGA)
+            VALUES (@idEntrega,@idRuta,@rowNum,@direccion,@cliente,@idCliente,@totB,@totMont,@montoCobrar,@vend,@obs,@agregados,'PENDIENTE')`);
+  await pool.request().input('idRuta', sql.NVarChar(100), idRuta)
+    .query('UPDATE dbo.INDICE_RUTAS SET TOTAL_ENTREGAS=(SELECT COUNT(*) FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta), ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA=@idRuta');
+  return { ok: true, idRuta, idEntrega };
+}
+
+export async function adminDeleteEntrega(params) {
+  const user = await requireAuth(params);
+  requireAdmin(user);
+  const idRuta = cleanStr(params.idRuta, 100);
+  const idEntrega = cleanStr(params.idEntrega, 100);
+  if (!idRuta || !idEntrega) throw new Error('Faltan idRuta/idEntrega.');
+  const pool = await getPool();
+  const er = await pool.request().input('idRuta', sql.NVarChar(100), idRuta).input('idEntrega', sql.NVarChar(100), idEntrega)
+    .query('SELECT TOP 1 ID_ENTREGA, TOTAL_PAGADO_HOY, COBRO_DEUDA_ANTERIOR, DEUDA_GENERADA_HOY, ESTADO_ENTREGA FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta AND ID_ENTREGA=@idEntrega');
+  const ent = er.recordset[0];
+  if (!ent) throw new Error('Entrega no encontrada.');
+  const paid = round2(toNum(ent.TOTAL_PAGADO_HOY) + toNum(ent.COBRO_DEUDA_ANTERIOR));
+  const hasDebt = round2(toNum(ent.DEUDA_GENERADA_HOY)) > 0.009;
+  const estado = String(ent.ESTADO_ENTREGA||'').toUpperCase();
+  if (paid > 0.009 || hasDebt || ['PAGADO','PARCIAL','CREDITO','ENTREGADO'].includes(estado)) {
+    throw new Error('No se puede eliminar: la entrega ya tiene pagos/deuda o fue procesada. Edita la entrega en su lugar.');
+  }
+  await pool.request().input('idRuta', sql.NVarChar(100), idRuta).input('idEntrega', sql.NVarChar(100), idEntrega)
+    .query('DELETE FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta AND ID_ENTREGA=@idEntrega');
+  await pool.request().input('idRuta', sql.NVarChar(100), idRuta)
+    .query('UPDATE dbo.INDICE_RUTAS SET TOTAL_ENTREGAS=(SELECT COUNT(*) FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta), ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA=@idRuta');
+  return { ok: true, idRuta, idEntrega };
+}

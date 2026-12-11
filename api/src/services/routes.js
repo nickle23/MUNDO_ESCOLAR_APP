@@ -1,9 +1,13 @@
 import { getPool, sql } from '../db.js';
 import { requireAuth } from './auth.js';
-import { toNum, round2, norm, toDateStr, todayISO } from '../utils.js';
+import { toNum, round2, norm, toDateStr, todayISO, parseAgregados, calcAgregadosTotals } from '../utils.js';
 import { getDebtsForClients } from './debts.js';
 
 function mapEntrega(r) {
+  const ag = parseAgregados(r.AGREGADOS_JSON);
+  const baseB = ag.base?.bultos ?? toNum(r.TOT_B);
+  const baseM = ag.base?.monto ?? toNum(r.TOT_MONT || r.MONTO_COBRAR);
+  const totals = calcAgregadosTotals(baseB, baseM, ag.items);
   return {
     idEntrega: String(r.ID_ENTREGA || ''),
     row: r.ROW_NUM,
@@ -11,8 +15,10 @@ function mapEntrega(r) {
     cliente: r.CLIENTE || '',
     idCliente: String(r.ID_CLIENTE || ''),
     bo: r.BO || '', a1: r.A1 || '', a2: r.A2 || '', a3: r.A3 || '',
-    totB: toNum(r.TOT_B), totMont: toNum(r.TOT_MONT),
-    montoCobrar: toNum(r.MONTO_COBRAR || r.TOT_MONT),
+    totB: totals.totalBultos, totMont: totals.totalMonto,
+    montoCobrar: toNum(r.MONTO_COBRAR || totals.totalMonto),
+    baseBultos: totals.baseBultos, baseMonto: totals.baseMonto,
+    agregados: ag.items, agregadosBultos: totals.addBultos, agregadosMonto: totals.addMonto,
     vend: r.VEND || '',
     observacion: r.OBSERVACION || '',
     efectivo: toNum(r.EFECTIVO), yape: toNum(r.YAPE), transferencia: toNum(r.TRANSFERENCIA),
@@ -84,24 +90,40 @@ async function getRoutePayloadByRow(pool, routeRow, user) {
 export async function getRouteToday(params) {
   const user = await requireAuth(params);
   const fecha = toDateStr(params.fecha) || todayISO();
+  const requestedId = String(params.idRuta || params.ruta?.idRuta || '').trim();
   const pool = await getPool();
   const rr = await pool.request()
     .input('fecha', sql.Date, fecha)
     .input('idUsuario', sql.NVarChar(50), user.id)
     .input('conductor', sql.NVarChar(150), user.conductorHoja || user.nombre || '')
     .query(`
-      SELECT TOP 1 * FROM dbo.INDICE_RUTAS
-      WHERE FECHA = @fecha AND UPPER(ESTADO) <> 'ANULADA'
+      SELECT r.*, ISNULL(e.TOTAL_ENTREGAS_CALC,0) AS TOTAL_ENTREGAS_CALC
+      FROM dbo.INDICE_RUTAS r
+      OUTER APPLY (SELECT COUNT(*) AS TOTAL_ENTREGAS_CALC FROM dbo.ENTREGAS WHERE ID_RUTA=r.ID_RUTA) e
+      WHERE r.FECHA = @fecha AND UPPER(r.ESTADO) <> 'ANULADA'
         AND (
-          (ID_USUARIO IS NOT NULL AND LTRIM(RTRIM(ID_USUARIO)) <> '' AND ID_USUARIO = @idUsuario)
-          OR ((ID_USUARIO IS NULL OR LTRIM(RTRIM(ID_USUARIO)) = '') AND UPPER(LTRIM(RTRIM(CONDUCTOR))) = UPPER(LTRIM(RTRIM(@conductor))))
+          (r.ID_USUARIO IS NOT NULL AND LTRIM(RTRIM(r.ID_USUARIO)) <> '' AND r.ID_USUARIO = @idUsuario)
+          OR ((r.ID_USUARIO IS NULL OR LTRIM(RTRIM(r.ID_USUARIO)) = '') AND UPPER(LTRIM(RTRIM(r.CONDUCTOR))) = UPPER(LTRIM(RTRIM(@conductor))))
         )
-      ORDER BY CREADO_EN DESC
+      ORDER BY CASE WHEN UPPER(r.ESTADO) IN ('FINALIZADA','CERRADA') THEN 1 ELSE 0 END, r.CREADO_EN ASC, r.ID_RUTA ASC
     `);
-  const route = rr.recordset[0];
-  if (!route) return { ok: false, error: `No tienes una ruta asignada para ${fecha}.` };
-  await assertRouteAssigned(pool, route, user);
-  return getRoutePayloadByRow(pool, route, user);
+  const rows = rr.recordset || [];
+  if (!rows.length) return { ok: false, error: `No tienes una ruta asignada para ${fecha}.` };
+  const rutasHoy = rows.map(r => ({
+    idRuta: String(r.ID_RUTA),
+    fecha: toDateStr(r.FECHA),
+    conductor: r.CONDUCTOR || '',
+    idUsuario: String(r.ID_USUARIO || ''),
+    hoja: r.HOJA || '',
+    estado: String(r.ESTADO || ''),
+    totalEntregas: Number(r.TOTAL_ENTREGAS_CALC ?? r.TOTAL_ENTREGAS ?? 0)
+  }));
+  let selected = rows.find(r => String(r.ID_RUTA) === requestedId);
+  if (!selected) selected = rows.find(r => !['FINALIZADA','CERRADA'].includes(norm(r.ESTADO))) || rows[0];
+  await assertRouteAssigned(pool, selected, user);
+  const payload = await getRoutePayloadByRow(pool, selected, user);
+  payload.rutasHoy = rutasHoy;
+  return payload;
 }
 
 export async function listRoutes(params) {

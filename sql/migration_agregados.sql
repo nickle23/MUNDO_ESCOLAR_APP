@@ -1,0 +1,6 @@
+﻿-- Ejecutar en BD existente para agregar soporte de agregados
+USE MUNDO_ESCOLAR;
+GO
+IF COL_LENGTH('dbo.ENTREGAS','AGREGADOS_JSON') IS NULL
+  ALTER TABLE dbo.ENTREGAS ADD AGREGADOS_JSON NVARCHAR(MAX) NULL;
+GO

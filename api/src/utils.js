@@ -28,3 +28,29 @@ export function pick(obj, keys) {
   for (const k of keys) if (obj && obj[k] !== undefined) return obj[k];
   return undefined;
 }
+
+export function parseAgregados(raw) {
+  let v = raw;
+  if (typeof v === 'string') { try { v = JSON.parse(v); } catch { v = null; } }
+  const obj = (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
+  const itemsRaw = Array.isArray(obj.items) ? obj.items : (Array.isArray(v) ? v : []);
+  const items = itemsRaw.map((it, i) => ({
+    desc: String(it?.desc ?? it?.descripcion ?? it?.concepto ?? Agregado ).trim().slice(0,120),
+    bultos: round2(toNum(it?.bultos ?? it?.totB ?? 0)),
+    monto: round2(toNum(it?.monto ?? it?.totMont ?? it?.valor ?? 0)),
+  })).filter(it => it.desc || it.bultos > 0 || it.monto > 0);
+  const base = obj.base && typeof obj.base === 'object' ? {
+    bultos: round2(toNum(obj.base.bultos ?? obj.base.totB ?? 0)),
+    monto: round2(toNum(obj.base.monto ?? obj.base.montoCobrar ?? obj.base.totMont ?? 0)),
+  } : null;
+  return { base, items };
+}
+
+export function calcAgregadosTotals(baseBultos, baseMonto, agregados) {
+  const items = Array.isArray(agregados?.items) ? agregados.items : (Array.isArray(agregados) ? agregados : []);
+  const addB = round2(items.reduce((a,it)=>a+toNum(it.bultos),0));
+  const addM = round2(items.reduce((a,it)=>a+toNum(it.monto),0));
+  const bB = round2(toNum(baseBultos));
+  const bM = round2(toNum(baseMonto));
+  return { baseBultos:bB, baseMonto:bM, addBultos:addB, addMonto:addM, totalBultos: round2(bB+addB), totalMonto: round2(bM+addM), items };
+}
