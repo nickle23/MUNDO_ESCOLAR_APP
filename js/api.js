@@ -86,11 +86,13 @@
     adminSaveUsuario: (data) => request("adminSaveUsuario", data),
     adminListClientes: (params) => request("adminListClientes", params),
     adminSaveCliente: (data) => request("adminSaveCliente", data),
+    adminDeleteCliente: (data) => request("adminDeleteCliente", data),
     adminListVendedores: (params) => request("adminListVendedores", params),
     adminSaveVendedor: (data) => request("adminSaveVendedor", data),
     adminCreateRuta: (data) => request("adminCreateRuta", data),
     adminAddEntrega: (data) => request("adminAddEntrega", data),
     adminDeleteEntrega: (data) => request("adminDeleteEntrega", data),
+    adminReorderEntregas: (data) => request("adminReorderEntregas", data),
   };
 
   window.API = api;

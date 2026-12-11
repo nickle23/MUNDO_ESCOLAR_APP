@@ -341,3 +341,12 @@ body.dark #detail-agregados-info { color: #d5e0ea; }
   .totals-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
 }
 @media print { .topbar, .admin-nav, .route-nav, .noprint { display:none !important; } body { background:#fff; } .card { box-shadow:none; border:1px solid #999; } }
+
+/* Route order badge */
+.route-order-badge{min-width:30px;height:30px;border-radius:999px;background:rgba(10,110,209,.10);color:var(--brand);border:1px solid rgba(10,110,209,.22);display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;flex:0 0 30px;margin-top:2px}
+[data-theme="dark"] .route-order-badge{background:rgba(91,163,245,.12);border-color:rgba(91,163,245,.28);color:#9fd0ff}
+.adm-order-row.dragging{opacity:.45}
+.adm-order-row.drag-over{outline:2px dashed var(--brand);outline-offset:-2px;background:rgba(10,110,209,.05)}
+.adm-drag-handle{color:var(--text-muted)}
+.adm-drag-handle:active{cursor:grabbing}
+

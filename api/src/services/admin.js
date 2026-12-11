@@ -613,3 +613,56 @@ export async function adminDeleteEntrega(params) {
     .query('UPDATE dbo.INDICE_RUTAS SET TOTAL_ENTREGAS=(SELECT COUNT(*) FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta), ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA=@idRuta');
   return { ok: true, idRuta, idEntrega };
 }
+
+export async function adminDeleteCliente(params) {
+  const user = await requireAuth(params);
+  requireAdmin(user);
+  const idCliente = cleanStr(params.idCliente, 50);
+  if (!idCliente) throw new Error('Falta idCliente.');
+  const pool = await getPool();
+  const cr = await pool.request().input('id', sql.NVarChar(50), idCliente).query('SELECT TOP 1 ID_CLIENTE, NOMBRE FROM dbo.CLIENTES WHERE ID_CLIENTE=@id');
+  const cli = cr.recordset[0];
+  if (!cli) throw new Error('Cliente no encontrado.');
+
+  const checks = [
+    { q: 'SELECT COUNT(*) c FROM dbo.ENTREGAS WHERE ID_CLIENTE=@id', msg: 'el cliente tiene entregas/rutas asociadas' },
+    { q: "SELECT COUNT(*) c FROM dbo.DEUDAS WHERE ID_CLIENTE=@id AND UPPER(ESTADO)<>'ANULADA' AND SALDO_PENDIENTE>0.009", msg: 'el cliente tiene deudas pendientes' },
+    { q: 'SELECT COUNT(*) c FROM dbo.MOVIMIENTOS WHERE ID_CLIENTE=@id', msg: 'el cliente tiene movimientos registrados' },
+  ];
+  for (const c of checks) {
+    const rr = await pool.request().input('id', sql.NVarChar(50), idCliente).query(c.q);
+    if (Number(rr.recordset[0]?.c || 0) > 0) throw new Error(`No se puede eliminar: ${c.msg}. Puedes desactivarlo.`);
+  }
+  await pool.request().input('id', sql.NVarChar(50), idCliente).query('DELETE FROM dbo.CLIENTES WHERE ID_CLIENTE=@id');
+  return { ok: true, idCliente, nombre: cli.NOMBRE || '' };
+}
+
+export async function adminReorderEntregas(params) {
+  const user = await requireAuth(params);
+  requireAdmin(user);
+  const idRuta = cleanStr(params.idRuta, 100);
+  const ids = Array.isArray(params.orden) ? params.orden.map(x => cleanStr(x, 100)).filter(Boolean) : [];
+  if (!idRuta) throw new Error('Falta idRuta.');
+  if (!ids.length) throw new Error('Falta el orden de entregas.');
+  const pool = await getPool();
+  const rr = await pool.request().input('idRuta', sql.NVarChar(100), idRuta).query('SELECT ID_ENTREGA FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta');
+  const existing = rr.recordset.map(r => String(r.ID_ENTREGA));
+  if (!existing.length) throw new Error('La ruta no tiene entregas.');
+  const setIds = new Set(ids);
+  const ordered = ids.filter(id => existing.includes(id));
+  for (const id of existing) { if (!setIds.has(id)) ordered.push(id); }
+  const tx = new sql.Transaction(pool);
+  await tx.begin();
+  try {
+    for (let i = 0; i < ordered.length; i++) {
+      const req = new sql.Request(tx);
+      await req.input('idRuta', sql.NVarChar(100), idRuta)
+        .input('idEntrega', sql.NVarChar(100), ordered[i])
+        .input('rowNum', sql.Int, i + 1)
+        .query('UPDATE dbo.ENTREGAS SET ROW_NUM=@rowNum, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA=@idRuta AND ID_ENTREGA=@idEntrega');
+    }
+    await tx.commit();
+  } catch (e) { try { await tx.rollback(); } catch {} throw e; }
+  return { ok: true, idRuta, total: ordered.length };
+}
+

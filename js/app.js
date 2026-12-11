@@ -312,11 +312,15 @@
       const pagado = e.totalPagadoHoy != null ? e.totalPagadoHoy : 0;
       const saldoCliente = (state.debtsByClient[e.idCliente] && state.debtsByClient[e.idCliente].saldoTotal) || e.saldoPendienteCliente || 0;
       const bultos = e.totB != null && e.totB !== "" ? roundMoney(num(e.totB)) : null;
-      return `<div class="item" data-id="${esc(e.idEntrega || e.row)}">
+            const orden = (e.row != null && e.row !== "") ? Number(e.row) : (items.indexOf(e) + 1);
+        return `<div class="item" data-id="${esc(e.idEntrega || e.row)}">
         <div class="item-head">
-          <div>
-            <div class="item-name">${esc(e.cliente || "(Sin cliente)")}</div>
-            <div class="item-addr">${esc(e.direccion || "")}</div>
+          <div style="display:flex;gap:10px;align-items:flex-start">
+            <div class="route-order-badge">${esc(orden)}</div>
+            <div>
+              <div class="item-name">${esc(e.cliente || "(Sin cliente)")}</div>
+              <div class="item-addr">${esc(e.direccion || "")}</div>
+            </div>
           </div>
           ${badgeEstado(e.estadoEntrega || "PENDIENTE")}
         </div>
@@ -326,7 +330,7 @@
           <div><span class="label">Pagado hoy:</span> <strong>${money(pagado)}</strong></div>
           ${saldoCliente > 0 ? `<div><span class="label">Deuda cliente:</span> <strong>${money(saldoCliente)}</strong></div>` : ""}
         </div>
-        <div class="item-actions"><button class="btn btn-primary" data-open="${esc(e.idEntrega || e.row)}">${routeIsFinalizada() ? "Ver" : "Abrir"}</button></div>
+        <div class="item-actions"><button class="btn btn-primary" data-open="${esc(e.idEntrega || e.row)}">${routeIsFinalizada() ? "Ver detalle" : "Abrir pedido"}</button></div>
       </div>`;
     }).join("");
 
@@ -1343,11 +1347,11 @@
           showLoading(false);
         }
       }));
-      qsa("[data-admin-del-ent]", box).forEach(btn => btn.addEventListener("click", async () => {
+            qsa("[data-admin-del-ent]", box).forEach(btn => btn.addEventListener("click", async () => {
         const idEntrega = btn.getAttribute("data-admin-del-ent");
         const ent = ents.find(x => String(x.idEntrega) === String(idEntrega));
         if (!ent) return;
-        if (!confirm(`¿Eliminar entrega de ${ent.cliente || idEntrega}? Solo se permite si no tiene pagos/deuda/procesamiento.`)) return;
+        if (!confirm(`?Eliminar pedido de ${ent.cliente || idEntrega}? Solo se permite si no tiene pagos/deuda/procesamiento.`)) return;
         try {
           const dr = await API.adminDeleteEntrega({ pin: state.session.pin, idRuta: r.idRuta, idEntrega });
           if (!dr || !dr.ok) throw new Error(dr?.error || "No se pudo eliminar el pedido.");
@@ -1356,6 +1360,88 @@
           await loadAdminDashboard();
         } catch(err){ toast(err.message||String(err), 4000); }
       }));
+
+      // ===== Orden de ruta (arrastrar + botones) =====
+      const tbody = qs("#admin-route-tbody", box);
+      const renumberAdminRoute = () => {
+        if (!tbody) return;
+        qsa(".adm-order-row", tbody).forEach((tr, i) => {
+          const n = tr.querySelector(".adm-order-num"); if (n) n.textContent = String(i + 1);
+        });
+      };
+      const moveRow = (id, dir) => {
+        if (!tbody) return;
+        const row = qs(`.adm-order-row[data-ent-id="${CSS.escape(String(id))}"]`, tbody);
+        if (!row) return;
+        const inline = qs(`#adm-inline-row-${CSS.escape(String(id))}`, tbody);
+        const rows = qsa(".adm-order-row", tbody);
+        const idx = rows.indexOf(row);
+        const targetIdx = idx + dir;
+        if (targetIdx < 0 || targetIdx >= rows.length) return;
+        const target = rows[targetIdx];
+        if (dir < 0) {
+          tbody.insertBefore(row, target);
+          if (inline) tbody.insertBefore(inline, row.nextSibling);
+        } else {
+          const targetInline = qs(`#adm-inline-row-${CSS.escape(String(target.getAttribute('data-ent-id')))}`, tbody);
+          const after = targetInline ? targetInline.nextSibling : target.nextSibling;
+          tbody.insertBefore(row, after);
+          if (inline) tbody.insertBefore(inline, row.nextSibling);
+        }
+        renumberAdminRoute();
+      };
+      qsa('[data-move-up]', box).forEach(b => b.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); moveRow(b.getAttribute('data-move-up'), -1); }));
+      qsa('[data-move-down]', box).forEach(b => b.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); moveRow(b.getAttribute('data-move-down'), 1); }));
+
+      let dragId = null;
+      qsa('.adm-order-row', tbody || box).forEach(tr => {
+        tr.addEventListener('dragstart', (e) => {
+          dragId = tr.getAttribute('data-ent-id');
+          tr.classList.add('dragging');
+          try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragId || ''); } catch {}
+        });
+        tr.addEventListener('dragend', () => { tr.classList.remove('dragging'); qsa('.adm-order-row', tbody).forEach(x=>x.classList.remove('drag-over')); dragId=null; });
+        tr.addEventListener('dragover', (e) => { e.preventDefault(); try { e.dataTransfer.dropEffect='move'; } catch {} tr.classList.add('drag-over'); });
+        tr.addEventListener('dragleave', () => tr.classList.remove('drag-over'));
+        tr.addEventListener('drop', (e) => {
+          e.preventDefault(); tr.classList.remove('drag-over');
+          const srcId = dragId || (()=>{ try { return e.dataTransfer.getData('text/plain'); } catch { return null; } })();
+          if (!srcId || !tbody) return;
+          const src = qs(`.adm-order-row[data-ent-id="${CSS.escape(String(srcId))}"]`, tbody);
+          if (!src || src === tr) return;
+          const srcInline = qs(`#adm-inline-row-${CSS.escape(String(srcId))}`, tbody);
+          const rect = tr.getBoundingClientRect();
+          const before = (e.clientY - rect.top) < (rect.height / 2);
+          if (before) {
+            tbody.insertBefore(src, tr);
+          } else {
+            const trInline = qs(`#adm-inline-row-${CSS.escape(String(tr.getAttribute('data-ent-id')))}`, tbody);
+            const after = trInline ? trInline.nextSibling : tr.nextSibling;
+            tbody.insertBefore(src, after);
+          }
+          if (srcInline) tbody.insertBefore(srcInline, src.nextSibling);
+          renumberAdminRoute();
+        });
+      });
+
+      qs('#btn-admin-save-order', box)?.addEventListener('click', async () => {
+        if (!tbody) return;
+        const ids = qsa('.adm-order-row', tbody).map(tr => tr.getAttribute('data-ent-id')).filter(Boolean);
+        const msg = qs('#adm-order-msg', box);
+        if (!ids.length) { if (msg) msg.textContent = 'No hay pedidos para ordenar.'; return; }
+        if (!confirm('?Guardar este orden de ruta? El repartidor ver? los pedidos en este orden.')) return;
+        try {
+          if (msg) { msg.textContent = 'Guardando orden...'; msg.className = 'muted small'; }
+          showLoading(true);
+          const rr = await API.adminReorderEntregas({ pin: state.session.pin, idRuta: r.idRuta, orden: ids });
+          if (!rr || !rr.ok) throw new Error(rr?.error || 'No se pudo guardar el orden.');
+          toast('Orden de ruta guardado');
+          await loadAdminRouteDetail(r.idRuta);
+        } catch (err) {
+          if (msg) { msg.textContent = err.message || String(err); msg.className = 'msg err'; }
+          toast(err.message || String(err), 4000);
+        } finally { showLoading(false); }
+      });
     } catch (e) { box.innerHTML = `<div class="msg err">${esc(e.message||String(e))}</div>`; console.error("loadAdminRouteDetail", e); }
   }
   async function loadAdminDashboard(opts = {}) {
@@ -1498,8 +1584,8 @@
       const clientes = Array.isArray(res.clientes) ? res.clientes : [];
       if (!q) adminClientesCache = clientes;
       clientes.forEach(c => { const i = adminClientesCache.findIndex(x=>String(x.idCliente)===String(c.idCliente)); if (i>=0) adminClientesCache[i]=c; else adminClientesCache.push(c); });
-      if (box) box.innerHTML = clientes.map(c => `
-        <div class="item"><div class="item-head"><div><div class="item-name">${esc(c.nombre)}</div><div class="item-addr">ID: ${esc(c.idCliente)} · ${esc(c.direccion||"")} ${c.activo?"":"· INACTIVO"}</div></div><div class="item-actions"><button class="btn btn-light" data-edit-cli="${esc(c.idCliente)}">Editar</button><button class="btn btn-primary" data-use-cli="${esc(c.idCliente)}">Usar en ruta</button></div></div></div>`).join("") || '<div class="empty card" style="margin:0">Sin clientes.</div>';
+            if (box) box.innerHTML = clientes.map(c => `
+        <div class="item"><div class="item-head"><div><div class="item-name">${esc(c.nombre)} ${c.activo?"":'<span class="muted small">(INACTIVO)</span>'}</div><div class="item-addr">ID: ${esc(c.idCliente)}${c.zona ? ` ? ${esc(c.zona)}` : ""}${c.direccion ? ` ? ${esc(c.direccion)}` : ""}</div>${c.telefono?`<div class="muted small">Tel: ${esc(c.telefono)}</div>`:""}</div><div class="item-actions"><button class="btn btn-light" data-edit-cli="${esc(c.idCliente)}">Editar</button><button class="btn btn-primary" data-use-cli="${esc(c.idCliente)}">Usar en ruta</button><button class="btn btn-danger btn-small" data-del-cli="${esc(c.idCliente)}">Eliminar</button></div></div></div>`).join("") || '<div class="empty card" style="margin:0">Sin clientes.</div>';
       qsa("[data-edit-cli]", box || document).forEach(b => b.addEventListener("click", () => {
         const c = (clientes.find(x => String(x.idCliente) === String(b.getAttribute("data-edit-cli"))) || getAdminClienteById(b.getAttribute("data-edit-cli")));
         if (!c) return;
@@ -1515,6 +1601,21 @@
         if (!c) return;
         ensureAdminRouteForm(); addAdminEntregaRow({ cliente: c.nombre, idCliente: c.idCliente, direccion: c.direccion, zona: c.zona });
         toast("Cliente agregado a la ruta"); qs("#admin-ruta-entregas")?.scrollIntoView({ behavior:"smooth", block:"start" });
+      }));
+
+      qsa("[data-del-cli]", box || document).forEach(b => b.addEventListener("click", async () => {
+        const id = b.getAttribute("data-del-cli");
+        const c = getAdminClienteById(id) || clientes.find(x=>String(x.idCliente)===String(id));
+        const nombre = c?.nombre || id;
+        if (!confirm(`?Eliminar cliente "${nombre}" (${id})?\n\nSolo se eliminar? si no tiene rutas, deudas ni movimientos asociados. Si tiene historial, usa "Inactivo".`)) return;
+        try {
+          showLoading(true);
+          const r = await API.adminDeleteCliente({ pin: state.session.pin, idCliente: id });
+          if (!r || !r.ok) throw new Error(r?.error || "No se pudo eliminar el cliente.");
+          toast("Cliente eliminado");
+          await loadAdminClientes({ silent:true });
+        } catch(err) { toast(err.message || String(err), 4500); }
+        finally { showLoading(false); }
       }));
     } catch (e) { if (msg && !opts.silent) { msg.textContent = e.message||String(e); msg.className = "msg err"; } }
   }
