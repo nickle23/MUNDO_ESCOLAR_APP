@@ -1229,7 +1229,7 @@
           </td></tr>`; }).join("") || `<tr><td colspan="8">Sin pedidos</td></tr>`}
         </tbody></table></div>`;
       qs("#btn-admin-print-ruta")?.addEventListener("click", () => printRouteSheet(r, ents));
-      const wrap = qs("#admin-add-ent-wrap");
+      const wrapOld = qs("#admin-add-ent-wrap");
       const calcAdmReTotal = () => {
         const baseB=num(qs("#adm-re-bultos")?.value), baseM=num(qs("#adm-re-monto")?.value);
         let addB=0, addM=0; qsa("#adm-re-ag-list .adm-re-ag-row").forEach(r=>{ addB+=num(r.querySelector('.a-b')?.value); addM+=num(r.querySelector('.a-m')?.value); });
