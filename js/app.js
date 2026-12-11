@@ -344,7 +344,10 @@
 
   function applyDetailMode() {
     const isDebtMode = state.returnTo === "deudores";
-    const routeReadOnly = isViewingHistory() && !isDebtMode;
+    const isAdminEdit = state.returnTo === "admin" && !!state.isAdmin;
+    const routeDate = String(state.route?.fecha || state.routeDate || todayISO());
+    const isNotTodayRoute = routeDate !== String(todayISO());
+    const routeReadOnly = (isViewingHistory() || (isNotTodayRoute && !isAdminEdit)) && !isDebtMode;
     const locked = (routeIsFinalizada() || routeReadOnly) && !isDebtMode;
     const canDebt = !!state.puedeCobrarDeudas && !routeReadOnly;
     const est = String(qs("#estado-entrega")?.value || "PENDIENTE").toUpperCase();
@@ -361,25 +364,55 @@
     tog("detail-bultos-wrap", isDebtMode);
     tog("detail-estado-wrap", isDebtMode);
     const agCard = qs("#agregados-card"); if (agCard) agCard.classList.toggle("hidden", isDebtMode || !state.isAdmin);
-    // Repartidor: mostrar desglose solo lectura si existe
-    const agRead = qs("#detail-agregados-readonly"); if (agRead) agRead.classList.toggle("hidden", isDebtMode || state.isAdmin);
+    const agRead = qs("#detail-agregados-readonly");
+    if (agRead) agRead.classList.toggle("hidden", isDebtMode || !(!state.isAdmin && ((Array.isArray(state.current?.agregados)&&state.current.agregados.length) || num(state.current?.agregadosMonto)>0)));
+    tog("reprogramacion-wrap", isDebtMode || est !== "REPROGRAMADO");
+    const fr = qs("#fecha-reprogramacion");
+    if (fr) { if (!fr.value) { const d=new Date(); d.setDate(d.getDate()+1); fr.value = d.toISOString().slice(0,10); } fr.min = todayISO(); }
 
-    const cdc = qs("#cobro-deuda-card"); if (cdc) cdc.classList.remove("hidden");
-    setTxt("cobro-title", isDebtMode ? "Abonar deuda" : "Cobro de deudas anteriores");
-    setTxt("cobro-subtitle", routeReadOnly
-      ? "Ruta anterior en solo lectura. No se pueden registrar cobros ni modificar datos."
-      : (isDebtMode
-        ? "Ingresa el pago y la app lo reparte automáticamente a las deudas más antiguas. Puedes ajustar un monto manualmente."
-        : "Ingresa el pago (Efectivo/Yape/Transferencia). Se reparte automáticamente a las deudas más antiguas; puedes ajustar montos manualmente."));
-    const bs = qs("#btn-save");
-    if (bs) { bs.textContent = isDebtMode ? "Registrar cobro de deuda" : (routeReadOnly ? "Solo lectura" : (routeIsFinalizada() ? "Ruta finalizada" : "Guardar y sincronizar")); bs.disabled = isDebtMode ? !canDebt : locked; }
-    tog("cobro-no-deudas", true);
-    const cdb = qs("#cobro-deuda-body"); if (cdb) cdb.classList.remove("hidden");
+    // Deshabilitar/habilitar campos
+    const pagoDis = locked || isDebtMode || noEntrega;
+    setDis("p-efectivo", pagoDis); setDis("p-yape", pagoDis); setDis("p-transferencia", pagoDis); setDis("p-recibido", pagoDis);
+    setDis("genera-deuda", locked || isDebtMode || noEntrega); setDis("vence-deuda", locked || isDebtMode || noEntrega);
+    setDis("estado-entrega", locked || isDebtMode); setDis("observacion", locked || isDebtMode); setDis("fecha-reprogramacion", locked || isDebtMode);
 
-    const payDisabled = (!isDebtMode && locked) || (!isDebtMode && noEntrega);
-    ["p-efectivo","p-yape","p-transferencia","p-recibido","genera-deuda","vence-deuda"].forEach(id => setDis(id, payDisabled));
-    ["estado-entrega","observacion"].forEach(id => setDis(id, !isDebtMode && locked));
-    ["cd-efectivo","cd-yape","cd-transferencia","cd-recibido"].forEach(id => setDis(id, !canDebt || (routeReadOnly && isDebtMode)));
+    // Bot?n guardar
+    const btn = qs("#btn-save");
+    if (btn) {
+      btn.disabled = isDebtMode ? (!canDebt || routeReadOnly) : locked;
+      btn.textContent = isDebtMode ? (canDebt ? "Registrar abono de deuda" : "Sin permiso para cobrar deudas") : (locked ? "Ruta bloqueada" : "Guardar y sincronizar");
+    }
+
+    // Mensaje informativo
+    const box = qs("#debt-permission-msg");
+    if (box) {
+      if (isDebtMode) {
+        box.classList.toggle("hidden", !!canDebt);
+        box.textContent = canDebt ? "" : "Solo el administrador puede autorizar el cobro de deudas.";
+      } else if (noEntrega) {
+        box.classList.remove("hidden");
+        box.textContent = est === "REPROGRAMADO"
+          ? "Pedido reprogramado: no registra cobro ni deuda nueva. Indica el motivo y la nueva fecha; al guardar se mover? autom?ticamente a esa ruta/fecha."
+          : "Pedido rechazado: no registra cobro ni deuda nueva. Indica el motivo.";
+      } else if (routeReadOnly) {
+        box.classList.remove("hidden");
+        box.textContent = routeIsFinalizada() ? "Esta ruta est? finalizada. Solo lectura." : "Solo puedes registrar/editar rutas del d?a actual. Esta ruta est? en modo consulta.";
+      } else {
+        box.classList.add("hidden");
+        box.textContent = "";
+      }
+    }
+
+    // Campos de cobro deudas
+    qsa(".cd-monto").forEach(i => i.disabled = !canDebt);
+    setDis("cd-efectivo", !canDebt); setDis("cd-yape", !canDebt); setDis("cd-transferencia", !canDebt); setDis("cd-recibido", !canDebt);
+
+    // Admin agregados
+    const adminAgDis = !(state.isAdmin && !locked && !isDebtMode);
+    ["ag-base-bultos","ag-base-monto","btn-add-agregado"].forEach(id=>setDis(id, adminAgDis));
+    qsa(".ag-desc,.ag-bultos,.ag-monto,.ag-remove").forEach(i=>i.disabled = adminAgDis);
+
+    updateCalcs();
   }
 
   async function openDetail(id, from = "route") {
@@ -404,6 +437,7 @@
     const ob=qs("#observacion"); if(ob) ob.value = e.observacion || "";
     const ee=qs("#estado-entrega"); if(ee) ee.value = (e.estadoEntrega || "PENDIENTE").toUpperCase();
     const vd=qs("#vence-deuda"); if(vd) vd.value = e.venceDeuda || "";
+    const frp=qs("#fecha-reprogramacion"); if(frp){ const d=new Date(); d.setDate(d.getDate()+1); frp.value = (e.fechaReprogramacion || d.toISOString().slice(0,10)); }
     const gd=qs("#genera-deuda"); if(gd) gd.checked = !!(e.deudaGeneradaHoy && Number(e.deudaGeneradaHoy) > 0) || (e.estadoEntrega || "").toUpperCase() === "CREDITO";
     const cde=qs("#cd-efectivo"); if(cde) cde.value = e.cobroDeudaEfectivo || "";
     const cdy=qs("#cd-yape"); if(cdy) cdy.value = e.cobroDeudaYape || "";
@@ -838,11 +872,13 @@
     if (!e) return;
     if (state.returnTo !== "deudores" && !r) return;
     const msg = qs("#save-msg"); msg.textContent = ""; msg.className = "msg";
-    if (isViewingHistory() && state.returnTo !== "deudores") {
-      msg.textContent = "Estás viendo una ruta anterior en solo lectura."; msg.classList.add("err"); return;
+    const isAdminEdit = state.returnTo === "admin" && !!state.isAdmin;
+    const isNotTodayRoute = String(state.route?.fecha || state.routeDate || todayISO()) !== String(todayISO());
+    if ((isViewingHistory() || (isNotTodayRoute && !isAdminEdit)) && state.returnTo !== "deudores") {
+      msg.textContent = "Ruta en solo lectura (solo se pueden editar rutas del d?a actual)."; msg.classList.add("err"); return;
     }
-    if (routeIsFinalizada() && state.returnTo !== "deudores") {
-      msg.textContent = "La ruta está finalizada. No se pueden modificar cobros de entregas."; msg.classList.add("err"); return;
+    if (routeIsFinalizada() && state.returnTo !== "deudores" && !isAdminEdit) {
+      msg.textContent = "La ruta est? finalizada. No se pueden modificar cobros de entregas."; msg.classList.add("err"); return;
     }
     const estadoEntrega = String(qs("#estado-entrega")?.value || "PENDIENTE").toUpperCase();
     const noEntrega = isNoEntregaEstado(estadoEntrega);
@@ -935,6 +971,7 @@
       cobroDeudas: seleccion,
       cobroDeudasMetodos: cobroMet,
       estadoEntrega: estadoEntrega,
+      fechaReprogramacion: estadoEntrega === "REPROGRAMADO" ? (qs("#fecha-reprogramacion")?.value || "") : "",
       observacion: qs("#observacion")?.value || "",
       adminEdit: state.returnTo === "admin" && !!state.isAdmin
     };
@@ -945,7 +982,14 @@
       const res = await API.saveEntrega(payload);
       if (!res || !res.ok) throw new Error(res && res.error || "No se pudo guardar.");
       msg.textContent = "Guardado y sincronizado correctamente."; msg.classList.add("ok");
-      toast("Guardado correctamente");
+      const repro = res?.reprogramacion;
+      if (estadoEntrega === "REPROGRAMADO" && repro?.moved) {
+        toast(`Pedido reprogramado para ${repro.fechaDestino}. Se movi? a la ruta ${repro.idRutaDestino}.`, 4500);
+      } else if (estadoEntrega === "REPROGRAMADO" && repro?.duplicated) {
+        toast(`Pedido ya estaba reprogramado para ${repro.fechaDestino} (ruta ${repro.idRutaDestino}).`, 4500);
+      } else {
+        toast("Guardado correctamente");
+      }
       if (state.debtsByClient[e.idCliente]) delete state.debtsByClient[e.idCliente];
       if (state.returnTo === "admin") {
         await loadAdminDashboard();
@@ -1124,62 +1168,50 @@
   }
 
   async function loadAdminRouteDetail(idRuta) {
+    if (!state.session || !state.isAdmin) return;
     const box = qs("#admin-route-detail");
-    if (!idRuta || !box) return;
-    box.innerHTML = `<span class="muted small">Cargando detalle...</span>`;
+    if (!box) return;
+    box.innerHTML = '<span class="muted small">Cargando detalle...</span>';
     try {
       const res = await API.adminRouteDetail({ pin: state.session.pin, idRuta });
       if (!res || !res.ok) throw new Error(res?.error || "No se pudo cargar detalle.");
-      const r = res.ruta || {};
-      const ents = Array.isArray(res.entregas) ? res.entregas : [];
-      state.adminRouteDetail = { ruta: r, entregas: ents };
+      const r = res.ruta || {}; const ents = Array.isArray(res.entregas) ? res.entregas : [];
+      const finalizada = String(r.estado||'').toUpperCase() === 'FINALIZADA';
       box.innerHTML = `
-        <div class="detail-head" style="margin-bottom:8px">
-          <div style="flex:1">
-            <div><strong>${esc(r.conductor||"")}</strong> · ${esc(r.fecha||"")} · ${esc(r.estado||"")} · ${esc(r.hoja||"")}</div>
-            <div class="muted small">Ruta: ${esc(r.idRuta||"")} · Pedidos: ${ents.length}</div>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-light" id="btn-admin-print-ruta">Imprimir ruta</button><button class="btn btn-primary" id="btn-admin-add-ent-ruta">+ Agregar pedido</button></div>
-        </div>
-        <div id="admin-add-ent-wrap" class="card hidden" style="margin:10px 0;padding:12px;background:var(--light)">
-          <h3 style="margin:0 0 8px">Nuevo pedido en esta ruta</h3>
+        <div class="item" style="margin-bottom:10px"><div class="item-head"><div><div class="item-name">${esc(r.conductor||"-")} ? ${esc(r.hoja||r.idRuta||"")}</div><div class="item-addr">${esc(r.fecha||"")} ? Estado: <strong>${esc(r.estado||"")}</strong> ? ${ents.length} entregas/clientes</div><div class="muted small" style="margin-top:4px">Aqu? organizas el orden real de visita de los clientes de esta ruta (arrastrar o usar ??) y luego guarda el orden.</div></div><div class="item-actions"><button class="btn btn-primary" id="btn-admin-add-entrega">+ Agregar pedido</button><button class="btn ${finalizada?'btn-light':'btn-danger'}" id="btn-admin-finalizar-ruta" ${finalizada?'disabled':''}>${finalizada?'Ruta finalizada':'Finalizar ruta'}</button></div></div></div>
+        <div id="admin-add-entrega-wrap" class="hidden card" style="margin:10px 0;padding:12px">
+          <h4 style="margin-bottom:8px">Nuevo pedido / cliente en la ruta</h4>
           <div class="grid2">
-            <div><label>Buscar cliente</label><input id="adm-re-q" placeholder="Nombre, ID, dirección..." /></div>
-            <div style="display:flex;align-items:flex-end"><button class="btn btn-light btn-block" id="btn-adm-re-buscar">Buscar</button></div>
+            <div><label>Buscar cliente</label><input id="adm-ne-search" placeholder="Nombre/ID cliente"></div>
+            <div><label>ID Cliente</label><input id="adm-ne-idcliente" readonly></div>
+            <div><label>Cliente</label><input id="adm-ne-cliente"></div>
+            <div><label>Direcci?n</label><input id="adm-ne-dir"></div>
+            <div><label>Bultos original</label><input id="adm-ne-bb" type="number" step="0.01" min="0" placeholder="0"></div>
+            <div><label>Monto original (S/)</label><input id="adm-ne-bm" type="number" step="0.01" min="0" placeholder="0.00"></div>
           </div>
-          <div id="adm-re-sug" class="list mt"></div>
-          <div class="grid2 mt">
-            <div><label>Cliente</label><input id="adm-re-cliente" /></div>
-            <div><label>ID Cliente (auto si vacío)</label><input id="adm-re-idcliente" /></div>
-            <div><label>Dirección</label><input id="adm-re-dir" /></div>
-            <div><label>Zona</label><input id="adm-re-zona" /></div>
-            <div><label>Bultos original</label><input id="adm-re-bultos" type="number" min="0" step="0.01" /></div>
-            <div><label>Monto original (S/)</label><input id="adm-re-monto" type="number" min="0" step="0.01" /></div>
-          </div>
-          <div class="mt">
-            <div class="detail-head" style="margin-bottom:6px"><label style="margin:0">Agregados (opcional)</label><button class="btn-back" type="button" id="btn-adm-re-add-ag">+ Agregado</button></div>
-            <div id="adm-re-ag-list" class="list"></div>
-            <div class="muted small mt">Total = original + agregados. <strong id="adm-re-total-preview">Total: S/ 0.00 / 0 bultos</strong></div>
-          </div>
-          <div class="mt"><label>Observación</label><input id="adm-re-obs" /></div>
-          <div class="item-actions mt"><button class="btn btn-primary" id="btn-adm-re-save">Guardar pedido</button><button class="btn btn-light" id="btn-adm-re-cancel">Cancelar</button></div>
-          <div id="adm-re-msg" class="msg"></div>
+          <div class="mt"><div class="detail-head" style="margin-bottom:0"><span class="muted small"><strong>Agregados</strong></span><button type="button" class="btn-back" id="adm-ne-add-ag">+ Agregado</button></div><div id="adm-ne-ag-list"></div><div class="muted small mt">Total: <strong id="adm-ne-total">0 bultos / S/ 0.00</strong></div></div>
+          <div class="mt"><label>Observaci?n</label><input id="adm-ne-obs" placeholder="Opcional (acotaci?n por pedido)"></div>
+          <div class="item-actions mt"><button class="btn btn-primary" id="adm-ne-save">Guardar pedido</button><button class="btn btn-light" id="adm-ne-cancel">Cancelar</button></div>
+          <div id="adm-ne-msg" class="msg"></div>
         </div>
-        <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Cliente</th><th>Pedido original</th><th>Agregados</th><th>Total bultos</th><th>Total monto</th><th>Pagado</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>
-          ${ents.map(e => {
+        <div class="muted small" style="margin:8px 0 6px">Arrastra las filas para ordenar la ruta (qui?n va primero/despu?s). Tambi?n puedes usar ??. Luego pulsa <strong>Guardar orden</strong>.</div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><button class="btn btn-primary btn-small" id="btn-admin-save-order">Guardar orden</button><span id="adm-order-msg" class="muted small"></span></div>
+        <div class="admin-table-wrap"><table class="admin-table" id="admin-route-table"><thead><tr><th style="width:90px">Orden</th><th>Cliente</th><th>Pedido original</th><th>Agregados</th><th>Total</th><th>Pagado</th><th>Estado</th><th>Acciones</th></tr></thead><tbody id="admin-route-tbody">
+          ${ents.map((e, idx) => {
             const agItems = Array.isArray(e.agregados) ? e.agregados : [];
             const baseB = Number(e.baseBultos ?? e.totB ?? 0);
             const baseM = Number(e.baseMonto ?? e.montoCobrar ?? e.totMont ?? 0);
             const agText = agItems.length ? agItems.map((a,i)=>`${esc(a.desc||`Agregado ${i+1}`)} (${esc(Number(a.bultos||0))} b / S/ ${Number(a.monto||0).toFixed(2)})`).join("<br>") : '<span class="muted small">Sin agregados</span>';
             const rid = esc(e.idEntrega);
-            return `<tr>
-            <td>${esc(e.cliente||"-")}<div class="muted small">${esc(e.direccion||"")}</div><div class="muted small">ID: ${esc(e.idCliente||"-")}</div></td>
-            <td><div>${esc(baseB)} b</div><div class="muted small">S/ ${baseM.toFixed(2)}</div></td>
-            <td style="min-width:220px">${agText}</td>
-            <td><strong>${esc(e.totB)}</strong></td><td><strong>${money(e.montoCobrar)}</strong></td><td>${money(e.totalPagadoHoy)}</td><td>${esc(e.estadoEntrega||"")}</td>
-            <td><div class="item-actions"><button class="btn btn-light btn-small" data-admin-inline-ent="${rid}">Editar pedido</button><button class="btn btn-light btn-small" data-admin-edit-ent="${rid}">Abrir detalle</button><button class="btn btn-danger btn-small" data-admin-del-ent="${rid}">Eliminar</button></div></td>
+            return `<tr class="adm-order-row" draggable="true" data-ent-id="${rid}">
+            <td data-label="Orden"><div style="display:flex;align-items:center;gap:6px"><span class="adm-drag-handle" title="Arrastrar" style="cursor:grab;font-size:18px;line-height:1;user-select:none">?</span><strong class="adm-order-num">${idx+1}</strong><div style="display:flex;flex-direction:column;gap:2px"><button type="button" class="btn btn-light btn-small adm-move-up" data-move-up="${rid}" style="padding:2px 6px;min-width:0;line-height:1">?</button><button type="button" class="btn btn-light btn-small adm-move-down" data-move-down="${rid}" style="padding:2px 6px;min-width:0;line-height:1">?</button></div></div></td>
+            <td data-label="Cliente">${esc(e.cliente||"-")}<div class="muted small">${esc(e.direccion||"")}</div><div class="muted small">ID: ${esc(e.idCliente||"-")}</div></td>
+            <td data-label="Pedido original"><div>${esc(baseB)} b</div><div class="muted small">S/ ${baseM.toFixed(2)}</div></td>
+            <td data-label="Agregados" style="min-width:200px">${agText}</td>
+            <td data-label="Total"><strong>${esc(e.totB)} b</strong><div class="muted small">${money(e.montoCobrar)}</div></td><td data-label="Pagado">${money(e.totalPagadoHoy)}</td><td data-label="Estado">${esc(e.estadoEntrega||"")}</td>
+            <td data-label="Acciones"><div class="item-actions"><button class="btn btn-light btn-small" data-admin-inline-ent="${rid}">Editar</button><button class="btn btn-light btn-small" data-admin-edit-ent="${rid}">Abrir</button><button class="btn btn-danger btn-small" data-admin-del-ent="${rid}">Eliminar</button></div></td>
           </tr>
-          <tr id="adm-inline-row-${rid}" class="hidden"><td colspan="8">
+          <tr id="adm-inline-row-${rid}" class="hidden adm-inline-row" data-inline-for="${rid}"><td colspan="8">
             <div class="card adm-inline-panel" style="margin:8px 0;padding:12px;">
               <div class="grid3">
                 <div><label>Cliente</label><input id="adm-ie-cliente-${rid}" value="${esc(e.cliente||"")}" /></div>
@@ -1361,6 +1393,62 @@
         } catch(err){ toast(err.message||String(err), 4000); }
       }));
 
+
+      const wrapNe = qs("#admin-add-entrega-wrap");
+
+      qs("#btn-admin-finalizar-ruta")?.addEventListener("click", async () => {
+        if (String(r.estado||"").toUpperCase()==="FINALIZADA") return;
+        if (!confirm(`?Finalizar la ruta ${r.idRuta}?
+
+Luego el repartidor no podr? editarla (solo lectura).`)) return;
+        try { showLoading(true); const rr = await API.adminFinalizarRuta({ pin: state.session.pin, idRuta: r.idRuta }); if(!rr||!rr.ok) throw new Error(rr?.error||"No se pudo finalizar la ruta"); toast("Ruta finalizada"); await loadAdminRouteDetail(r.idRuta); await loadAdminDashboard({silent:true}); } catch(err){ toast(err.message||String(err),4000); } finally { showLoading(false); }
+      });
+      qs("#btn-admin-add-entrega")?.addEventListener("click", () => { wrapNe?.classList.toggle("hidden"); });
+      qs("#adm-ne-cancel")?.addEventListener("click", () => { wrapNe?.classList.add("hidden"); });
+      const calcNe = () => {
+        const baseB=num(qs("#adm-ne-bb")?.value), baseM=num(qs("#adm-ne-bm")?.value);
+        let addB=0, addM=0; qsa("#adm-ne-ag-list .adm-ne-ag-row").forEach(rw=>{ addB+=num(rw.querySelector('.a-b')?.value); addM+=num(rw.querySelector('.a-m')?.value); });
+        const el=qs('#adm-ne-total'); if(el) el.textContent = `${roundMoney(baseB+addB)} bultos / ${money(baseM+addM)}`;
+      };
+      const addAgRow = (item={}) => {
+        const list=qs('#adm-ne-ag-list'); if(!list) return;
+        const row=document.createElement('div'); row.className='item adm-ne-ag-row'; row.style.padding='10px';
+        row.innerHTML=`<div class="grid3"><div><label>Descripci?n</label><input class="a-d" value="${esc(item.desc||'')}"></div><div><label>Bultos</label><input class="a-b" type="number" min="0" step="0.01" value="${esc(item.bultos??'')}"></div><div><label>Monto S/</label><input class="a-m" type="number" min="0" step="0.01" value="${esc(item.monto??'')}"></div></div><div class="item-actions"><button type="button" class="btn btn-light btn-small adm-ne-ag-del">Quitar</button></div>`;
+        row.querySelector('.adm-ne-ag-del').addEventListener('click', ()=>{ row.remove(); calcNe(); });
+        row.querySelectorAll('input').forEach(i=>i.addEventListener('input', calcNe));
+        list.appendChild(row); calcNe();
+      };
+      qs('#adm-ne-add-ag')?.addEventListener('click', ()=>addAgRow());
+      ['adm-ne-bb','adm-ne-bm'].forEach(id=>qs('#'+id)?.addEventListener('input', calcNe));
+      calcNe();
+      // autocomplete cliente
+      const neSearch = qs('#adm-ne-search');
+      neSearch?.addEventListener('input', () => {
+        const qv = norm(neSearch.value);
+        if (!qv) return;
+        const c = (state.adminClientes||[]).find(x => norm(x.nombre).includes(qv) || norm(x.idCliente).includes(qv));
+        if (c) { qs('#adm-ne-idcliente').value=c.idCliente||''; qs('#adm-ne-cliente').value=c.nombre||''; qs('#adm-ne-dir').value=c.direccion||''; }
+      });
+      qs('#adm-ne-save')?.addEventListener('click', async () => {
+        const msg = qs('#adm-ne-msg'); if(msg){msg.textContent='Guardando...'; msg.className='msg muted';}
+        try {
+          const baseB=num(qs('#adm-ne-bb')?.value), baseM=num(qs('#adm-ne-bm')?.value);
+          const agregados=[]; qsa('#adm-ne-ag-list .adm-ne-ag-row').forEach(rw=>{ const desc=rw.querySelector('.a-d')?.value?.trim()||''; const bultos=num(rw.querySelector('.a-b')?.value); const monto=num(rw.querySelector('.a-m')?.value); if(desc||bultos>0||monto>0) agregados.push({desc,bultos,monto}); });
+          const totalM = roundMoney(baseM + agregados.reduce((a,x)=>a+num(x.monto),0));
+          const totalB = roundMoney(baseB + agregados.reduce((a,x)=>a+num(x.bultos),0));
+          const cliente = (qs('#adm-ne-cliente')?.value||'').trim();
+          if(!cliente) throw new Error('Cliente requerido');
+          if(totalM < 0 || totalB < 0) throw new Error('Bultos/monto no pueden ser negativos');
+          const payload = { pin: state.session.pin, idRuta: r.idRuta, entrega: { idCliente: qs('#adm-ne-idcliente')?.value||'', cliente, direccion: qs('#adm-ne-dir')?.value||'', baseBultos: baseB, baseMonto: baseM, agregados, observacion: qs('#adm-ne-obs')?.value||'' } };
+          showLoading(true);
+          const rr = await API.adminAddEntrega(payload);
+          if(!rr||!rr.ok) throw new Error(rr?.error||'No se pudo guardar el pedido');
+          toast('Pedido agregado');
+          await loadAdminRouteDetail(r.idRuta);
+          await loadAdminDashboard({silent:true});
+        } catch(err){ if(msg){msg.textContent=err.message||String(err); msg.className='msg err';} else toast(err.message||String(err),4000); }
+        finally { showLoading(false); }
+      });
       // ===== Orden de ruta (arrastrar + botones) =====
       const tbody = qs("#admin-route-tbody", box);
       const renumberAdminRoute = () => {
@@ -1829,11 +1917,12 @@
           idCliente: r.querySelector(".ar-idcliente")?.value.trim() || "",
           direccion: r.querySelector(".ar-dir")?.value.trim() || "",
           zona: r.querySelector(".ar-zona")?.value.trim() || "",
-          baseBultos: r.querySelector(".ar-base-bultos")?.value || 0,
-          baseMonto: r.querySelector(".ar-base-monto")?.value || 0,
+          baseBultos: r.querySelector(".ar-base-bultos")?.value ?? 0,
+          baseMonto: r.querySelector(".ar-base-monto")?.value ?? 0,
+          observacion: r.querySelector(".ar-obs")?.value.trim() || "",
           agregados
         };
-      }).filter(e => e.cliente || Number(e.baseMonto)>0 || (e.agregados||[]).some(a=>Number(a.monto)>0));
+      }).filter(e => e.cliente || e.direccion || e.observacion || String(e.baseMonto).trim() !== "" || String(e.baseBultos).trim() !== "" || (e.agregados||[]).length>0);
 
       const res = await API.adminCreateRuta({
         pin: state.session.pin,

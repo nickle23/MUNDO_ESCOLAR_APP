@@ -98,7 +98,13 @@ export async function saveEntrega(payload) {
   const estadoEntrada = norm(payload.estadoEntrega);
   const esNoEntrega = estadoEntrada === 'REPROGRAMADO' || estadoEntrada === 'RECHAZADO';
   const obsIn = String(payload.observacion || '').trim();
-  if (esNoEntrega && !obsIn) throw new Error(estadoEntrada === 'REPROGRAMADO' ? 'Indica motivo/fecha acordada para reprogramar.' : 'Indica el motivo por el que el cliente rechazó el pedido.');
+  const fechaReprog = estadoEntrada === 'REPROGRAMADO' ? toDateStr(payload.fechaReprogramacion || payload.reprogramarFecha || '') : '';
+  if (estadoEntrada === 'REPROGRAMADO') {
+    if (!obsIn) throw new Error('Indica el motivo de la reprogramaci?n.');
+    if (!fechaReprog) throw new Error('Selecciona la fecha a la que se reprogramar? el pedido.');
+    if (fechaReprog < todayISO()) throw new Error('La fecha de reprogramaci?n no puede ser anterior a hoy.');
+  }
+  if (estadoEntrada === 'RECHAZADO' && !obsIn) throw new Error('Indica el motivo por el que el cliente rechaz? el pedido.');
 
   const pago = payload.pagoHoy || {};
   const efectivo = esNoEntrega ? 0 : round2(toNum(pago.efectivo));
@@ -189,11 +195,116 @@ export async function saveEntrega(payload) {
     await new sql.Request(tx).input('idRuta', sql.NVarChar(100), idRuta).query(`UPDATE dbo.INDICE_RUTAS SET ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA=@idRuta`);
 
     await tx.commit();
-    return { ok: true, entrega: { idEntrega, totalPagadoHoy, saldoEntregaHoy: saldoEntrega, deudaGeneradaHoy: montoDeudaNueva, venceDeuda: vencimientoNuevo, estadoEntrega, idDeudaGenerada, cobroDeudaAnterior: totalCobroSel } };
+
+    let reprogramacion = null;
+    if (estadoEntrega === 'REPROGRAMADO' && fechaReprog) {
+      reprogramacion = await moverEntregaAFecha({ pool, ent, route, idRuta, idEntrega, fechaDestino: fechaReprog, usuario: user.nombre || user.id, observacion: obsIn });
+    }
+
+    return { ok: true, entrega: { idEntrega, totalPagadoHoy, saldoEntregaHoy: saldoEntrega, deudaGeneradaHoy: montoDeudaNueva, venceDeuda: vencimientoNuevo, estadoEntrega, idDeudaGenerada, cobroDeudaAnterior: totalCobroSel, fechaReprogramacion: fechaReprog || null }, reprogramacion };
   } catch (e) {
     await tx.rollback();
     throw e;
   }
+}
+
+async function nextId(pool, table, col, prefix, pad = 3) {
+  const safeTable = ['INDICE_RUTAS','ENTREGAS'].includes(table) ? table : null;
+  const safeCol = ['ID_RUTA','ID_ENTREGA'].includes(col) ? col : null;
+  if (!safeTable || !safeCol) throw new Error('Configuraci?n de ID inv?lida.');
+  const r = await pool.request().input('p', sql.NVarChar(30), prefix + '%').query(`SELECT ${safeCol} AS id FROM dbo.${safeTable} WHERE ${safeCol} LIKE @p`);
+  let maxN = 0;
+  for (const row of r.recordset) {
+    const m = String(row.id || '').match(/(\d+)$/);
+    if (m) maxN = Math.max(maxN, parseInt(m[1], 10));
+  }
+  return prefix + String(maxN + 1).padStart(pad, '0');
+}
+
+async function moverEntregaAFecha({ pool, ent, route, idRuta, idEntrega, fechaDestino, usuario, observacion }) {
+  const fecha = toDateStr(fechaDestino);
+  if (!fecha) throw new Error('Fecha de reprogramaci?n inv?lida.');
+  if (fecha === toDateStr(route.FECHA)) return { moved: false, reason: 'MISMA_FECHA', fechaDestino: fecha, idRutaDestino: idRuta, idEntregaDestino: idEntrega };
+
+  // Evitar duplicados si ya se movi? antes a esa fecha/cliente
+  const existing = await pool.request()
+    .input('fecha', sql.Date, fecha)
+    .input('idUsuario', sql.NVarChar(50), String(route.ID_USUARIO || '').trim())
+    .input('conductor', sql.NVarChar(150), String(route.CONDUCTOR || '').trim())
+    .input('idCliente', sql.NVarChar(50), String(ent.ID_CLIENTE || '').trim())
+    .input('obsLike', sql.NVarChar(300), `%Reprogramado desde ${idEntrega}%`)
+    .query(`SELECT TOP 1 e.ID_ENTREGA, e.ID_RUTA
+            FROM dbo.ENTREGAS e INNER JOIN dbo.INDICE_RUTAS r ON r.ID_RUTA=e.ID_RUTA
+            WHERE r.FECHA=@fecha AND UPPER(ISNULL(r.ESTADO,''))<>'ANULADA'
+              AND ((@idUsuario<>'' AND r.ID_USUARIO=@idUsuario) OR (@idUsuario='' AND UPPER(LTRIM(RTRIM(r.CONDUCTOR)))=UPPER(LTRIM(RTRIM(@conductor)))))
+              AND (@idCliente<>'' AND e.ID_CLIENTE=@idCliente)
+              AND ISNULL(e.OBSERVACION,'') LIKE @obsLike
+            ORDER BY e.CREADO_EN DESC, e.ID_ENTREGA DESC`);
+  if (existing.recordset[0]) {
+    return { moved: false, duplicated: true, fechaDestino: fecha, idRutaDestino: existing.recordset[0].ID_RUTA, idEntregaDestino: existing.recordset[0].ID_ENTREGA };
+  }
+
+  let idRutaDestino = null;
+  const rr = await pool.request()
+    .input('fecha', sql.Date, fecha)
+    .input('idUsuario', sql.NVarChar(50), String(route.ID_USUARIO || '').trim())
+    .input('conductor', sql.NVarChar(150), String(route.CONDUCTOR || '').trim())
+    .query(`SELECT TOP 1 ID_RUTA, ESTADO FROM dbo.INDICE_RUTAS
+            WHERE FECHA=@fecha AND UPPER(ISNULL(ESTADO,''))<>'ANULADA'
+              AND ((@idUsuario<>'' AND ID_USUARIO=@idUsuario) OR (@idUsuario='' AND UPPER(LTRIM(RTRIM(CONDUCTOR)))=UPPER(LTRIM(RTRIM(@conductor)))))
+            ORDER BY CASE WHEN UPPER(ESTADO) IN ('FINALIZADA','CERRADA') THEN 1 ELSE 0 END, CREADO_EN DESC, ID_RUTA DESC`);
+  if (rr.recordset[0]) idRutaDestino = String(rr.recordset[0].ID_RUTA);
+
+  if (!idRutaDestino) {
+    idRutaDestino = await nextId(pool, 'INDICE_RUTAS', 'ID_RUTA', 'RUTA', 4);
+    await pool.request()
+      .input('idRuta', sql.NVarChar(100), idRutaDestino)
+      .input('fecha', sql.Date, fecha)
+      .input('conductor', sql.NVarChar(150), String(route.CONDUCTOR || '').trim() || null)
+      .input('idUsuario', sql.NVarChar(50), String(route.ID_USUARIO || '').trim() || null)
+      .input('hoja', sql.NVarChar(200), String(route.HOJA || 'REPROGRAMACIONES'))
+      .input('estado', sql.NVarChar(50), 'ACTIVA')
+      .input('totalEntregas', sql.Int, 0)
+      .query(`INSERT INTO dbo.INDICE_RUTAS (ID_RUTA,FECHA,CONDUCTOR,ID_USUARIO,HOJA,ESTADO,TOTAL_ENTREGAS,CREADO_EN,ACTUALIZADO_EN)
+              VALUES (@idRuta,@fecha,@conductor,@idUsuario,@hoja,@estado,@totalEntregas,SYSDATETIME(),SYSDATETIME())`);
+  }
+
+  const mr = await pool.request().input('idRuta', sql.NVarChar(100), idRutaDestino).query('SELECT ISNULL(MAX(ROW_NUM),0) AS mx, COUNT(*) AS c FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta');
+  const rowNum = Number(mr.recordset[0]?.mx || 0) + 1;
+  let idEntregaNueva = `${idRutaDestino}_E${String(rowNum).padStart(3,'0')}`;
+  const ex = await pool.request().input('idRuta', sql.NVarChar(100), idRutaDestino).input('idEntrega', sql.NVarChar(100), idEntregaNueva)
+    .query('SELECT TOP 1 ID_ENTREGA FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta AND ID_ENTREGA=@idEntrega');
+  if (ex.recordset[0]) idEntregaNueva = `${idRutaDestino}_E${Date.now().toString().slice(-6)}`;
+
+  const obsNueva = `Reprogramado desde ${idEntrega} (${toDateStr(route.FECHA) || ''}). Motivo: ${String(observacion || '').trim()}`.slice(0, 500);
+  const ag = parseAgregados(ent.AGREGADOS_JSON);
+  const agregadosJson = (ag.items?.length || ag.base) ? JSON.stringify({ base: ag.base || { bultos: toNum(ent.TOT_B), monto: toNum(ent.TOT_MONT || ent.MONTO_COBRAR) }, items: ag.items || [] }) : ent.AGREGADOS_JSON;
+
+  await pool.request()
+    .input('idEntrega', sql.NVarChar(100), idEntregaNueva)
+    .input('idRuta', sql.NVarChar(100), idRutaDestino)
+    .input('rowNum', sql.Int, rowNum)
+    .input('direccion', sql.NVarChar(300), String(ent.DIRECCION || ''))
+    .input('cliente', sql.NVarChar(200), String(ent.CLIENTE || ''))
+    .input('idCliente', sql.NVarChar(50), ent.ID_CLIENTE || null)
+    .input('totB', sql.Decimal(12,2), round2(toNum(ent.TOT_B)))
+    .input('totMont', sql.Decimal(12,2), round2(toNum(ent.TOT_MONT || ent.MONTO_COBRAR)))
+    .input('montoCobrar', sql.Decimal(12,2), round2(toNum(ent.MONTO_COBRAR || ent.TOT_MONT)))
+    .input('vend', sql.NVarChar(100), ent.VEND || null)
+    .input('obs', sql.NVarChar(sql.MAX), obsNueva)
+    .input('agregados', sql.NVarChar(sql.MAX), agregadosJson)
+    .query(`INSERT INTO dbo.ENTREGAS (ID_ENTREGA,ID_RUTA,ROW_NUM,DIRECCION,CLIENTE,ID_CLIENTE,TOT_B,TOT_MONT,MONTO_COBRAR,VEND,OBSERVACION,AGREGADOS_JSON,ESTADO_ENTREGA,ACTUALIZADO_EN)
+            VALUES (@idEntrega,@idRuta,@rowNum,@direccion,@cliente,@idCliente,@totB,@totMont,@montoCobrar,@vend,@obs,@agregados,'PENDIENTE',SYSDATETIME())`);
+
+  await pool.request().input('idRuta', sql.NVarChar(100), idRutaDestino)
+    .query('UPDATE dbo.INDICE_RUTAS SET TOTAL_ENTREGAS=(SELECT COUNT(*) FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta), ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA=@idRuta');
+
+  // Marcar original como movido (queda en historial de la ruta original)
+  await pool.request().input('idRuta', sql.NVarChar(100), idRuta).input('idEntrega', sql.NVarChar(100), idEntrega)
+    .input('obs', sql.NVarChar(sql.MAX), `${String(ent.OBSERVACION || '').trim()} | Reprogramado a ${fecha} (ruta ${idRutaDestino}, entrega ${idEntregaNueva})`.trim().slice(0, 1000))
+    .query(`UPDATE dbo.ENTREGAS SET OBSERVACION=@obs, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA=@idRuta AND ID_ENTREGA=@idEntrega`);
+
+  return { moved: true, fechaDestino: fecha, idRutaDestino, idEntregaDestino: idEntregaNueva };
 }
 
 export async function finalizarRuta(payload) {

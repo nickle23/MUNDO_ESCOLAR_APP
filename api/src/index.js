@@ -6,7 +6,7 @@ import { requireAuth } from './services/auth.js';
 import { getRouteToday, listRoutes, getRouteById } from './services/routes.js';
 import { saveEntrega, finalizarRuta } from './services/saveEntrega.js';
 import { getClientDebts, listDeudores, cobrarDeudas } from './services/debts.js';
-import { adminDashboard, adminListRutas, adminRouteDetail, adminDeudas, adminMovimientos, adminListUsuarios, adminSaveUsuario, adminListClientes, adminSaveCliente, adminDeleteCliente, adminCreateRuta, adminAddEntrega, adminDeleteEntrega, adminReorderEntregas, adminListVendedores, adminSaveVendedor } from './services/admin.js';
+import { adminDashboard, adminListRutas, adminRouteDetail, adminDeudas, adminMovimientos, adminListUsuarios, adminSaveUsuario, adminListClientes, adminSaveCliente, adminDeleteCliente, adminCreateRuta, adminAddEntrega, adminDeleteEntrega, adminReorderEntregas, adminFinalizarRuta, adminListVendedores, adminSaveVendedor } from './services/admin.js';
 
 dotenv.config();
 
@@ -61,6 +61,7 @@ async function dispatch(action, params) {
     case 'adminAddEntrega': return await adminAddEntrega(params);
     case 'adminDeleteEntrega': return await adminDeleteEntrega(params);
     case 'adminReorderEntregas': return await adminReorderEntregas(params);
+    case 'adminFinalizarRuta': return await adminFinalizarRuta(params);
     case 'adminListVendedores': return await adminListVendedores(params);
     case 'adminSaveVendedor': return await adminSaveVendedor(params);
     default: throw new Error('Acción no soportada: ' + action);

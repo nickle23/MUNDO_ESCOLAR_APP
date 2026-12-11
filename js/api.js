@@ -93,6 +93,7 @@
     adminAddEntrega: (data) => request("adminAddEntrega", data),
     adminDeleteEntrega: (data) => request("adminDeleteEntrega", data),
     adminReorderEntregas: (data) => request("adminReorderEntregas", data),
+    adminFinalizarRuta: (data) => request("adminFinalizarRuta", data),
   };
 
   window.API = api;

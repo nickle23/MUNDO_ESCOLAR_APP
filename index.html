@@ -214,20 +214,24 @@
 
       <div class="card" id="obs-card">
         <h3>Observaciones y estado</h3>
-        <label for="estado-entrega">Estado de entrega</label>
+                <label for="estado-entrega">Estado de entrega</label>
         <select id="estado-entrega">
           <option value="PENDIENTE">Pendiente</option>
           <option value="ENTREGADO">Entregado</option>
           <option value="PAGADO">Pagado</option>
           <option value="PARCIAL">Pago parcial</option>
-          <option value="CREDITO">Crédito / Deuda</option>
+          <option value="CREDITO">Cr?dito / Deuda</option>
           <option value="NO_ENTREGADO">No entregado</option>
-          <option value="REPROGRAMADO">Reprogramado (otro día / cliente ausente)</option>
-          <option value="RECHAZADO">Rechazó pedido (ya no quiere)</option>
+          <option value="REPROGRAMADO">Reprogramado (otro d?a / cliente ausente)</option>
+          <option value="RECHAZADO">Rechaz? pedido (ya no quiere)</option>
         </select>
-        <label for="observacion" class="mt">Observación</label>
-        <textarea id="observacion" rows="3" placeholder="Escribe una observación..."></textarea>
-      </div>
+        <div id="reprogramacion-wrap" class="mt hidden">
+          <label for="fecha-reprogramacion">Reprogramar para fecha</label>
+          <input id="fecha-reprogramacion" type="date" />
+          <div class="muted small mt">Al guardar como <strong>Reprogramado</strong>, el pedido se mover? autom?ticamente a la ruta de esa fecha. Si no existe ruta, se crear? autom?ticamente.</div>
+        </div>
+        <label for="observacion" class="mt">Observaci?n / motivo</label>
+        <textarea id="observacion" rows="3" placeholder="Escribe una observaci?n... (obligatoria si reprogramas o rechazan)"></textarea></div>
 
 
       <div class="card" id="agregados-card">

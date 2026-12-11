@@ -442,7 +442,7 @@ export async function adminCreateRuta(params) {
     const vend = cleanStr(e.vend, 100);
     const obs = cleanStr(e.observacion, 500);
     if (!clienteNombre) throw new Error(`Entrega #${i + 1}: falta cliente.`);
-    if (!(monto > 0)) throw new Error(`Entrega #${i + 1} (${clienteNombre}): monto total debe ser mayor a 0.`);
+    if (monto < 0 || totB < 0) throw new Error(`Entrega #${i + 1} (${clienteNombre}): bultos/monto no pueden ser negativos.`);
 
     if (!idCliente) {
       // Buscar cliente existente por nombre exacto (case-insensitive)
@@ -540,7 +540,7 @@ export async function adminAddEntrega(params) {
   const vend = cleanStr(e.vend, 100);
   const obs = cleanStr(e.observacion, 500);
   if (!clienteNombre) throw new Error('Falta cliente.');
-  if (!(monto > 0)) throw new Error('Monto total debe ser mayor a 0.');
+  if (monto < 0 || totB < 0) throw new Error('Bultos/monto no pueden ser negativos.');
 
   if (!idCliente) {
     const found = await pool.request().input('nombre', sql.NVarChar(200), clienteNombre)
@@ -665,4 +665,20 @@ export async function adminReorderEntregas(params) {
   } catch (e) { try { await tx.rollback(); } catch {} throw e; }
   return { ok: true, idRuta, total: ordered.length };
 }
+
+export async function adminFinalizarRuta(params) {
+  const user = await requireAuth(params);
+  requireAdmin(user);
+  const idRuta = cleanStr(params.idRuta || params.ruta?.idRuta, 100);
+  if (!idRuta) throw new Error('Falta idRuta.');
+  const pool = await getPool();
+  const rr = await pool.request().input('idRuta', sql.NVarChar(100), idRuta).query('SELECT TOP 1 ID_RUTA, ESTADO, FECHA FROM dbo.INDICE_RUTAS WHERE ID_RUTA=@idRuta');
+  const route = rr.recordset[0];
+  if (!route) throw new Error('Ruta no encontrada.');
+  if (String(route.ESTADO || '').toUpperCase() === 'ANULADA') throw new Error('La ruta est? anulada.');
+  if (String(route.ESTADO || '').toUpperCase() === 'FINALIZADA') return { ok: true, ruta: { idRuta, estado: 'FINALIZADA', yaFinalizada: true } };
+  await pool.request().input('idRuta', sql.NVarChar(100), idRuta).query("UPDATE dbo.INDICE_RUTAS SET ESTADO='FINALIZADA', ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA=@idRuta");
+  return { ok: true, ruta: { idRuta, estado: 'FINALIZADA' } };
+}
+
 

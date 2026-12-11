@@ -1,7 +1,7 @@
 ﻿// Service worker PWA - auto-actualizaciÃ³n para repartidores (sin borrar datos manualmente)
 // Las llamadas al API no se cachean.
 
-const CACHE = "me-rutas-v63";
+const CACHE = "me-rutas-v64";
 const ASSETS = [
   "./",
   "./index.html",
@@ -66,5 +66,6 @@ self.addEventListener("fetch", (event) => {
     return cached || fetchPromise || Response.error();
   })());
 });
+
 
 
