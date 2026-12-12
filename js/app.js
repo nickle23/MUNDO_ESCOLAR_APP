@@ -1173,6 +1173,13 @@
     if (!box) return;
     box.innerHTML = '<span class="muted small">Cargando detalle...</span>';
     try {
+      // asegurar cat?logo para mostrar/editar vendedores al agregar pedidos
+      if (!Array.isArray(state.admin?.vendedores) || !state.admin.vendedores.length) {
+        try { await loadAdminVendedores({silent:true}); } catch {}
+      }
+      if (!Array.isArray(adminClientesCache) || !adminClientesCache.length) {
+        try { await loadAdminClientes({silent:true}); } catch {}
+      }
       const res = await API.adminRouteDetail({ pin: state.session.pin, idRuta });
       if (!res || !res.ok) throw new Error(res?.error || "No se pudo cargar detalle.");
       const r = res.ruta || {}; const ents = Array.isArray(res.entregas) ? res.entregas : [];
@@ -1186,15 +1193,16 @@
             <div><label>ID Cliente</label><input id="adm-ne-idcliente" readonly></div>
             <div><label>Cliente</label><input id="adm-ne-cliente"></div>
             <div><label>Direcci?n</label><input id="adm-ne-dir"></div>
+            <div><label>Vendedor</label><select id="adm-ne-vend"></select></div>
+            <div><label>Observaci?n</label><input id="adm-ne-obs" placeholder="Opcional (acotaci?n por pedido)"></div>
             <div><label>Bultos original</label><input id="adm-ne-bb" type="number" step="0.01" min="0" placeholder="0"></div>
             <div><label>Monto original (S/)</label><input id="adm-ne-bm" type="number" step="0.01" min="0" placeholder="0.00"></div>
           </div>
           <div class="mt"><div class="detail-head" style="margin-bottom:0"><span class="muted small"><strong>Agregados</strong></span><button type="button" class="btn-back" id="adm-ne-add-ag">+ Agregado</button></div><div id="adm-ne-ag-list"></div><div class="muted small mt">Total: <strong id="adm-ne-total">0 bultos / S/ 0.00</strong></div></div>
-          <div class="mt"><label>Observaci?n</label><input id="adm-ne-obs" placeholder="Opcional (acotaci?n por pedido)"></div>
           <div class="item-actions mt"><button class="btn btn-primary" id="adm-ne-save">Guardar pedido</button><button class="btn btn-light" id="adm-ne-cancel">Cancelar</button></div>
           <div id="adm-ne-msg" class="msg"></div>
         </div>
-        <div class="muted small" style="margin:8px 0 6px">Arrastra las filas para ordenar la ruta (qui?n va primero/despu?s). Tambi?n puedes usar ??. Luego pulsa <strong>Guardar orden</strong>.</div>
+        <div class="muted small" style="margin:8px 0 6px">Arrastra las filas (?) para ordenar la ruta, o usa los botones <strong>? ?</strong> para subir/bajar. Luego pulsa <strong>Guardar orden</strong>.</div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><button class="btn btn-primary btn-small" id="btn-admin-save-order">Guardar orden</button><span id="adm-order-msg" class="muted small"></span></div>
         <div class="admin-table-wrap"><table class="admin-table" id="admin-route-table"><thead><tr><th style="width:90px">Orden</th><th>Cliente</th><th>Pedido original</th><th>Agregados</th><th>Total</th><th>Pagado</th><th>Estado</th><th>Acciones</th></tr></thead><tbody id="admin-route-tbody">
           ${ents.map((e, idx) => {
@@ -1204,8 +1212,8 @@
             const agText = agItems.length ? agItems.map((a,i)=>`${esc(a.desc||`Agregado ${i+1}`)} (${esc(Number(a.bultos||0))} b / S/ ${Number(a.monto||0).toFixed(2)})`).join("<br>") : '<span class="muted small">Sin agregados</span>';
             const rid = esc(e.idEntrega);
             return `<tr class="adm-order-row" draggable="true" data-ent-id="${rid}">
-            <td data-label="Orden"><div style="display:flex;align-items:center;gap:6px"><span class="adm-drag-handle" title="Arrastrar" style="cursor:grab;font-size:18px;line-height:1;user-select:none">?</span><strong class="adm-order-num">${idx+1}</strong><div style="display:flex;flex-direction:column;gap:2px"><button type="button" class="btn btn-light btn-small adm-move-up" data-move-up="${rid}" style="padding:2px 6px;min-width:0;line-height:1">?</button><button type="button" class="btn btn-light btn-small adm-move-down" data-move-down="${rid}" style="padding:2px 6px;min-width:0;line-height:1">?</button></div></div></td>
-            <td data-label="Cliente">${esc(e.cliente||"-")}<div class="muted small">${esc(e.direccion||"")}</div><div class="muted small">ID: ${esc(e.idCliente||"-")}</div></td>
+            <td data-label="Orden"><div style="display:flex;align-items:center;gap:6px"><span class="adm-drag-handle" title="Arrastrar para ordenar" style="cursor:grab;font-size:18px;line-height:1;user-select:none;color:var(--brand)">?</span><strong class="adm-order-num" style="min-width:18px;text-align:center">${idx+1}</strong><div style="display:flex;flex-direction:column;gap:2px"><button type="button" class="btn btn-light btn-small adm-move-up" data-move-up="${rid}" title="Subir" style="padding:2px 7px;min-width:28px;line-height:1;font-size:12px">?</button><button type="button" class="btn btn-light btn-small adm-move-down" data-move-down="${rid}" title="Bajar" style="padding:2px 7px;min-width:28px;line-height:1;font-size:12px">?</button></div></div></td>
+            <td data-label="Cliente">${esc(e.cliente||"-")}<div class="muted small">${esc(e.direccion||"")}</div><div class="muted small">ID: ${esc(e.idCliente||"-")}${e.vend?` ? Vend: ${esc(e.vend)}`:''}</div></td>
             <td data-label="Pedido original"><div>${esc(baseB)} b</div><div class="muted small">S/ ${baseM.toFixed(2)}</div></td>
             <td data-label="Agregados" style="min-width:200px">${agText}</td>
             <td data-label="Total"><strong>${esc(e.totB)} b</strong><div class="muted small">${money(e.montoCobrar)}</div></td><td data-label="Pagado">${money(e.totalPagadoHoy)}</td><td data-label="Estado">${esc(e.estadoEntrega||"")}</td>
@@ -1229,81 +1237,7 @@
           </td></tr>`; }).join("") || `<tr><td colspan="8">Sin pedidos</td></tr>`}
         </tbody></table></div>`;
       qs("#btn-admin-print-ruta")?.addEventListener("click", () => printRouteSheet(r, ents));
-      const wrapOld = qs("#admin-add-ent-wrap");
-      const calcAdmReTotal = () => {
-        const baseB=num(qs("#adm-re-bultos")?.value), baseM=num(qs("#adm-re-monto")?.value);
-        let addB=0, addM=0; qsa("#adm-re-ag-list .adm-re-ag-row").forEach(r=>{ addB+=num(r.querySelector('.a-b')?.value); addM+=num(r.querySelector('.a-m')?.value); });
-        const el=qs("#adm-re-total-preview"); if(el) el.textContent = `Total: ${money(baseM+addM)} / ${roundMoney(baseB+addB)} bultos`;
-      };
-      const addAdmReAgRow = (item={}) => {
-        const list=qs("#adm-re-ag-list"); if(!list) return;
-        const row=document.createElement("div"); row.className="item adm-re-ag-row"; row.style.padding="10px";
-        row.innerHTML=`<div class="grid3"><div><label>Descripción</label><input class="a-d" value="${esc(item.desc||'')}" placeholder="Agregado"></div><div><label>Bultos</label><input class="a-b" type="number" min="0" step="0.01" value="${esc(item.bultos??'')}"></div><div><label>Monto S/</label><input class="a-m" type="number" min="0" step="0.01" value="${esc(item.monto??'')}"></div></div><div class="item-actions"><button type="button" class="btn btn-danger btn-small a-rm">Quitar</button></div>`;
-        row.querySelector(".a-rm").addEventListener("click", ()=>{ row.remove(); calcAdmReTotal(); });
-        row.querySelectorAll("input").forEach(i=>i.addEventListener("input", calcAdmReTotal));
-        list.appendChild(row); calcAdmReTotal();
-      };
-      qs("#btn-admin-add-ent-ruta")?.addEventListener("click", () => { wrap?.classList.toggle("hidden"); });
-      qs("#btn-adm-re-cancel")?.addEventListener("click", () => { wrap?.classList.add("hidden"); });
-      qs("#btn-adm-re-add-ag")?.addEventListener("click", () => addAdmReAgRow());
-      ["adm-re-bultos","adm-re-monto"].forEach(id=>qs("#"+id)?.addEventListener("input", calcAdmReTotal));
-      const doAdmReSearch = async () => {
-        const q = (qs("#adm-re-q")?.value||"").trim();
-        const sug = qs("#adm-re-sug"); if (!sug) return;
-        if (!q) { sug.innerHTML=""; return; }
-        sug.innerHTML = `<span class="muted small">Buscando...</span>`;
-        try {
-          const cr = await API.adminListClientes({ pin: state.session.pin, q });
-          const cls = Array.isArray(cr.clientes) ? cr.clientes : [];
-          sug.innerHTML = cls.slice(0,8).map(c=>`<button class="btn btn-light" data-pick-re="${esc(c.idCliente)}" style="justify-content:flex-start;text-align:left">${esc(c.nombre)} <span class="muted small">(${esc(c.idCliente)}) ${esc(c.direccion||'')}</span></button>`).join("") || `<span class="muted small">Sin resultados. Puedes crear rápido abajo.</span>`;
-          qsa("[data-pick-re]", sug).forEach(b=>b.addEventListener("click", ()=>{
-            const c = cls.find(x=>String(x.idCliente)===String(b.getAttribute("data-pick-re"))); if(!c) return;
-            qs("#adm-re-cliente").value=c.nombre||""; qs("#adm-re-idcliente").value=c.idCliente||""; qs("#adm-re-dir").value=c.direccion||""; qs("#adm-re-zona").value=c.zona||"";
-            sug.innerHTML=`<span class="muted small">Cliente seleccionado: ${esc(c.nombre)}</span>`;
-          }));
-        } catch(err){ sug.innerHTML=`<span class="msg err">${esc(err.message||String(err))}</span>`; }
-      };
-      let admReTimer=null;
-      qs("#adm-re-q")?.addEventListener("input", () => { clearTimeout(admReTimer); admReTimer=setTimeout(doAdmReSearch, 250); });
-      qs("#btn-adm-re-buscar")?.addEventListener("click", doAdmReSearch);
-      qs("#btn-adm-re-save")?.addEventListener("click", async () => {
-        const msg = qs("#adm-re-msg"); if(msg){msg.textContent="Guardando...";msg.className="msg muted";}
-        try {
-          const agregados = qsa("#adm-re-ag-list .adm-re-ag-row").map(r=>({
-            desc: r.querySelector('.a-d')?.value.trim()||'',
-            bultos: r.querySelector('.a-b')?.value||0,
-            monto: r.querySelector('.a-m')?.value||0
-          })).filter(a=>a.desc || num(a.bultos)>0 || num(a.monto)>0);
-          const entrega = {
-            cliente: qs("#adm-re-cliente")?.value.trim()||"",
-            idCliente: qs("#adm-re-idcliente")?.value.trim()||"",
-            direccion: qs("#adm-re-dir")?.value.trim()||"",
-            zona: qs("#adm-re-zona")?.value.trim()||"",
-            baseBultos: qs("#adm-re-bultos")?.value||0,
-            baseMonto: qs("#adm-re-monto")?.value||0,
-            agregados,
-            observacion: qs("#adm-re-obs")?.value.trim()||""
-          };
-          const rr = await API.adminAddEntrega({ pin: state.session.pin, idRuta: r.idRuta, entrega });
-          if (!rr || !rr.ok) throw new Error(rr?.error || "No se pudo agregar pedido.");
-          toast("Pedido agregado");
-          await loadAdminRouteDetail(r.idRuta);
-          await loadAdminDashboard();
-        } catch(err){ if(msg){msg.textContent=err.message||String(err); msg.className="msg err";} }
-      });
-      const calcIeTotal = (id) => {
-        const baseB=num(qs(`#adm-ie-bb-${id}`)?.value), baseM=num(qs(`#adm-ie-bm-${id}`)?.value);
-        let addB=0, addM=0; qsa(`#adm-ie-ag-${id} .adm-ie-ag-row`).forEach(rw=>{ addB+=num(rw.querySelector('.a-b')?.value); addM+=num(rw.querySelector('.a-m')?.value); });
-        const el=qs(`#adm-ie-total-${id}`); if(el) el.textContent = `Total: ${roundMoney(baseB+addB)} bultos / ${money(baseM+addM)} (Original ${roundMoney(baseB)} b / ${money(baseM)} + Agregados ${roundMoney(addB)} b / ${money(addM)})`;
-      };
-      const addIeAgRow = (id, item={}) => {
-        const list=qs(`#adm-ie-ag-${id}`); if(!list) return;
-        const row=document.createElement("div"); row.className="item adm-ie-ag-row"; row.style.padding="10px";
-        row.innerHTML=`<div class="grid3"><div><label>Descripción</label><input class="a-d" value="${esc(item.desc||'')}"></div><div><label>Bultos</label><input class="a-b" type="number" min="0" step="0.01" value="${esc(item.bultos??'')}"></div><div><label>Monto S/</label><input class="a-m" type="number" min="0" step="0.01" value="${esc(item.monto??'')}"></div></div><div class="item-actions"><button type="button" class="btn btn-danger btn-small a-rm">Quitar</button></div>`;
-        row.querySelector(".a-rm").addEventListener("click", ()=>{ row.remove(); calcIeTotal(id); });
-        row.querySelectorAll("input").forEach(i=>i.addEventListener("input", ()=>calcIeTotal(id)));
-        list.appendChild(row); calcIeTotal(id);
-      };
+
       qsa("[data-admin-inline-ent]", box).forEach(btn => btn.addEventListener("click", () => {
         const id = btn.getAttribute("data-admin-inline-ent");
         const tr = qs(`#adm-inline-row-${id}`); if(!tr) return;
@@ -1394,17 +1328,18 @@
       }));
 
 
-      const wrapNe = qs("#admin-add-entrega-wrap");
+            const wrapNe = qs("#admin-add-entrega-wrap");
 
       qs("#btn-admin-finalizar-ruta")?.addEventListener("click", async () => {
         if (String(r.estado||"").toUpperCase()==="FINALIZADA") return;
-        if (!confirm(`?Finalizar la ruta ${r.idRuta}?
-
-Luego el repartidor no podr? editarla (solo lectura).`)) return;
+        if (!confirm(`?Finalizar la ruta ${r.idRuta}?\n\nLuego el repartidor no podr? editarla (solo lectura).`)) return;
         try { showLoading(true); const rr = await API.adminFinalizarRuta({ pin: state.session.pin, idRuta: r.idRuta }); if(!rr||!rr.ok) throw new Error(rr?.error||"No se pudo finalizar la ruta"); toast("Ruta finalizada"); await loadAdminRouteDetail(r.idRuta); await loadAdminDashboard({silent:true}); } catch(err){ toast(err.message||String(err),4000); } finally { showLoading(false); }
       });
       qs("#btn-admin-add-entrega")?.addEventListener("click", () => { wrapNe?.classList.toggle("hidden"); });
       qs("#adm-ne-cancel")?.addEventListener("click", () => { wrapNe?.classList.add("hidden"); });
+      // vendedores select
+      const neVend = qs('#adm-ne-vend');
+      if (neVend) neVend.innerHTML = getVendedorOptions('');
       const calcNe = () => {
         const baseB=num(qs("#adm-ne-bb")?.value), baseM=num(qs("#adm-ne-bm")?.value);
         let addB=0, addM=0; qsa("#adm-ne-ag-list .adm-ne-ag-row").forEach(rw=>{ addB+=num(rw.querySelector('.a-b')?.value); addM+=num(rw.querySelector('.a-m')?.value); });
@@ -1413,23 +1348,29 @@ Luego el repartidor no podr? editarla (solo lectura).`)) return;
       const addAgRow = (item={}) => {
         const list=qs('#adm-ne-ag-list'); if(!list) return;
         const row=document.createElement('div'); row.className='item adm-ne-ag-row'; row.style.padding='10px';
-        row.innerHTML=`<div class="grid3"><div><label>Descripci?n</label><input class="a-d" value="${esc(item.desc||'')}"></div><div><label>Bultos</label><input class="a-b" type="number" min="0" step="0.01" value="${esc(item.bultos??'')}"></div><div><label>Monto S/</label><input class="a-m" type="number" min="0" step="0.01" value="${esc(item.monto??'')}"></div></div><div class="item-actions"><button type="button" class="btn btn-light btn-small adm-ne-ag-del">Quitar</button></div>`;
-        row.querySelector('.adm-ne-ag-del').addEventListener('click', ()=>{ row.remove(); calcNe(); });
+        row.innerHTML=`<div class="grid3"><div><label>Descripci?n</label><input class="a-d" value="${esc(item.desc||'')}"></div><div><label>Bultos</label><input class="a-b" type="number" min="0" step="0.01" value="${esc(item.bultos??'')}"></div><div><label>Monto S/</label><input class="a-m" type="number" min="0" step="0.01" value="${esc(item.monto??'')}"></div></div><div class="item-actions"><button type="button" class="btn btn-light btn-small a-rm">Quitar</button></div>`;
+        row.querySelector('.a-rm')?.addEventListener('click', ()=>{ row.remove(); calcNe(); });
         row.querySelectorAll('input').forEach(i=>i.addEventListener('input', calcNe));
         list.appendChild(row); calcNe();
       };
-      qs('#adm-ne-add-ag')?.addEventListener('click', ()=>addAgRow());
+      qs('#adm-ne-add-ag')?.addEventListener('click', ()=>addAgRow({}));
       ['adm-ne-bb','adm-ne-bm'].forEach(id=>qs('#'+id)?.addEventListener('input', calcNe));
-      calcNe();
-      // autocomplete cliente
-      const neSearch = qs('#adm-ne-search');
-      neSearch?.addEventListener('input', () => {
-        const qv = norm(neSearch.value);
-        if (!qv) return;
-        const c = (state.adminClientes||[]).find(x => norm(x.nombre).includes(qv) || norm(x.idCliente).includes(qv));
-        if (c) { qs('#adm-ne-idcliente').value=c.idCliente||''; qs('#adm-ne-cliente').value=c.nombre||''; qs('#adm-ne-dir').value=c.direccion||''; }
+      // autocompletar cliente
+      const neSug = qs('#adm-ne-suggestions'), neSearch = qs('#adm-ne-search');
+      const closeNeSug = ()=>{ if(neSug){ neSug.classList.add('hidden'); neSug.innerHTML=''; } };
+      neSearch?.addEventListener('input', ()=>{
+        const term=(neSearch.value||'').toLowerCase().trim();
+        if(!term){ closeNeSug(); return; }
+        const matches = adminClientesCache.filter(c => (`${c.nombre} ${c.idCliente} ${c.direccion||''} ${c.vendedorNombre||''}`).toLowerCase().includes(term)).slice(0,6);
+        if(!neSug) return;
+        if(!matches.length){ neSug.innerHTML='<div class="ar-sug-empty">Sin coincidencias</div>'; neSug.classList.remove('hidden'); return; }
+        neSug.innerHTML = matches.map(c=>`<button type="button" class="ar-sug-item" data-cid="${esc(c.idCliente)}"><strong>${esc(c.nombre)}</strong><span>${esc(c.idCliente)} ? ${esc(c.direccion||'-')}${c.vendedorNombre?` ? Vend: ${esc(c.vendedorNombre)}`:''}</span></button>`).join('');
+        neSug.classList.remove('hidden');
+        qsa('.ar-sug-item', neSug).forEach(btn=>btn.addEventListener('click', ()=>{ const c=getAdminClienteById(btn.getAttribute('data-cid')); if(c){ qs('#adm-ne-idcliente').value=c.idCliente||''; qs('#adm-ne-cliente').value=c.nombre||''; qs('#adm-ne-dir').value=c.direccion||''; neSearch.value=c.nombre||''; const v=qs('#adm-ne-vend'); if(v && c.vendedorNombre){ let op=[...v.options].find(o=>o.value.toUpperCase()===String(c.vendedorNombre).toUpperCase()); if(!op){ op=document.createElement('option'); op.value=c.vendedorNombre; op.textContent=c.vendedorNombre+' (cliente)'; v.appendChild(op);} v.value=c.vendedorNombre; } } closeNeSug(); }));
       });
-      qs('#adm-ne-save')?.addEventListener('click', async () => {
+      document.addEventListener('click', (ev)=>{ if(neSug && neSearch && !neSug.contains(ev.target) && ev.target!==neSearch) closeNeSug(); }, {capture:true});
+
+qs('#adm-ne-save')?.addEventListener('click', async () => {
         const msg = qs('#adm-ne-msg'); if(msg){msg.textContent='Guardando...'; msg.className='msg muted';}
         try {
           const baseB=num(qs('#adm-ne-bb')?.value), baseM=num(qs('#adm-ne-bm')?.value);
@@ -1439,7 +1380,7 @@ Luego el repartidor no podr? editarla (solo lectura).`)) return;
           const cliente = (qs('#adm-ne-cliente')?.value||'').trim();
           if(!cliente) throw new Error('Cliente requerido');
           if(totalM < 0 || totalB < 0) throw new Error('Bultos/monto no pueden ser negativos');
-          const payload = { pin: state.session.pin, idRuta: r.idRuta, entrega: { idCliente: qs('#adm-ne-idcliente')?.value||'', cliente, direccion: qs('#adm-ne-dir')?.value||'', baseBultos: baseB, baseMonto: baseM, agregados, observacion: qs('#adm-ne-obs')?.value||'' } };
+          const payload = { pin: state.session.pin, idRuta: r.idRuta, entrega: { idCliente: qs('#adm-ne-idcliente')?.value||'', cliente, direccion: qs('#adm-ne-dir')?.value||'', vend: qs('#adm-ne-vend')?.value||'', baseBultos: baseB, baseMonto: baseM, agregados, observacion: qs('#adm-ne-obs')?.value||'' } };
           showLoading(true);
           const rr = await API.adminAddEntrega(payload);
           if(!rr||!rr.ok) throw new Error(rr?.error||'No se pudo guardar el pedido');
@@ -1617,6 +1558,14 @@ Luego el repartidor no podr? editarla (solo lectura).`)) return;
     }
     const box = qs("#admin-ruta-entregas");
     if (box && !box.children.length) addAdminEntregaRow();
+    // actualizar selects de vendedor en filas existentes (si se cargaron vendedores luego)
+    if (box) {
+      qsa('.ar-vend', box).forEach(selVend => {
+        const prevV = selVend.value;
+        selVend.innerHTML = getVendedorOptions(prevV);
+        if (prevV) selVend.value = prevV;
+      });
+    }
   }
 
 
@@ -1630,6 +1579,9 @@ Luego el repartidor no podr? editarla (solo lectura).`)) return;
       if (!res || !res.ok) throw new Error(res?.error || "No se pudieron cargar vendedores.");
       const vendedores = Array.isArray(res.vendedores) ? res.vendedores : [];
       state.admin.vendedores = vendedores;
+      // refrescar selects en crear ruta / agregar pedido
+      try { ensureAdminRouteForm(); } catch {}
+      const neVend = qs('#adm-ne-vend'); if (neVend) { const pv=neVend.value; neVend.innerHTML = getVendedorOptions(pv); if(pv) neVend.value=pv; }
       const sel = qs("#adm-c-vendedor");
       if (sel) {
         const cur = sel.value;
@@ -1746,6 +1698,14 @@ Luego el repartidor no podr? editarla (solo lectura).`)) return;
     row.querySelector(".ar-zona").value = c.zona || "";
     row.dataset.clientId = c.idCliente || "";
     const s = row.querySelector(".ar-search"); if (s) s.value = c.nombre || "";
+    // asignar vendedor del cliente (si existe)
+    const vendSel = row.querySelector('.ar-vend');
+    const vendName = (c.vendedorNombre || c.vendedor || '').trim();
+    if (vendSel && vendName) {
+      let opt = Array.from(vendSel.options).find(o => o.value.toUpperCase() === vendName.toUpperCase());
+      if (!opt) { opt = document.createElement('option'); opt.value = vendName; opt.textContent = vendName + ' (cliente)'; opt.selected = true; vendSel.appendChild(opt); }
+      vendSel.value = vendName;
+    }
   }
 
   const PHONE_TYPES = [["movil","📱 Móvil"],["casa","🏠 Casa"],["trabajo","💼 Trabajo"],["whatsapp","🟢 WhatsApp"],["otro","☎️ Otro"]];
@@ -1812,30 +1772,76 @@ Luego el repartidor no podr? editarla (solo lectura).`)) return;
     input.addEventListener("focus", (e) => renderSug(e.target.value));
     document.addEventListener("click", (e) => { if (!row.contains(e.target)) close(); });
   }
+  function getVendedorOptions(selected='') {
+    const vend = Array.isArray(state.admin.vendedores) ? state.admin.vendedores : [];
+    const opts = ['<option value="">(Sin vendedor)</option>'];
+    vend.filter(v => v && (v.activo===true || String(v.activo).toUpperCase()==='SI' || v.activo===1)).forEach(v => {
+      const name = String(v.nombre||v.idVendedor||'').trim();
+      const sel = (String(selected||'').trim().toUpperCase() === name.toUpperCase() || String(selected||'').trim() === String(v.idVendedor||'').trim()) ? ' selected' : '';
+      opts.push(`<option value="${esc(name)}" data-idvend="${esc(v.idVendedor||'')}"${sel}>${esc(name)}</option>`);
+    });
+    if (selected && !opts.some(o => o.includes(`value="${esc(String(selected).trim())}"`))) {
+      opts.push(`<option value="${esc(String(selected).trim())}" selected>${esc(String(selected).trim())} (manual)</option>`);
+    }
+    return opts.join('');
+  }
+
+  function renumberAdminEntregaRows() {
+    const box = qs('#admin-ruta-entregas'); if (!box) return;
+    qsa('.admin-entrega-row', box).forEach((row, i) => {
+      const n = row.querySelector('.ar-order-num'); if (n) n.textContent = String(i+1);
+    });
+  }
+
+  function moveAdminEntregaRow(row, dir) {
+    const box = qs('#admin-ruta-entregas'); if (!box || !row) return;
+    const rows = qsa('.admin-entrega-row', box);
+    const idx = rows.indexOf(row);
+    const target = rows[idx + dir];
+    if (!target) return;
+    if (dir < 0) box.insertBefore(row, target); else box.insertBefore(target, row);
+    renumberAdminEntregaRows();
+  }
+
   function addAdminEntregaRow(data = {}) {
     const box = qs("#admin-ruta-entregas"); if (!box) return;
     const row = document.createElement("div");
     row.className = "item admin-entrega-row";
+    row.draggable = true;
     row.innerHTML = `
-      <div class="ar-search-wrap">
+      <div style="display:flex;gap:8px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap">
+        <div style="display:flex;gap:8px;align-items:center">
+          <span class="adm-drag-handle" title="Arrastrar para ordenar" style="cursor:grab;font-size:18px;line-height:1;user-select:none;color:var(--brand)">?</span>
+          <span class="route-order-badge ar-order-num">1</span>
+          <strong class="muted small">Cliente / pedido en ruta</strong>
+        </div>
+        <div class="item-actions" style="margin-top:0">
+          <button type="button" class="btn btn-light btn-small ar-move-up" title="Subir">? Subir</button>
+          <button type="button" class="btn btn-light btn-small ar-move-down" title="Bajar">? Bajar</button>
+        </div>
+      </div>
+      <div class="ar-search-wrap mt">
         <label>Buscar cliente registrado</label>
-        <input class="ar-search" placeholder="Escribe nombre, ID o dirección..." value="${esc(data.cliente||"")}">
+        <input class="ar-search" placeholder="Escribe nombre, ID o direcci?n..." value="${esc(data.cliente||"")}">
         <div class="ar-suggestions hidden"></div>
       </div>
       <div class="grid2 mt">
         <div><label>Cliente</label><input class="ar-cliente" placeholder="Nombre cliente" value="${esc(data.cliente||"")}"></div>
-        <div><label>ID Cliente (auto)</label><input class="ar-idcliente" placeholder="Se asigna automático" value="${esc(data.idCliente||"")}" readonly></div>
-        <div><label>Dirección</label><input class="ar-dir" placeholder="Dirección" value="${esc(data.direccion||"")}"></div>
+        <div><label>ID Cliente (auto)</label><input class="ar-idcliente" placeholder="Se asigna autom?tico" value="${esc(data.idCliente||"")}" readonly></div>
+        <div><label>Direcci?n</label><input class="ar-dir" placeholder="Direcci?n" value="${esc(data.direccion||"")}"></div>
         <div><label>Zona</label><input class="ar-zona" placeholder="Zona" value="${esc(data.zona||"")}"></div>
-        <div><label>Bultos pedido original</label><input class="ar-base-bultos" type="number" step="0.01" min="0" value="${esc(data.baseBultos ?? data.totB ?? "")}"></div>
-        <div><label>Monto original (S/)</label><input class="ar-base-monto" type="number" step="0.01" min="0" value="${esc(data.baseMonto ?? data.montoCobrar ?? "")}"></div>
+        <div><label>Vendedor</label><select class="ar-vend">${getVendedorOptions(data.vend || data.vendedorNombre || '')}</select></div>
+        <div><label>Observaci?n</label><input class="ar-obs" placeholder="Opcional (acotaci?n del pedido)" value="${esc(data.observacion||"")}"></div>
+        <div><label>Bultos pedido original</label><input class="ar-base-bultos" type="number" step="0.01" min="0" placeholder="0" value="${esc(data.baseBultos ?? data.totB ?? "")}"></div>
+        <div><label>Monto original (S/)</label><input class="ar-base-monto" type="number" step="0.01" min="0" placeholder="0.00" value="${esc(data.baseMonto ?? data.montoCobrar ?? "")}"></div>
       </div>
       <div class="mt" style="border-top:1px dashed #e5e7eb;padding-top:8px">
         <div class="detail-head" style="margin-bottom:0"><span class="muted small"><strong>Agregados</strong> (opcionales)</span><button type="button" class="btn-back ar-add-ag">+ Agregado</button></div>
         <div class="ar-agregados-list"></div>
-        <div class="muted small mt">Total: <strong class="ar-total-bultos">0</strong> bultos · <strong class="ar-total-monto">S/ 0.00</strong></div>
+        <div class="muted small mt">Total: <strong class="ar-total-bultos">0</strong> bultos ? <strong class="ar-total-monto">S/ 0.00</strong></div>
       </div>
       <div class="item-actions"><button class="btn btn-light ar-remove">Quitar entrega</button></div>`;
+
     const recalc = () => {
       const baseB = roundMoney(num(row.querySelector(".ar-base-bultos")?.value));
       const baseM = roundMoney(num(row.querySelector(".ar-base-monto")?.value));
@@ -1917,12 +1923,13 @@ Luego el repartidor no podr? editarla (solo lectura).`)) return;
           idCliente: r.querySelector(".ar-idcliente")?.value.trim() || "",
           direccion: r.querySelector(".ar-dir")?.value.trim() || "",
           zona: r.querySelector(".ar-zona")?.value.trim() || "",
+          vend: r.querySelector(".ar-vend")?.value.trim() || "",
           baseBultos: r.querySelector(".ar-base-bultos")?.value ?? 0,
           baseMonto: r.querySelector(".ar-base-monto")?.value ?? 0,
           observacion: r.querySelector(".ar-obs")?.value.trim() || "",
           agregados
         };
-      }).filter(e => e.cliente || e.direccion || e.observacion || String(e.baseMonto).trim() !== "" || String(e.baseBultos).trim() !== "" || (e.agregados||[]).length>0);
+      }).filter(e => e.cliente || e.direccion || e.observacion || e.vend || String(e.baseMonto).trim() !== "" || String(e.baseBultos).trim() !== "" || (e.agregados||[]).length>0);
 
       const res = await API.adminCreateRuta({
         pin: state.session.pin,

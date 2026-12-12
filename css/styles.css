@@ -350,3 +350,15 @@ body.dark #detail-agregados-info { color: #d5e0ea; }
 .adm-drag-handle{color:var(--text-muted)}
 .adm-drag-handle:active{cursor:grabbing}
 
+
+/* Admin route create: order controls */
+.admin-entrega-row.dragging { opacity: .55; }
+.admin-entrega-row.drag-over { outline: 2px dashed var(--brand); outline-offset: 2px; }
+.admin-entrega-row .ar-move-up,
+.admin-entrega-row .ar-move-down { min-width: 72px; }
+.adm-order-row.dragging { opacity: .55; }
+.adm-order-row.drag-over { outline: 2px dashed var(--brand); outline-offset: -2px; }
+@media (max-width: 680px) {
+  .admin-entrega-row .ar-move-up,
+  .admin-entrega-row .ar-move-down { min-width: 64px; padding: 6px 8px; }
+}
