@@ -376,7 +376,7 @@
     setDis("genera-deuda", locked || isDebtMode || noEntrega); setDis("vence-deuda", locked || isDebtMode || noEntrega);
     setDis("estado-entrega", locked || isDebtMode); setDis("observacion", locked || isDebtMode); setDis("fecha-reprogramacion", locked || isDebtMode);
 
-    // Bot?n guardar
+    // Botón guardar
     const btn = qs("#btn-save");
     if (btn) {
       btn.disabled = isDebtMode ? (!canDebt || routeReadOnly) : locked;
@@ -392,11 +392,11 @@
       } else if (noEntrega) {
         box.classList.remove("hidden");
         box.textContent = est === "REPROGRAMADO"
-          ? "Pedido reprogramado: no registra cobro ni deuda nueva. Indica el motivo y la nueva fecha; al guardar se mover? autom?ticamente a esa ruta/fecha."
+          ? "Pedido reprogramado: no registra cobro ni deuda nueva. Indica el motivo y la nueva fecha; al guardar se moverá automáticamente a esa ruta/fecha."
           : "Pedido rechazado: no registra cobro ni deuda nueva. Indica el motivo.";
       } else if (routeReadOnly) {
         box.classList.remove("hidden");
-        box.textContent = routeIsFinalizada() ? "Esta ruta est? finalizada. Solo lectura." : "Solo puedes registrar/editar rutas del d?a actual. Esta ruta est? en modo consulta.";
+        box.textContent = routeIsFinalizada() ? "Esta ruta está finalizada. Solo lectura." : "Solo puedes registrar/editar rutas del día actual. Esta ruta está en modo consulta.";
       } else {
         box.classList.add("hidden");
         box.textContent = "";
@@ -875,10 +875,10 @@
     const isAdminEdit = state.returnTo === "admin" && !!state.isAdmin;
     const isNotTodayRoute = String(state.route?.fecha || state.routeDate || todayISO()) !== String(todayISO());
     if ((isViewingHistory() || (isNotTodayRoute && !isAdminEdit)) && state.returnTo !== "deudores") {
-      msg.textContent = "Ruta en solo lectura (solo se pueden editar rutas del d?a actual)."; msg.classList.add("err"); return;
+      msg.textContent = "Ruta en solo lectura (solo se pueden editar rutas del día actual)."; msg.classList.add("err"); return;
     }
     if (routeIsFinalizada() && state.returnTo !== "deudores" && !isAdminEdit) {
-      msg.textContent = "La ruta est? finalizada. No se pueden modificar cobros de entregas."; msg.classList.add("err"); return;
+      msg.textContent = "La ruta está finalizada. No se pueden modificar cobros de entregas."; msg.classList.add("err"); return;
     }
     const estadoEntrega = String(qs("#estado-entrega")?.value || "PENDIENTE").toUpperCase();
     const noEntrega = isNoEntregaEstado(estadoEntrega);
@@ -1192,9 +1192,9 @@
             <div><label>Buscar cliente</label><input id="adm-ne-search" placeholder="Nombre/ID cliente"></div>
             <div><label>ID Cliente</label><input id="adm-ne-idcliente" readonly></div>
             <div><label>Cliente</label><input id="adm-ne-cliente"></div>
-            <div><label>Direcci?n</label><input id="adm-ne-dir"></div>
+            <div><label>Dirección</label><input id="adm-ne-dir"></div>
             <div><label>Vendedor</label><select id="adm-ne-vend"></select></div>
-            <div><label>Observaci?n</label><input id="adm-ne-obs" placeholder="Opcional (acotaci?n por pedido)"></div>
+            <div><label>Observación</label><input id="adm-ne-obs" placeholder="Opcional (acotación por pedido)"></div>
             <div><label>Bultos original</label><input id="adm-ne-bb" type="number" step="0.01" min="0" placeholder="0"></div>
             <div><label>Monto original (S/)</label><input id="adm-ne-bm" type="number" step="0.01" min="0" placeholder="0.00"></div>
           </div>
@@ -1202,7 +1202,7 @@
           <div class="item-actions mt"><button class="btn btn-primary" id="adm-ne-save">Guardar pedido</button><button class="btn btn-light" id="adm-ne-cancel">Cancelar</button></div>
           <div id="adm-ne-msg" class="msg"></div>
         </div>
-        <div class="muted small" style="margin:8px 0 6px">Tip: desliza la tabla hacia los lados en m?vil. Usa ?? para ordenar r?pido.</div>
+        <div class="muted small" style="margin:8px 0 6px">Tip: desliza la tabla hacia los lados en móvil. Usa ▲▼ para ordenar rápido.</div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><button class="btn btn-primary btn-small" id="btn-admin-save-order">Guardar orden</button><span id="adm-order-msg" class="muted small"></span></div>
         <div class="admin-table-wrap"><table class="admin-table admin-route-table-compact" id="admin-route-table"><thead><tr><th style="width:84px">Orden</th><th>Cliente / Zona</th><th>Vendedor</th><th>Pedido</th><th>Pago</th><th>Estado</th><th>Acciones</th></tr></thead><tbody id="admin-route-tbody">
           ${ents.map((e, idx) => {
@@ -1213,10 +1213,10 @@
             const rid = esc(e.idEntrega);
             const zonaTxt = e.zona ? ` ? Zona: ${esc(e.zona)}` : '';
             const vendTxt = e.vend ? esc(e.vend) : '<span class="muted">Sin vendedor</span>';
-            const pagoDet = `Ef ${money(e.efectivo||0)} ? Ya ${money(e.yape||0)} ? Tr ${money(e.transferencia||0)}`;
+            const pagoDet = `Ef ${money(e.efectivo||0)} | Ya ${money(e.yape||0)} | Tr ${money(e.transferencia||0)}`;
             return `<tr class="adm-order-row" draggable="true" data-ent-id="${rid}">
             <td data-label="Orden"><div style="display:flex;align-items:center;gap:6px"><span class="adm-drag-handle" title="Arrastrar para ordenar" style="cursor:grab;font-size:18px;line-height:1;user-select:none;color:var(--brand)">&#9776;</span><strong class="adm-order-num" style="min-width:18px;text-align:center">${idx+1}</strong><div style="display:flex;flex-direction:column;gap:2px"><button type="button" class="btn btn-light btn-small adm-move-up" data-move-up="${rid}" title="Subir" style="padding:2px 7px;min-width:28px;line-height:1;font-size:13px;font-weight:700">&#9650;</button><button type="button" class="btn btn-light btn-small adm-move-down" data-move-down="${rid}" title="Bajar" style="padding:2px 7px;min-width:28px;line-height:1;font-size:13px;font-weight:700">&#9660;</button></div></div></td>
-            <td data-label="Cliente / Zona"><div><strong>${esc(e.cliente||"-")}</strong></div><div class="muted small">${esc(e.direccion||"-")}${zonaTxt}</div><div class="muted small">ID: ${esc(e.idCliente||"-")}</div>${e.observacion?`<div class="muted small">Obs: ${esc(e.observacion)}</div>`:""}</td>
+            <td data-label="Cliente / Zona"><div><strong>${esc(e.cliente||"-")}</strong></div><div class="muted small">ID: ${esc(e.idCliente||"-")}</div><div class="muted small">Dirección: ${esc(e.direccion||"-")}</div><div class="muted small">Zona: ${esc(e.zona||"-")}</div>${e.observacion?`<div class="muted small">Obs: ${esc(e.observacion)}</div>`:""}</td>
             <td data-label="Vendedor">${vendTxt}</td>
             <td data-label="Pedido"><div><strong>${esc(e.totB)} b</strong> ? ${money(e.montoCobrar)}</div><div class="muted small">Orig: ${esc(baseB)} b / S/ ${baseM.toFixed(2)}</div><div class="muted small">${agText}</div></td>
             <td data-label="Pago"><div><strong>${money(e.totalPagadoHoy)}</strong></div><div class="muted small">${pagoDet}</div></td>
@@ -1230,7 +1230,7 @@
                 <div><label>Dirección</label><input id="adm-ie-dir-${rid}" value="${esc(e.direccion||"")}" /></div>
                 <div><label>Zona</label><input id="adm-ie-zona-${rid}" value="${esc(e.zona||"")}" /></div>
                 <div><label>Vendedor</label><select id="adm-ie-vend-${rid}">${getVendedorOptions(e.vend || e.vendedorNombre || "")}</select></div>
-                <div><label>Observaci?n</label><input id="adm-ie-obs-${rid}" value="${esc(e.observacion||"")}" /></div>
+                <div><label>Observación</label><input id="adm-ie-obs-${rid}" value="${esc(e.observacion||"")}" /></div>
                 <div><label>Bultos original</label><input id="adm-ie-bb-${rid}" type="number" step="0.01" min="0" value="${esc(baseB)}" /></div>
                 <div><label>Monto original S/</label><input id="adm-ie-bm-${rid}" type="number" step="0.01" min="0" value="${esc(baseM)}" /></div>
               </div>
@@ -1354,7 +1354,7 @@
       const addAgRow = (item={}) => {
         const list=qs('#adm-ne-ag-list'); if(!list) return;
         const row=document.createElement('div'); row.className='item adm-ne-ag-row'; row.style.padding='10px';
-        row.innerHTML=`<div class="grid3"><div><label>Descripci?n</label><input class="a-d" value="${esc(item.desc||'')}"></div><div><label>Bultos</label><input class="a-b" type="number" min="0" step="0.01" value="${esc(item.bultos??'')}"></div><div><label>Monto S/</label><input class="a-m" type="number" min="0" step="0.01" value="${esc(item.monto??'')}"></div></div><div class="item-actions"><button type="button" class="btn btn-light btn-small a-rm">Quitar</button></div>`;
+        row.innerHTML=`<div class="grid3"><div><label>Descripción</label><input class="a-d" value="${esc(item.desc||'')}"></div><div><label>Bultos</label><input class="a-b" type="number" min="0" step="0.01" value="${esc(item.bultos??'')}"></div><div><label>Monto S/</label><input class="a-m" type="number" min="0" step="0.01" value="${esc(item.monto??'')}"></div></div><div class="item-actions"><button type="button" class="btn btn-light btn-small a-rm">Quitar</button></div>`;
         row.querySelector('.a-rm')?.addEventListener('click', ()=>{ row.remove(); calcNe(); });
         row.querySelectorAll('input').forEach(i=>i.addEventListener('input', calcNe));
         list.appendChild(row); calcNe();
@@ -1828,16 +1828,16 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       </div>
       <div class="ar-search-wrap mt">
         <label>Buscar cliente registrado</label>
-        <input class="ar-search" placeholder="Escribe nombre, ID o direcci?n..." value="${esc(data.cliente||"")}">
+        <input class="ar-search" placeholder="Escribe nombre, ID o dirección..." value="${esc(data.cliente||"")}">
         <div class="ar-suggestions hidden"></div>
       </div>
       <div class="grid2 mt">
         <div><label>Cliente</label><input class="ar-cliente" placeholder="Nombre cliente" value="${esc(data.cliente||"")}"></div>
-        <div><label>ID Cliente (auto)</label><input class="ar-idcliente" placeholder="Se asigna autom?tico" value="${esc(data.idCliente||"")}" readonly></div>
-        <div><label>Direcci?n</label><input class="ar-dir" placeholder="Direcci?n" value="${esc(data.direccion||"")}"></div>
+        <div><label>ID Cliente (auto)</label><input class="ar-idcliente" placeholder="Se asigna automático" value="${esc(data.idCliente||"")}" readonly></div>
+        <div><label>Dirección</label><input class="ar-dir" placeholder="Dirección" value="${esc(data.direccion||"")}"></div>
         <div><label>Zona</label><input class="ar-zona" placeholder="Zona" value="${esc(data.zona||"")}"></div>
         <div><label>Vendedor</label><select class="ar-vend">${getVendedorOptions(data.vend || data.vendedorNombre || '')}</select></div>
-        <div><label>Observaci?n</label><input class="ar-obs" placeholder="Opcional (acotaci?n del pedido)" value="${esc(data.observacion||"")}"></div>
+        <div><label>Observación</label><input class="ar-obs" placeholder="Opcional (acotación del pedido)" value="${esc(data.observacion||"")}"></div>
         <div><label>Bultos pedido original</label><input class="ar-base-bultos" type="number" step="0.01" min="0" placeholder="0" value="${esc(data.baseBultos ?? data.totB ?? "")}"></div>
         <div><label>Monto original (S/)</label><input class="ar-base-monto" type="number" step="0.01" min="0" placeholder="0.00" value="${esc(data.baseMonto ?? data.montoCobrar ?? "")}"></div>
       </div>
@@ -2109,9 +2109,9 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       </style></head><body>
       <div class="noprint" style="margin-bottom:10px"><button onclick="window.print()" style="padding:8px 14px">Imprimir / Guardar PDF</button></div>
       <h1>Mundo Escolar - Hoja de Ruta</h1>
-      <h2>Detalle por entrega: zona/direcci?n, vendedor, pedido y pagos (si ya fueron registrados aparecen prellenados).</h2>
+      <h2>Detalle por entrega: zona/dirección, vendedor, pedido y pagos (si ya fueron registrados aparecen prellenados).</h2>
       <div class="meta"><div><strong>Ruta:</strong> ${idRuta}</div><div><strong>Fecha:</strong> ${fecha}</div><div><strong>Conductor:</strong> ${conductor}</div><div><strong>Hoja:</strong> ${hoja}</div><div><strong>Pedidos:</strong> ${ents.length}</div><div><strong>Estado:</strong> ${esc(r.estado||"-")}</div></div>
-      <table><thead><tr><th>#</th><th>Cliente / Zona-Direcci?n / Vendedor</th><th>${detalleHeader}</th><th>Bultos</th><th>Monto</th><th>Efectivo</th><th>Yape</th><th>Transferencia</th><th>Total pagado / Firma</th></tr></thead><tbody>${rows || `<tr><td colspan="9" class="c">Sin entregas</td></tr>`}</tbody></table>
+      <table><thead><tr><th>#</th><th>Cliente / Zona-Dirección / Vendedor</th><th>${detalleHeader}</th><th>Bultos</th><th>Monto</th><th>Efectivo</th><th>Yape</th><th>Transferencia</th><th>Total pagado / Firma</th></tr></thead><tbody>${rows || `<tr><td colspan="9" class="c">Sin entregas</td></tr>`}</tbody></table>
       <div class="totals"><div><strong>Total ruta:</strong> S/ ${totalMonto.toFixed(2)}</div><div><strong>Efectivo:</strong> S/ ${totalEf.toFixed(2)}</div><div><strong>Yape:</strong> S/ ${totalYa.toFixed(2)}</div><div><strong>Transferencia:</strong> S/ ${totalTr.toFixed(2)}</div><div><strong>Total pagado:</strong> S/ ${totalPag.toFixed(2)}</div></div>
       <div class="foot"><div><strong>Entregas:</strong> ${ents.length}</div><div><strong>Generado:</strong> ${esc(new Date().toLocaleString())}</div></div>
       <div class="sign">Firma responsable</div>
@@ -2124,6 +2124,15 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
 
   function bind() {
     initTheme();
+    // Evitar que la rueda del mouse cambie montos/cantidades en inputs num?ricos al hacer scroll
+    document.addEventListener('wheel', (e) => {
+      const el = e.target;
+      if (el && el.tagName === 'INPUT' && String(el.type || '').toLowerCase() === 'number' && el === document.activeElement) {
+        e.preventDefault();
+        el.blur();
+      }
+    }, { passive: false });
+
     const themeBtn = qs("#btn-theme"); if (themeBtn) themeBtn.addEventListener("click", () => applyTheme(document.body.classList.contains("dark") ? "light" : "dark"));
     qs("#btn-login").addEventListener("click", handleLogin);
     qs("#pin").addEventListener("keydown", (e) => { if (e.key === "Enter") handleLogin(); });
