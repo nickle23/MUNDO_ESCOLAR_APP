@@ -1,4 +1,4 @@
-(function () {
+﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
 
@@ -319,7 +319,7 @@
             <div class="route-order-badge">${esc(orden)}</div>
             <div>
               <div class="item-name">${esc(e.cliente || "(Sin cliente)")}</div>
-              <div class="item-addr">${esc(e.direccion || "")}</div>
+              <div class="item-addr">${esc([e.direccion, e.zona ? ('Zona: ' + e.zona) : '', e.telefono ? ('Tel: ' + e.telefono) : ''].filter(Boolean).join(' ? ') || "Sin direcci?n")}</div>
             </div>
           </div>
           ${badgeEstado(e.estadoEntrega || "PENDIENTE")}
@@ -421,7 +421,10 @@
     state.current = e;
     state.returnTo = from;
     const dc=qs("#detail-cliente"); if(dc) dc.textContent = e.cliente || "(Sin cliente)";
-    const dm=qs("#detail-meta"); if(dm) dm.textContent = `${e.direccion || ""}${e.vend ? " · Vend: " + e.vend : ""} · ID Cliente: ${e.idCliente || "-"}`;
+    const dm=qs("#detail-meta"); if(dm) {
+      const parts = [e.direccion || "", e.zona ? `Zona: ${e.zona}` : "", e.telefono ? `Tel: ${e.telefono}` : "", e.vend ? `Vend: ${e.vend}` : "", `ID Cliente: ${e.idCliente || "-"}`].filter(Boolean);
+      dm.textContent = parts.join(" - ");
+    }
     const monto = e.montoCobrar != null ? e.montoCobrar : e.totMont;
     const dmo=qs("#detail-monto"); if(dmo) dmo.textContent = money(monto);
     const bultosWrap = qs("#detail-bultos-wrap");
@@ -500,7 +503,7 @@
         <div class="item-head">
           <div>
             <div class="item-name">${esc(d.clienteNombre || d.idCliente)}</div>
-            <div class="item-addr">${esc(d.direccion || d.zona || "")} · ID: ${esc(d.idCliente || "-")}</div>
+            <div class="item-addr">${esc(d.direccion || d.zona || "")} - ID: ${esc(d.idCliente || "-")}${d.telefono ? ` - Tel: ${esc(d.telefono)}` : ""}</div>
           </div>
           <span class="badge st-CREDITO">${money(d.saldoTotal)}</span>
         </div>
@@ -515,10 +518,10 @@
   async function openDeudor(idCliente) {
     const d = state.deudores.find(x => String(x.idCliente) === String(idCliente));
     if (!d) return;
-    state.current = { idEntrega: "DEUDA_"+idCliente, row: 0, idCliente: d.idCliente, cliente: d.clienteNombre, direccion: d.direccion || d.zona || "", montoCobrar: 0, estadoEntrega: "PENDIENTE", observacion: "" };
+    state.current = { idEntrega: "DEUDA_"+idCliente, row: 0, idCliente: d.idCliente, cliente: d.clienteNombre, direccion: d.direccion || d.zona || "", telefono: d.telefono || "", montoCobrar: 0, estadoEntrega: "PENDIENTE", observacion: "" };
     state.returnTo = "deudores";
     qs("#detail-cliente").textContent = d.clienteNombre || d.idCliente;
-    qs("#detail-meta").textContent = `${d.direccion || d.zona || ""}${d.direccion || d.zona ? " · " : ""}ID: ${d.idCliente} · Saldo pendiente: ${money(d.saldoTotal)}`;
+    qs("#detail-meta").textContent = `${d.direccion || d.zona || ""}${(d.direccion || d.zona) ? " - " : ""}ID: ${d.idCliente}${d.telefono ? " - Tel: "+d.telefono : ""} - Saldo pendiente: ${money(d.saldoTotal)}`;
     qs("#detail-monto").textContent = money(0);
     qs("#detail-estado").innerHTML = badgeEstado("CREDITO");
     ["p-efectivo","p-yape","p-transferencia","p-efectivo-recibido","cd-efectivo","cd-yape","cd-transferencia","cd-efectivo-recibido"].forEach(id => { const el = qs("#"+id); if (el) el.value = ""; });
@@ -1193,6 +1196,7 @@
             <div><label>ID Cliente</label><input id="adm-ne-idcliente" readonly></div>
             <div><label>Cliente</label><input id="adm-ne-cliente"></div>
             <div><label>Dirección</label><input id="adm-ne-dir"></div>
+            <div><label>Zona</label><input id="adm-ne-zona" placeholder="Zona / barrio"></div>
             <div><label>Vendedor</label><select id="adm-ne-vend"></select></div>
             <div><label>Observación</label><input id="adm-ne-obs" placeholder="Opcional (acotación por pedido)"></div>
             <div><label>Bultos original</label><input id="adm-ne-bb" type="number" step="0.01" min="0" placeholder="0"></div>
@@ -1216,7 +1220,7 @@
             const pagoDet = `Ef ${money(e.efectivo||0)} | Ya ${money(e.yape||0)} | Tr ${money(e.transferencia||0)}`;
             return `<tr class="adm-order-row" draggable="true" data-ent-id="${rid}">
             <td data-label="Orden"><div style="display:flex;align-items:center;gap:6px"><span class="adm-drag-handle" title="Arrastrar para ordenar" style="cursor:grab;font-size:18px;line-height:1;user-select:none;color:var(--brand)">&#9776;</span><strong class="adm-order-num" style="min-width:18px;text-align:center">${idx+1}</strong><div style="display:flex;flex-direction:column;gap:2px"><button type="button" class="btn btn-light btn-small adm-move-up" data-move-up="${rid}" title="Subir" style="padding:2px 7px;min-width:28px;line-height:1;font-size:13px;font-weight:700">&#9650;</button><button type="button" class="btn btn-light btn-small adm-move-down" data-move-down="${rid}" title="Bajar" style="padding:2px 7px;min-width:28px;line-height:1;font-size:13px;font-weight:700">&#9660;</button></div></div></td>
-            <td data-label="Cliente / Zona"><div><strong>${esc(e.cliente||"-")}</strong></div><div class="muted small">ID: ${esc(e.idCliente||"-")}</div><div class="muted small">Dirección: ${esc(e.direccion||"-")}</div><div class="muted small">Zona: ${esc(e.zona||"-")}</div>${e.observacion?`<div class="muted small">Obs: ${esc(e.observacion)}</div>`:""}</td>
+            <td data-label="Cliente / Zona"><div><strong>${esc(e.cliente||"-")}</strong></div><div class="muted small">ID: ${esc(e.idCliente||"-")}</div><div class="muted small">Dirección: ${esc(e.direccion||"-")}</div><div class="muted small">Zona: ${esc(e.zona||"-")}</div><div class="muted small">Tel: ${esc(e.telefono||"-")}</div>${e.observacion?`<div class="muted small">Obs: ${esc(e.observacion)}</div>`:""}</td>
             <td data-label="Vendedor">${vendTxt}</td>
             <td data-label="Pedido"><div><strong>${esc(e.totB)} b</strong> ? ${money(e.montoCobrar)}</div><div class="muted small">Orig: ${esc(baseB)} b / S/ ${baseM.toFixed(2)}</div><div class="muted small">${agText}</div></td>
             <td data-label="Pago"><div><strong>${money(e.totalPagadoHoy)}</strong></div><div class="muted small">${pagoDet}</div></td>
@@ -1342,7 +1346,7 @@
         try { showLoading(true); const rr = await API.adminFinalizarRuta({ pin: state.session.pin, idRuta: r.idRuta }); if(!rr||!rr.ok) throw new Error(rr?.error||"No se pudo finalizar la ruta"); toast("Ruta finalizada"); await loadAdminRouteDetail(r.idRuta); await loadAdminDashboard({silent:true}); } catch(err){ toast(err.message||String(err),4000); } finally { showLoading(false); }
       });
       qs("#btn-admin-add-entrega")?.addEventListener("click", () => { wrapNe?.classList.toggle("hidden"); });
-      qs("#adm-ne-cancel")?.addEventListener("click", () => { wrapNe?.classList.add("hidden"); });
+      qs("#adm-ne-cancel")?.addEventListener("click", () => { wrapNe?.classList.add("hidden"); ["adm-ne-search","adm-ne-idcliente","adm-ne-cliente","adm-ne-dir","adm-ne-zona","adm-ne-obs","adm-ne-bb","adm-ne-bm"].forEach(id=>{ const el=qs('#'+id); if(el) el.value=''; }); const m=qs('#adm-ne-msg'); if(m){m.textContent=''; m.className='msg';} });
       // vendedores select
       const neVend = qs('#adm-ne-vend');
       if (neVend) neVend.innerHTML = getVendedorOptions('');
@@ -1372,7 +1376,7 @@
         if(!matches.length){ neSug.innerHTML='<div class="ar-sug-empty">Sin coincidencias</div>'; neSug.classList.remove('hidden'); return; }
         neSug.innerHTML = matches.map(c=>`<button type="button" class="ar-sug-item" data-cid="${esc(c.idCliente)}"><strong>${esc(c.nombre)}</strong><span>${esc(c.idCliente)} ? ${esc(c.direccion||'-')}${c.vendedorNombre?` ? Vend: ${esc(c.vendedorNombre)}`:''}</span></button>`).join('');
         neSug.classList.remove('hidden');
-        qsa('.ar-sug-item', neSug).forEach(btn=>btn.addEventListener('click', ()=>{ const c=getAdminClienteById(btn.getAttribute('data-cid')); if(c){ qs('#adm-ne-idcliente').value=c.idCliente||''; qs('#adm-ne-cliente').value=c.nombre||''; qs('#adm-ne-dir').value=c.direccion||''; neSearch.value=c.nombre||''; const v=qs('#adm-ne-vend'); if(v && c.vendedorNombre){ let op=[...v.options].find(o=>o.value.toUpperCase()===String(c.vendedorNombre).toUpperCase()); if(!op){ op=document.createElement('option'); op.value=c.vendedorNombre; op.textContent=c.vendedorNombre+' (cliente)'; v.appendChild(op);} v.value=c.vendedorNombre; } } closeNeSug(); }));
+        qsa('.ar-sug-item', neSug).forEach(btn=>btn.addEventListener('click', ()=>{ const c=getAdminClienteById(btn.getAttribute('data-cid')); if(c){ qs('#adm-ne-idcliente').value=c.idCliente||''; qs('#adm-ne-cliente').value=c.nombre||''; qs('#adm-ne-dir').value=c.direccion||''; const z=qs('#adm-ne-zona'); if(z) z.value=c.zona||''; neSearch.value=c.nombre||''; const v=qs('#adm-ne-vend'); if(v && c.vendedorNombre){ let op=[...v.options].find(o=>o.value.toUpperCase()===String(c.vendedorNombre).toUpperCase()); if(!op){ op=document.createElement('option'); op.value=c.vendedorNombre; op.textContent=c.vendedorNombre+' (cliente)'; v.appendChild(op);} v.value=c.vendedorNombre; } } closeNeSug(); }));
       });
       document.addEventListener('click', (ev)=>{ if(neSug && neSearch && !neSug.contains(ev.target) && ev.target!==neSearch) closeNeSug(); }, {capture:true});
 
@@ -1386,7 +1390,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
           const cliente = (qs('#adm-ne-cliente')?.value||'').trim();
           if(!cliente) throw new Error('Cliente requerido');
           if(totalM < 0 || totalB < 0) throw new Error('Bultos/monto no pueden ser negativos');
-          const payload = { pin: state.session.pin, idRuta: r.idRuta, entrega: { idCliente: qs('#adm-ne-idcliente')?.value||'', cliente, direccion: qs('#adm-ne-dir')?.value||'', vend: qs('#adm-ne-vend')?.value||'', baseBultos: baseB, baseMonto: baseM, agregados, observacion: qs('#adm-ne-obs')?.value||'' } };
+          const payload = { pin: state.session.pin, idRuta: r.idRuta, entrega: { idCliente: qs('#adm-ne-idcliente')?.value||'', cliente, direccion: qs('#adm-ne-dir')?.value||'', zona: qs('#adm-ne-zona')?.value||'', vend: qs('#adm-ne-vend')?.value||'', baseBultos: baseB, baseMonto: baseM, agregados, observacion: qs('#adm-ne-obs')?.value||'' } };
           showLoading(true);
           const rr = await API.adminAddEntrega(payload);
           if(!rr||!rr.ok) throw new Error(rr?.error||'No se pudo guardar el pedido');
@@ -2022,7 +2026,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     if (!list.length) { toast("No hay deudas cargadas para imprimir.", 3000); return; }
     const rows = list.map((d,i)=>`<tr>
       <td class="c">${i+1}</td>
-      <td><strong>${esc(d.clienteNombre||"-")}</strong><div class="sm">ID: ${esc(d.idCliente||"-")}</div><div class="sm">${esc(d.direccion||d.zona||"")}</div></td>
+      <td><strong>${esc(d.clienteNombre||"-")}</strong><div class="sm">ID: ${esc(d.idCliente||"-")}</div><div class="sm">${esc(d.direccion||d.zona||"")}</div>${d.telefono?`<div class="sm">Tel: ${esc(d.telefono)}</div>`:""}</td>
       <td>${esc(d.vendedorNombre||"Sin vendedor")}</td>
       <td class="c">${esc(d.fechaOrigen||"-")}</td>
       <td class="c">${esc(d.fechaVencimiento||"-")}</td>
@@ -2069,12 +2073,13 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         detalle += `<div class="sm"><strong>Total:</strong> ${esc(totalB)} bultos / S/ ${totalM.toFixed(2)}</div>`;
       }
       const zona = e.zona ? ` | Zona: ${esc(e.zona)}` : '';
+      const tel = e.telefono ? ` | Tel: ${esc(e.telefono)}` : '';
       const vend = e.vend ? `<div class="sm"><strong>Vendedor:</strong> ${esc(e.vend)}</div>` : `<div class="sm"><strong>Vendedor:</strong> -</div>`;
       const ef = Number(e.efectivo||0), ya = Number(e.yape||0), trf = Number(e.transferencia||0);
       const hasPay = (ef+ya+trf) > 0;
       return `<tr>
         <td class="c">${i+1}</td>
-        <td><div><strong>${esc(e.cliente||"-")}</strong></div><div class="sm">${esc(e.direccion||"-")}${zona}</div>${vend}<div class="sm">ID: ${esc(e.idCliente||"-")} ${e.observacion?`| Obs: ${esc(e.observacion)}`:""}</div></td>
+        <td><div><strong>${esc(e.cliente||"-")}</strong></div><div class="sm">${esc(e.direccion||"-")}${zona}${tel}</div>${vend}<div class="sm">ID: ${esc(e.idCliente||"-")} ${e.observacion?`| Obs: ${esc(e.observacion)}`:""}</div></td>
         <td>${detalle}</td>
         <td class="c">${esc(totalB)}</td>
         <td class="r">S/ ${totalM.toFixed(2)}</td>

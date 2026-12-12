@@ -72,8 +72,10 @@ async function getRoutePayloadByRow(pool, routeRow, user) {
   const hasZona = (await pool.request().query("SELECT COL_LENGTH('dbo.ENTREGAS','ZONA') AS c")).recordset[0]?.c != null;
   const hasZonaCli = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','ZONA') AS c")).recordset[0]?.c != null;
   const hasVendNombre = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','ID_VENDEDOR') AS c")).recordset[0]?.c != null;
+  const hasTelCli = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','TELEFONO') AS c")).recordset[0]?.c != null;
+  const hasTelsCli = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','TELEFONOS_JSON') AS c")).recordset[0]?.c != null;
   const er = await pool.request().input('idRuta', sql.NVarChar(100), routeRow.ID_RUTA)
-    .query(`SELECT e.*${hasZona ? ', e.ZONA' : ''}, ${hasZonaCli ? 'c.ZONA' : 'NULL'} AS CLIENTE_ZONA, c.DIRECCION AS CLIENTE_DIRECCION${hasVendNombre ? ', v.NOMBRE AS VENDEDOR_CLIENTE' : ', NULL AS VENDEDOR_CLIENTE'}
+    .query(`SELECT e.*${hasZona ? ', e.ZONA' : ''}, ${hasZonaCli ? 'c.ZONA' : 'NULL'} AS CLIENTE_ZONA, c.DIRECCION AS CLIENTE_DIRECCION, ${hasTelCli ? 'c.TELEFONO' : 'NULL'} AS CLIENTE_TELEFONO${hasTelsCli ? ', c.TELEFONOS_JSON AS CLIENTE_TELEFONOS_JSON' : ''}${hasVendNombre ? ', v.NOMBRE AS VENDEDOR_CLIENTE' : ', NULL AS VENDEDOR_CLIENTE'}
             FROM dbo.ENTREGAS e
             LEFT JOIN dbo.CLIENTES c ON c.ID_CLIENTE = e.ID_CLIENTE
             ${hasVendNombre ? 'LEFT JOIN dbo.VENDEDORES v ON v.ID_VENDEDOR = c.ID_VENDEDOR' : ''}
@@ -83,6 +85,9 @@ async function getRoutePayloadByRow(pool, routeRow, user) {
     m.direccion = m.direccion || r.CLIENTE_DIRECCION || '';
     m.zona = m.zona || r.CLIENTE_ZONA || r.ZONA || '';
     m.vend = m.vend || r.VENDEDOR_CLIENTE || '';
+    const telefonos = parsePhones(hasTelsCli ? r.CLIENTE_TELEFONOS_JSON : r.CLIENTE_TELEFONO);
+    if (!telefonos.length && r.CLIENTE_TELEFONO) telefonos.push({ tipo: 'movil', numero: cleanStr(r.CLIENTE_TELEFONO, 50) });
+    m.telefono = m.telefono || phonePrimary(telefonos) || cleanStr(r.CLIENTE_TELEFONO, 50) || '';
     return m;
   });
   const ids = [...new Set(entregas.map(e => e.idCliente).filter(Boolean))];

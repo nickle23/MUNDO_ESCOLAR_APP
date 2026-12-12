@@ -1,4 +1,4 @@
-import { getPool, sql } from '../db.js';
+﻿import { getPool, sql } from '../db.js';
 import { requireAuth } from './auth.js';
 import { toNum, round2, toDateStr, todayISO, parseAgregados, calcAgregadosTotals } from '../utils.js';
 
@@ -115,8 +115,10 @@ export async function adminRouteDetail(params) {
   const hasZona = (await pool.request().query("SELECT COL_LENGTH('dbo.ENTREGAS','ZONA') AS c")).recordset[0]?.c != null;
   const hasZonaCli = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','ZONA') AS c")).recordset[0]?.c != null;
   const hasVendNombre = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','ID_VENDEDOR') AS c")).recordset[0]?.c != null;
+  const hasTelCli = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','TELEFONO') AS c")).recordset[0]?.c != null;
+  const hasTelsCli = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','TELEFONOS_JSON') AS c")).recordset[0]?.c != null;
   const er = await pool.request().input('idRuta', sql.NVarChar(100), idRuta)
-    .query(`SELECT e.*${hasZona ? ', e.ZONA' : ''}, ${hasZonaCli ? 'c.ZONA' : 'NULL'} AS CLIENTE_ZONA, c.DIRECCION AS CLIENTE_DIRECCION${hasVendNombre ? ', v.NOMBRE AS VENDEDOR_CLIENTE' : ', NULL AS VENDEDOR_CLIENTE'}
+    .query(`SELECT e.*${hasZona ? ', e.ZONA' : ''}, ${hasZonaCli ? 'c.ZONA' : 'NULL'} AS CLIENTE_ZONA, c.DIRECCION AS CLIENTE_DIRECCION, ${hasTelCli ? 'c.TELEFONO' : 'NULL'} AS CLIENTE_TELEFONO${hasTelsCli ? ', c.TELEFONOS_JSON AS CLIENTE_TELEFONOS_JSON' : ''}${hasVendNombre ? ', v.NOMBRE AS VENDEDOR_CLIENTE' : ', NULL AS VENDEDOR_CLIENTE'}
             FROM dbo.ENTREGAS e
             LEFT JOIN dbo.CLIENTES c ON c.ID_CLIENTE = e.ID_CLIENTE
             ${hasVendNombre ? 'LEFT JOIN dbo.VENDEDORES v ON v.ID_VENDEDOR = c.ID_VENDEDOR' : ''}
@@ -126,14 +128,21 @@ export async function adminRouteDetail(params) {
     const baseB = ag.base?.bultos ?? toNum(r.TOT_B);
     const baseM = ag.base?.monto ?? toNum(r.TOT_MONT || r.MONTO_COBRAR);
     const totals = calcAgregadosTotals(baseB, baseM, ag.items);
+    const telefonos = parsePhones(hasTelsCli ? r.CLIENTE_TELEFONOS_JSON : r.CLIENTE_TELEFONO);
+    if (!telefonos.length && r.CLIENTE_TELEFONO) telefonos.push({ tipo: 'movil', numero: cleanStr(r.CLIENTE_TELEFONO, 50) });
+    const telefono = phonePrimary(telefonos) || cleanStr(r.CLIENTE_TELEFONO, 50) || '';
+    const direccion = cleanStr(r.DIRECCION, 300) || cleanStr(r.CLIENTE_DIRECCION, 300) || '';
+    const zona = cleanStr(hasZona ? r.ZONA : '', 150) || cleanStr(r.CLIENTE_ZONA, 150) || '';
+    const vend = cleanStr(r.VEND, 100) || cleanStr(r.VENDEDOR_CLIENTE, 100) || '';
     return {
-      idEntrega: r.ID_ENTREGA, row: r.ROW_NUM, cliente: r.CLIENTE, direccion: r.DIRECCION, zona: r.ZONA || '', idCliente: r.ID_CLIENTE,
+      idEntrega: r.ID_ENTREGA, row: r.ROW_NUM, cliente: r.CLIENTE, direccion, zona, idCliente: r.ID_CLIENTE,
+      telefono,
       totB: totals.totalBultos, montoCobrar: totals.totalMonto, totMont: totals.totalMonto,
       baseBultos: totals.baseBultos, baseMonto: totals.baseMonto, agregados: ag.items,
       efectivo: toNum(r.EFECTIVO), yape: toNum(r.YAPE), transferencia: toNum(r.TRANSFERENCIA),
       totalPagadoHoy: toNum(r.TOTAL_PAGADO_HOY), saldoEntregaHoy: toNum(r.SALDO_ENTREGA_HOY),
       deudaGeneradaHoy: toNum(r.DEUDA_GENERADA_HOY), cobroDeudaAnterior: toNum(r.COBRO_DEUDA_ANTERIOR),
-      estadoEntrega: r.ESTADO_ENTREGA, observacion: r.OBSERVACION || '', vend: r.VEND || r.VENDEDOR_CLIENTE || '',
+      estadoEntrega: r.ESTADO_ENTREGA, observacion: r.OBSERVACION || '', vend,
       agregadosJson: r.AGREGADOS_JSON || null
     };
   });
