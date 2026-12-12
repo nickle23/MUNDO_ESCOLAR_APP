@@ -1202,7 +1202,7 @@
           <div class="item-actions mt"><button class="btn btn-primary" id="adm-ne-save">Guardar pedido</button><button class="btn btn-light" id="adm-ne-cancel">Cancelar</button></div>
           <div id="adm-ne-msg" class="msg"></div>
         </div>
-        <div class="muted small" style="margin:8px 0 6px">Tip: desliza la tabla hacia los lados en móvil. Usa ▲▼ para ordenar rápido.</div>
+        <div class="muted small" style="margin:8px 0 6px">Tip: en movil veras cada pedido como tarjeta; en laptop se muestra como tabla completa. Usa las flechas para ordenar rapido.</div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><button class="btn btn-primary btn-small" id="btn-admin-save-order">Guardar orden</button><span id="adm-order-msg" class="muted small"></span></div>
         <div class="admin-table-wrap"><table class="admin-table admin-route-table-compact" id="admin-route-table"><thead><tr><th style="width:84px">Orden</th><th>Cliente / Zona</th><th>Vendedor</th><th>Pedido</th><th>Pago</th><th>Estado</th><th>Acciones</th></tr></thead><tbody id="admin-route-tbody">
           ${ents.map((e, idx) => {

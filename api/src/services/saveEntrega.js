@@ -171,7 +171,7 @@ export async function saveEntrega(payload) {
     const hasZonaEntrega = (await new sql.Request(tx).query("SELECT COL_LENGTH('dbo.ENTREGAS','ZONA') AS c")).recordset[0]?.c != null;
     const u = new sql.Request(tx);
     u.input('idRuta', sql.NVarChar(100), idRuta).input('idEntrega', sql.NVarChar(100), idEntrega).input('idCliente', sql.NVarChar(50), idCliente || null);
-    u.input('totB', sql.Decimal(12,2), totalBultos);
+    u.input('totB', sql.Decimal(12,2), totBFinal);
      u.input('montoCobrar', sql.Decimal(12,2), montoCobrar).input('ef', sql.Decimal(12,2), efectivo).input('ya', sql.Decimal(12,2), yape).input('tr', sql.Decimal(12,2), transferencia)
      .input('tph', sql.Decimal(12,2), totalPagadoHoy).input('saldo', sql.Decimal(12,2), saldoEntrega).input('dgh', sql.Decimal(12,2), montoDeudaNueva)
      .input('venc', sql.Date, vencimientoNuevo ? new Date(vencimientoNuevo) : null)
