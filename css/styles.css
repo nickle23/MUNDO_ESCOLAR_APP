@@ -366,7 +366,9 @@ body.dark #detail-agregados-info { color: #d5e0ea; }
   .admin-table.admin-route-table-compact tr { display: block; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; box-shadow: var(--shadow); }
   .admin-table.admin-route-table-compact td { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 6px 0; border-bottom: 1px dashed var(--border); white-space: normal; }
   .admin-table.admin-route-table-compact td:last-child { border-bottom: 0; padding-bottom: 0; }
-  .admin-table.admin-route-table-compact td::before { content: attr(data-label); font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .02em; flex: 0 0 96px; padding-top: 2px; }
+  .admin-table.admin-route-table-compact td[data-label]::before { content: attr(data-label); font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .02em; flex: 0 0 96px; padding-top: 2px; }
+  .admin-table.admin-route-table-compact td:not([data-label]) { display: block; }
+  .admin-table.admin-route-table-compact td:not([data-label])::before { content: none; display: none; }
   .admin-table.admin-route-table-compact td[data-label="Acciones"] { display: block; }
   .admin-table.admin-route-table-compact td[data-label="Acciones"]::before { display:block; margin-bottom: 6px; }
   .admin-table.admin-route-table-compact td[data-label="Acciones"] .item-actions { justify-content: flex-start; }
