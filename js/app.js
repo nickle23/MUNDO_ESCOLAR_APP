@@ -1212,7 +1212,7 @@
             const agText = agItems.length ? agItems.map((a,i)=>`${esc(a.desc||`Agregado ${i+1}`)} (${esc(Number(a.bultos||0))} b / S/ ${Number(a.monto||0).toFixed(2)})`).join("<br>") : '<span class="muted small">Sin agregados</span>';
             const rid = esc(e.idEntrega);
             return `<tr class="adm-order-row" draggable="true" data-ent-id="${rid}">
-            <td data-label="Orden"><div style="display:flex;align-items:center;gap:6px"><span class="adm-drag-handle" title="Arrastrar para ordenar" style="cursor:grab;font-size:18px;line-height:1;user-select:none;color:var(--brand)">?</span><strong class="adm-order-num" style="min-width:18px;text-align:center">${idx+1}</strong><div style="display:flex;flex-direction:column;gap:2px"><button type="button" class="btn btn-light btn-small adm-move-up" data-move-up="${rid}" title="Subir" style="padding:2px 7px;min-width:28px;line-height:1;font-size:12px">?</button><button type="button" class="btn btn-light btn-small adm-move-down" data-move-down="${rid}" title="Bajar" style="padding:2px 7px;min-width:28px;line-height:1;font-size:12px">?</button></div></div></td>
+            <td data-label="Orden"><div style="display:flex;align-items:center;gap:6px"><span class="adm-drag-handle" title="Arrastrar para ordenar" style="cursor:grab;font-size:18px;line-height:1;user-select:none;color:var(--brand)">&#9776;</span><strong class="adm-order-num" style="min-width:18px;text-align:center">${idx+1}</strong><div style="display:flex;flex-direction:column;gap:2px"><button type="button" class="btn btn-light btn-small adm-move-up" data-move-up="${rid}" title="Subir" style="padding:2px 7px;min-width:28px;line-height:1;font-size:13px;font-weight:700">&#9650;</button><button type="button" class="btn btn-light btn-small adm-move-down" data-move-down="${rid}" title="Bajar" style="padding:2px 7px;min-width:28px;line-height:1;font-size:13px;font-weight:700">&#9660;</button></div></div></td>
             <td data-label="Cliente">${esc(e.cliente||"-")}<div class="muted small">${esc(e.direccion||"")}</div><div class="muted small">ID: ${esc(e.idCliente||"-")}${e.vend?` ? Vend: ${esc(e.vend)}`:''}</div></td>
             <td data-label="Pedido original"><div>${esc(baseB)} b</div><div class="muted small">S/ ${baseM.toFixed(2)}</div></td>
             <td data-label="Agregados" style="min-width:200px">${agText}</td>
@@ -1225,9 +1225,10 @@
                 <div><label>Cliente</label><input id="adm-ie-cliente-${rid}" value="${esc(e.cliente||"")}" /></div>
                 <div><label>Dirección</label><input id="adm-ie-dir-${rid}" value="${esc(e.direccion||"")}" /></div>
                 <div><label>Zona</label><input id="adm-ie-zona-${rid}" value="${esc(e.zona||"")}" /></div>
+                <div><label>Vendedor</label><select id="adm-ie-vend-${rid}">${getVendedorOptions(e.vend || e.vendedorNombre || "")}</select></div>
+                <div><label>Observaci?n</label><input id="adm-ie-obs-${rid}" value="${esc(e.observacion||"")}" /></div>
                 <div><label>Bultos original</label><input id="adm-ie-bb-${rid}" type="number" step="0.01" min="0" value="${esc(baseB)}" /></div>
                 <div><label>Monto original S/</label><input id="adm-ie-bm-${rid}" type="number" step="0.01" min="0" value="${esc(baseM)}" /></div>
-                <div><label>Observación</label><input id="adm-ie-obs-${rid}" value="${esc(e.observacion||"")}" /></div>
               </div>
               <div class="mt"><div class="detail-head" style="margin-bottom:6px"><label style="margin:0">Agregados</label><button class="btn-back" type="button" data-adm-ie-add-ag="${rid}">+ Agregado</button></div><div id="adm-ie-ag-${rid}" class="list"></div></div>
               <div class="muted small mt" id="adm-ie-total-${rid}"></div>
@@ -1246,6 +1247,7 @@
         if (!tr.classList.contains("hidden") && ent) {
           const list = qs(`#adm-ie-ag-${id}`); if (list) list.innerHTML = "";
           (Array.isArray(ent.agregados)?ent.agregados:[]).forEach(a=>addIeAgRow(id,a));
+          const vendSel = qs(`#adm-ie-vend-${id}`); if (vendSel) { const pv = vendSel.value || ent.vend || ''; vendSel.innerHTML = getVendedorOptions(pv); if (pv) vendSel.value = pv; }
           calcIeTotal(id);
         }
       }));
@@ -1272,7 +1274,7 @@
             idUsuario: state.session.usuario.id,
             usuarioNombre: state.session.usuario.nombre,
             ruta: { idRuta: r.idRuta, spreadsheetId: r.spreadsheetId || "", hoja: r.hoja, fecha: r.fecha, conductor: r.conductor },
-            entrega: { ...ent, cliente: qs(`#adm-ie-cliente-${id}`)?.value.trim()||ent.cliente, direccion: qs(`#adm-ie-dir-${id}`)?.value.trim()||ent.direccion, zona: qs(`#adm-ie-zona-${id}`)?.value.trim()||ent.zona, baseBultos, baseMonto, agregados, totB: roundMoney(baseBultos+addB), montoCobrar: roundMoney(baseMonto+addM), observacion: qs(`#adm-ie-obs-${id}`)?.value||ent.observacion||"" },
+            entrega: { ...ent, cliente: qs(`#adm-ie-cliente-${id}`)?.value.trim()||ent.cliente, direccion: qs(`#adm-ie-dir-${id}`)?.value.trim()||ent.direccion, zona: qs(`#adm-ie-zona-${id}`)?.value.trim()||ent.zona, vend: qs(`#adm-ie-vend-${id}`)?.value||ent.vend||"", baseBultos, baseMonto, agregados, totB: roundMoney(baseBultos+addB), montoCobrar: roundMoney(baseMonto+addM), observacion: qs(`#adm-ie-obs-${id}`)?.value||ent.observacion||"" },
             pagoHoy: { efectivo: num(ent.efectivo), yape: num(ent.yape), transferencia: num(ent.transferencia) },
             totalPagadoHoy: roundMoney(num(ent.efectivo)+num(ent.yape)+num(ent.transferencia)),
             generaDeuda: false, deudaNueva: null, cobroDeudas: [], cobroDeudasMetodos: {efectivo:0,yape:0,transferencia:0},
@@ -1811,13 +1813,13 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     row.innerHTML = `
       <div style="display:flex;gap:8px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap">
         <div style="display:flex;gap:8px;align-items:center">
-          <span class="adm-drag-handle" title="Arrastrar para ordenar" style="cursor:grab;font-size:18px;line-height:1;user-select:none;color:var(--brand)">?</span>
+          <span class="adm-drag-handle" title="Arrastrar para ordenar" style="cursor:grab;font-size:18px;line-height:1;user-select:none;color:var(--brand)">&#9776;</span>
           <span class="route-order-badge ar-order-num">1</span>
           <strong class="muted small">Cliente / pedido en ruta</strong>
         </div>
         <div class="item-actions" style="margin-top:0">
-          <button type="button" class="btn btn-light btn-small ar-move-up" title="Subir">? Subir</button>
-          <button type="button" class="btn btn-light btn-small ar-move-down" title="Bajar">? Bajar</button>
+          <button type="button" class="btn btn-light btn-small ar-move-up" title="Subir">&#9650; Subir</button>
+          <button type="button" class="btn btn-light btn-small ar-move-down" title="Bajar">&#9660; Bajar</button>
         </div>
       </div>
       <div class="ar-search-wrap mt">

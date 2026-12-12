@@ -86,6 +86,7 @@ export async function saveEntrega(payload) {
 
   const idCliente = String(entIn.idCliente || ent.ID_CLIENTE || '').trim();
   const clienteNombre = String(entIn.cliente || ent.CLIENTE || '').trim();
+  const vend = String(entIn.vend ?? ent.VEND ?? '').trim().slice(0,100);
   const agIn = entIn.agregados ?? entIn.AGREGADOS_JSON ?? payload.agregados;
   const agParsed = parseAgregados(agIn ?? ent.AGREGADOS_JSON);
   const baseB = round2(toNum(entIn.baseBultos ?? agParsed.base?.bultos ?? ent.TOT_B));
@@ -182,13 +183,17 @@ export async function saveEntrega(payload) {
      .input('usr', sql.NVarChar(150), user.nombre || user.id)
      .input('idDeuda', sql.NVarChar(100), idDeudaGenerada || null)
      .input('obs', sql.NVarChar(sql.MAX), obsIn)
+     .input('vend', sql.NVarChar(100), vend || null)
+     .input('clienteNombre', sql.NVarChar(200), clienteNombre || null)
+     .input('direccion', sql.NVarChar(300), String(entIn.direccion || ent.DIRECCION || '').trim() || null)
      .input('agregados', sql.NVarChar(sql.MAX), agregadosJson);
     await u.query(`
       UPDATE dbo.ENTREGAS SET
-        ID_CLIENTE=@idCliente, TOT_B=@totB, TOT_MONT=@montoCobrar, MONTO_COBRAR=@montoCobrar, AGREGADOS_JSON=@agregados, EFECTIVO=@ef, YAPE=@ya, TRANSFERENCIA=@tr,
+        ID_CLIENTE=@idCliente, CLIENTE=COALESCE(@clienteNombre, CLIENTE), DIRECCION=COALESCE(@direccion, DIRECCION),
+        TOT_B=@totB, TOT_MONT=@montoCobrar, MONTO_COBRAR=@montoCobrar, AGREGADOS_JSON=@agregados, EFECTIVO=@ef, YAPE=@ya, TRANSFERENCIA=@tr,
         TOTAL_PAGADO_HOY=@tph, SALDO_ENTREGA_HOY=@saldo, DEUDA_GENERADA_HOY=@dgh, VENCE_DEUDA=@venc,
         COBRO_DEUDA_ANTERIOR=@cda, COBRO_DEUDA_EFECTIVO=@cde, COBRO_DEUDA_YAPE=@cdy, COBRO_DEUDA_TRANSFERENCIA=@cdt,
-        DETALLE_COBRO_DEUDA=@det, ESTADO_ENTREGA=@est, ID_DEUDA_GENERADA=@idDeuda, OBSERVACION=@obs,
+        DETALLE_COBRO_DEUDA=@det, ESTADO_ENTREGA=@est, ID_DEUDA_GENERADA=@idDeuda, OBSERVACION=@obs, VEND=@vend,
         ULTIMA_EDICION=SYSDATETIME(), EDITADO_POR=@usr, ACTUALIZADO_EN=SYSDATETIME()
       WHERE ID_RUTA=@idRuta AND ID_ENTREGA=@idEntrega
     `);
