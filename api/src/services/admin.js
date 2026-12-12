@@ -112,21 +112,27 @@ export async function adminRouteDetail(params) {
   const rr = await pool.request().input('idRuta', sql.NVarChar(100), idRuta).query(`SELECT TOP 1 * FROM dbo.INDICE_RUTAS WHERE ID_RUTA=@idRuta`);
   const route = rr.recordset[0];
   if (!route) throw new Error('Ruta no encontrada.');
+  const hasZona = (await pool.request().query("SELECT COL_LENGTH('dbo.ENTREGAS','ZONA') AS c")).recordset[0]?.c != null;
+  const hasVendNombre = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','ID_VENDEDOR') AS c")).recordset[0]?.c != null;
   const er = await pool.request().input('idRuta', sql.NVarChar(100), idRuta)
-    .query(`SELECT * FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta ORDER BY ISNULL(ROW_NUM,999999), ID_ENTREGA`);
+    .query(`SELECT e.*${hasZona ? ', e.ZONA' : ''}, c.ZONA AS CLIENTE_ZONA, c.DIRECCION AS CLIENTE_DIRECCION${hasVendNombre ? ', v.NOMBRE AS VENDEDOR_CLIENTE' : ', NULL AS VENDEDOR_CLIENTE'}
+            FROM dbo.ENTREGAS e
+            LEFT JOIN dbo.CLIENTES c ON c.ID_CLIENTE = e.ID_CLIENTE
+            ${hasVendNombre ? 'LEFT JOIN dbo.VENDEDORES v ON v.ID_VENDEDOR = c.ID_VENDEDOR' : ''}
+            WHERE e.ID_RUTA=@idRuta ORDER BY ISNULL(e.ROW_NUM,999999), e.ID_ENTREGA`);
   const entregas = er.recordset.map(r => {
     const ag = parseAgregados(r.AGREGADOS_JSON);
     const baseB = ag.base?.bultos ?? toNum(r.TOT_B);
     const baseM = ag.base?.monto ?? toNum(r.TOT_MONT || r.MONTO_COBRAR);
     const totals = calcAgregadosTotals(baseB, baseM, ag.items);
     return {
-      idEntrega: r.ID_ENTREGA, row: r.ROW_NUM, cliente: r.CLIENTE, direccion: r.DIRECCION, idCliente: r.ID_CLIENTE,
+      idEntrega: r.ID_ENTREGA, row: r.ROW_NUM, cliente: r.CLIENTE, direccion: r.DIRECCION, zona: r.ZONA || '', idCliente: r.ID_CLIENTE,
       totB: totals.totalBultos, montoCobrar: totals.totalMonto, totMont: totals.totalMonto,
       baseBultos: totals.baseBultos, baseMonto: totals.baseMonto, agregados: ag.items,
       efectivo: toNum(r.EFECTIVO), yape: toNum(r.YAPE), transferencia: toNum(r.TRANSFERENCIA),
       totalPagadoHoy: toNum(r.TOTAL_PAGADO_HOY), saldoEntregaHoy: toNum(r.SALDO_ENTREGA_HOY),
       deudaGeneradaHoy: toNum(r.DEUDA_GENERADA_HOY), cobroDeudaAnterior: toNum(r.COBRO_DEUDA_ANTERIOR),
-      estadoEntrega: r.ESTADO_ENTREGA, observacion: r.OBSERVACION || '', vend: r.VEND || '',
+      estadoEntrega: r.ESTADO_ENTREGA, observacion: r.OBSERVACION || '', vend: r.VEND || r.VENDEDOR_CLIENTE || '',
       agregadosJson: r.AGREGADOS_JSON || null
     };
   });

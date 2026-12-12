@@ -1185,7 +1185,7 @@
       const r = res.ruta || {}; const ents = Array.isArray(res.entregas) ? res.entregas : [];
       const finalizada = String(r.estado||'').toUpperCase() === 'FINALIZADA';
       box.innerHTML = `
-        <div class="item" style="margin-bottom:10px"><div class="item-head"><div><div class="item-name">${esc(r.conductor||"-")} ? ${esc(r.hoja||r.idRuta||"")}</div><div class="item-addr">${esc(r.fecha||"")} ? Estado: <strong>${esc(r.estado||"")}</strong> ? ${ents.length} entregas/clientes</div><div class="muted small" style="margin-top:4px">Aqu? organizas el orden real de visita de los clientes de esta ruta (arrastrar o usar ??) y luego guarda el orden.</div></div><div class="item-actions"><button class="btn btn-primary" id="btn-admin-add-entrega">+ Agregar pedido</button><button class="btn ${finalizada?'btn-light':'btn-danger'}" id="btn-admin-finalizar-ruta" ${finalizada?'disabled':''}>${finalizada?'Ruta finalizada':'Finalizar ruta'}</button></div></div></div>
+        <div class="item" style="margin-bottom:10px"><div class="item-head"><div><div class="item-name">${esc(r.conductor||"-")} ? ${esc(r.hoja||r.idRuta||"")}</div><div class="item-addr">${esc(r.fecha||"")} ? Estado: <strong>${esc(r.estado||"")}</strong> ? ${ents.length} entregas/clientes</div><div class="muted small" style="margin-top:4px">Organiza el orden real de visita arrastrando (?) o usando ??. Luego pulsa <strong>Guardar orden</strong>.</div></div><div class="item-actions"><button class="btn btn-primary" id="btn-admin-add-entrega">+ Agregar pedido</button><button class="btn ${finalizada?'btn-light':'btn-danger'}" id="btn-admin-finalizar-ruta" ${finalizada?'disabled':''}>${finalizada?'Ruta finalizada':'Finalizar ruta'}</button></div></div></div>
         <div id="admin-add-entrega-wrap" class="hidden card" style="margin:10px 0;padding:12px">
           <h4 style="margin-bottom:8px">Nuevo pedido / cliente en la ruta</h4>
           <div class="grid2">
@@ -1202,24 +1202,28 @@
           <div class="item-actions mt"><button class="btn btn-primary" id="adm-ne-save">Guardar pedido</button><button class="btn btn-light" id="adm-ne-cancel">Cancelar</button></div>
           <div id="adm-ne-msg" class="msg"></div>
         </div>
-        <div class="muted small" style="margin:8px 0 6px">Arrastra las filas (?) para ordenar la ruta, o usa los botones <strong>? ?</strong> para subir/bajar. Luego pulsa <strong>Guardar orden</strong>.</div>
+        <div class="muted small" style="margin:8px 0 6px">Tip: desliza la tabla hacia los lados en m?vil. Usa ?? para ordenar r?pido.</div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><button class="btn btn-primary btn-small" id="btn-admin-save-order">Guardar orden</button><span id="adm-order-msg" class="muted small"></span></div>
-        <div class="admin-table-wrap"><table class="admin-table" id="admin-route-table"><thead><tr><th style="width:90px">Orden</th><th>Cliente</th><th>Pedido original</th><th>Agregados</th><th>Total</th><th>Pagado</th><th>Estado</th><th>Acciones</th></tr></thead><tbody id="admin-route-tbody">
+        <div class="admin-table-wrap"><table class="admin-table admin-route-table-compact" id="admin-route-table"><thead><tr><th style="width:84px">Orden</th><th>Cliente / Zona</th><th>Vendedor</th><th>Pedido</th><th>Pago</th><th>Estado</th><th>Acciones</th></tr></thead><tbody id="admin-route-tbody">
           ${ents.map((e, idx) => {
             const agItems = Array.isArray(e.agregados) ? e.agregados : [];
             const baseB = Number(e.baseBultos ?? e.totB ?? 0);
             const baseM = Number(e.baseMonto ?? e.montoCobrar ?? e.totMont ?? 0);
             const agText = agItems.length ? agItems.map((a,i)=>`${esc(a.desc||`Agregado ${i+1}`)} (${esc(Number(a.bultos||0))} b / S/ ${Number(a.monto||0).toFixed(2)})`).join("<br>") : '<span class="muted small">Sin agregados</span>';
             const rid = esc(e.idEntrega);
+            const zonaTxt = e.zona ? ` ? Zona: ${esc(e.zona)}` : '';
+            const vendTxt = e.vend ? esc(e.vend) : '<span class="muted">Sin vendedor</span>';
+            const pagoDet = `Ef ${money(e.efectivo||0)} ? Ya ${money(e.yape||0)} ? Tr ${money(e.transferencia||0)}`;
             return `<tr class="adm-order-row" draggable="true" data-ent-id="${rid}">
             <td data-label="Orden"><div style="display:flex;align-items:center;gap:6px"><span class="adm-drag-handle" title="Arrastrar para ordenar" style="cursor:grab;font-size:18px;line-height:1;user-select:none;color:var(--brand)">&#9776;</span><strong class="adm-order-num" style="min-width:18px;text-align:center">${idx+1}</strong><div style="display:flex;flex-direction:column;gap:2px"><button type="button" class="btn btn-light btn-small adm-move-up" data-move-up="${rid}" title="Subir" style="padding:2px 7px;min-width:28px;line-height:1;font-size:13px;font-weight:700">&#9650;</button><button type="button" class="btn btn-light btn-small adm-move-down" data-move-down="${rid}" title="Bajar" style="padding:2px 7px;min-width:28px;line-height:1;font-size:13px;font-weight:700">&#9660;</button></div></div></td>
-            <td data-label="Cliente">${esc(e.cliente||"-")}<div class="muted small">${esc(e.direccion||"")}</div><div class="muted small">ID: ${esc(e.idCliente||"-")}${e.vend?` ? Vend: ${esc(e.vend)}`:''}</div></td>
-            <td data-label="Pedido original"><div>${esc(baseB)} b</div><div class="muted small">S/ ${baseM.toFixed(2)}</div></td>
-            <td data-label="Agregados" style="min-width:200px">${agText}</td>
-            <td data-label="Total"><strong>${esc(e.totB)} b</strong><div class="muted small">${money(e.montoCobrar)}</div></td><td data-label="Pagado">${money(e.totalPagadoHoy)}</td><td data-label="Estado">${esc(e.estadoEntrega||"")}</td>
+            <td data-label="Cliente / Zona"><div><strong>${esc(e.cliente||"-")}</strong></div><div class="muted small">${esc(e.direccion||"-")}${zonaTxt}</div><div class="muted small">ID: ${esc(e.idCliente||"-")}</div>${e.observacion?`<div class="muted small">Obs: ${esc(e.observacion)}</div>`:""}</td>
+            <td data-label="Vendedor">${vendTxt}</td>
+            <td data-label="Pedido"><div><strong>${esc(e.totB)} b</strong> ? ${money(e.montoCobrar)}</div><div class="muted small">Orig: ${esc(baseB)} b / S/ ${baseM.toFixed(2)}</div><div class="muted small">${agText}</div></td>
+            <td data-label="Pago"><div><strong>${money(e.totalPagadoHoy)}</strong></div><div class="muted small">${pagoDet}</div></td>
+            <td data-label="Estado">${esc(e.estadoEntrega||"")}</td>
             <td data-label="Acciones"><div class="item-actions"><button class="btn btn-light btn-small" data-admin-inline-ent="${rid}">Editar</button><button class="btn btn-light btn-small" data-admin-edit-ent="${rid}">Abrir</button><button class="btn btn-danger btn-small" data-admin-del-ent="${rid}">Eliminar</button></div></td>
           </tr>
-          <tr id="adm-inline-row-${rid}" class="hidden adm-inline-row" data-inline-for="${rid}"><td colspan="8">
+          <tr id="adm-inline-row-${rid}" class="hidden adm-inline-row" data-inline-for="${rid}"><td colspan="7">
             <div class="card adm-inline-panel" style="margin:8px 0;padding:12px;">
               <div class="grid3">
                 <div><label>Cliente</label><input id="adm-ie-cliente-${rid}" value="${esc(e.cliente||"")}" /></div>
@@ -1235,7 +1239,7 @@
               <div class="item-actions mt"><button class="btn btn-primary btn-small" data-adm-ie-save="${rid}">Guardar pedido</button><button class="btn btn-light btn-small" data-adm-ie-cancel="${rid}">Cancelar</button></div>
               <div class="msg" id="adm-ie-msg-${rid}"></div>
             </div>
-          </td></tr>`; }).join("") || `<tr><td colspan="8">Sin pedidos</td></tr>`}
+          </td></tr>`; }).join("") || `<tr><td colspan="7">Sin pedidos</td></tr>`}
         </tbody></table></div>`;
       qs("#btn-admin-print-ruta")?.addEventListener("click", () => printRouteSheet(r, ents));
 
@@ -2064,43 +2068,53 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         }
         detalle += `<div class="sm"><strong>Total:</strong> ${esc(totalB)} bultos / S/ ${totalM.toFixed(2)}</div>`;
       }
+      const zona = e.zona ? ` | Zona: ${esc(e.zona)}` : '';
+      const vend = e.vend ? `<div class="sm"><strong>Vendedor:</strong> ${esc(e.vend)}</div>` : `<div class="sm"><strong>Vendedor:</strong> -</div>`;
+      const ef = Number(e.efectivo||0), ya = Number(e.yape||0), trf = Number(e.transferencia||0);
+      const hasPay = (ef+ya+trf) > 0;
       return `<tr>
         <td class="c">${i+1}</td>
-        <td><div><strong>${esc(e.cliente||"-")}</strong></div><div class="sm">${esc(e.direccion||"")}</div><div class="sm">ID: ${esc(e.idCliente||"-")} ${e.observacion?`| Obs: ${esc(e.observacion)}`:""}</div></td>
+        <td><div><strong>${esc(e.cliente||"-")}</strong></div><div class="sm">${esc(e.direccion||"-")}${zona}</div>${vend}<div class="sm">ID: ${esc(e.idCliente||"-")} ${e.observacion?`| Obs: ${esc(e.observacion)}`:""}</div></td>
         <td>${detalle}</td>
         <td class="c">${esc(totalB)}</td>
         <td class="r">S/ ${totalM.toFixed(2)}</td>
-        <td class="write"></td>
-        <td class="write"></td>
-        <td class="write"></td>
-        <td class="write"></td>
+        <td class="write">${hasPay && ef?`S/ ${ef.toFixed(2)}`:""}</td>
+        <td class="write">${hasPay && ya?`S/ ${ya.toFixed(2)}`:""}</td>
+        <td class="write">${hasPay && trf?`S/ ${trf.toFixed(2)}`:""}</td>
+        <td class="write">${hasPay ? `<strong>S/ ${(ef+ya+trf).toFixed(2)}</strong>` : ""}</td>
       </tr>`;
     }).join("");
     const totalMonto = ents.reduce((a,e)=>a+Number(e.montoCobrar ?? e.totMont ?? 0),0);
+    const totalEf = ents.reduce((a,e)=>a+Number(e.efectivo||0),0);
+    const totalYa = ents.reduce((a,e)=>a+Number(e.yape||0),0);
+    const totalTr = ents.reduce((a,e)=>a+Number(e.transferencia||0),0);
+    const totalPag = totalEf+totalYa+totalTr;
     const detalleHeader = showAg ? "Detalle pedido (original + agregados)" : "Detalle pedido";
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>Ruta ${idRuta}</title>
       <style>
         body{font-family:Arial,sans-serif;color:#111;margin:16px;}
         h1{margin:0;font-size:22px} h2{margin:2px 0 0;font-size:13px;color:#444;font-weight:normal}
         .meta{display:flex;flex-wrap:wrap;gap:10px 20px;margin:12px 0 14px;font-size:13px}
-        table{width:100%;border-collapse:collapse;font-size:11.5px}
-        th,td{border:1px solid #333;padding:5px 4px;vertical-align:top}
+        table{width:100%;border-collapse:collapse;font-size:10.8px}
+        th,td{border:1px solid #333;padding:4px 4px;vertical-align:top}
         th{background:#f2f2f2}
-        .c{text-align:center} .r{text-align:right} .sm{font-size:10.5px;color:#222;margin-top:2px;line-height:1.35}
-        .ag-print{margin:2px 0 2px 16px;padding:0}
+        .c{text-align:center} .r{text-align:right} .sm{font-size:9.8px;color:#222;margin-top:2px;line-height:1.3}
+        .ag-print{margin:2px 0 2px 14px;padding:0}
         .ag-print li{margin:1px 0}
-        .write{height:32px;min-width:56px}
-        .foot{margin-top:12px;font-size:12px;display:flex;justify-content:space-between;gap:20px}
-        .sign{margin-top:24px;border-top:1px solid #333;width:220px;padding-top:4px;font-size:12px}
-        @media print { body{margin:7mm} .noprint{display:none} }
+        .write{height:28px;min-width:52px}
+        .foot{margin-top:10px;font-size:12px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+        .totals{margin-top:8px;font-size:12px;display:flex;gap:14px;flex-wrap:wrap}
+        .sign{margin-top:22px;border-top:1px solid #333;width:220px;padding-top:4px;font-size:12px}
+        @media print { body{margin:6mm} .noprint{display:none} }
       </style></head><body>
       <div class="noprint" style="margin-bottom:10px"><button onclick="window.print()" style="padding:8px 14px">Imprimir / Guardar PDF</button></div>
       <h1>Mundo Escolar - Hoja de Ruta</h1>
-      <h2>${showAg ? "Detalle por entrega: pedido original, agregados y total. Columnas manuales para uso en campo sin señal." : "Hoja de ruta para reparto. Columnas manuales para uso en campo sin señal."}</h2>
-      <div class="meta"><div><strong>Ruta:</strong> ${idRuta}</div><div><strong>Fecha:</strong> ${fecha}</div><div><strong>Conductor:</strong> ${conductor}</div><div><strong>Hoja:</strong> ${hoja}</div><div><strong>Pedidos:</strong> ${ents.length}</div></div>
-      <table><thead><tr><th>#</th><th>Cliente / Dirección / Obs.</th><th>${detalleHeader}</th><th>Bultos total</th><th>Monto total</th><th>Efectivo</th><th>Yape</th><th>Transf.</th><th>Firma / Obs. manual</th></tr></thead><tbody>${rows || '<tr><td colspan="9">Sin pedidos</td></tr>'}</tbody></table>
-      <div class="foot"><div>Total pedidos: <strong>${ents.length}</strong></div><div>Total monto: <strong>S/ ${totalMonto.toFixed(2)}</strong></div></div>
-      <div style="display:flex;gap:40px;flex-wrap:wrap"><div class="sign">Firma repartidor</div><div class="sign">Firma responsable almacén</div></div>
+      <h2>Detalle por entrega: zona/direcci?n, vendedor, pedido y pagos (si ya fueron registrados aparecen prellenados).</h2>
+      <div class="meta"><div><strong>Ruta:</strong> ${idRuta}</div><div><strong>Fecha:</strong> ${fecha}</div><div><strong>Conductor:</strong> ${conductor}</div><div><strong>Hoja:</strong> ${hoja}</div><div><strong>Pedidos:</strong> ${ents.length}</div><div><strong>Estado:</strong> ${esc(r.estado||"-")}</div></div>
+      <table><thead><tr><th>#</th><th>Cliente / Zona-Direcci?n / Vendedor</th><th>${detalleHeader}</th><th>Bultos</th><th>Monto</th><th>Efectivo</th><th>Yape</th><th>Transferencia</th><th>Total pagado / Firma</th></tr></thead><tbody>${rows || `<tr><td colspan="9" class="c">Sin entregas</td></tr>`}</tbody></table>
+      <div class="totals"><div><strong>Total ruta:</strong> S/ ${totalMonto.toFixed(2)}</div><div><strong>Efectivo:</strong> S/ ${totalEf.toFixed(2)}</div><div><strong>Yape:</strong> S/ ${totalYa.toFixed(2)}</div><div><strong>Transferencia:</strong> S/ ${totalTr.toFixed(2)}</div><div><strong>Total pagado:</strong> S/ ${totalPag.toFixed(2)}</div></div>
+      <div class="foot"><div><strong>Entregas:</strong> ${ents.length}</div><div><strong>Generado:</strong> ${esc(new Date().toLocaleString())}</div></div>
+      <div class="sign">Firma responsable</div>
       </body></html>`;
     const w = window.open("", "_blank");
     if (!w) { toast("Permite ventanas emergentes para imprimir la ruta.", 4000); return; }

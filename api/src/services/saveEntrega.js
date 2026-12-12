@@ -186,10 +186,11 @@ export async function saveEntrega(payload) {
      .input('vend', sql.NVarChar(100), vend || null)
      .input('clienteNombre', sql.NVarChar(200), clienteNombre || null)
      .input('direccion', sql.NVarChar(300), String(entIn.direccion || ent.DIRECCION || '').trim() || null)
+     .input('zona', sql.NVarChar(150), String(entIn.zona || ent.ZONA || '').trim() || null)
      .input('agregados', sql.NVarChar(sql.MAX), agregadosJson);
     await u.query(`
       UPDATE dbo.ENTREGAS SET
-        ID_CLIENTE=@idCliente, CLIENTE=COALESCE(@clienteNombre, CLIENTE), DIRECCION=COALESCE(@direccion, DIRECCION),
+        ID_CLIENTE=@idCliente, CLIENTE=COALESCE(@clienteNombre, CLIENTE), DIRECCION=COALESCE(@direccion, DIRECCION), ZONA=COALESCE(@zona, ZONA),
         TOT_B=@totB, TOT_MONT=@montoCobrar, MONTO_COBRAR=@montoCobrar, AGREGADOS_JSON=@agregados, EFECTIVO=@ef, YAPE=@ya, TRANSFERENCIA=@tr,
         TOTAL_PAGADO_HOY=@tph, SALDO_ENTREGA_HOY=@saldo, DEUDA_GENERADA_HOY=@dgh, VENCE_DEUDA=@venc,
         COBRO_DEUDA_ANTERIOR=@cda, COBRO_DEUDA_EFECTIVO=@cde, COBRO_DEUDA_YAPE=@cdy, COBRO_DEUDA_TRANSFERENCIA=@cdt,

@@ -12,6 +12,7 @@ function mapEntrega(r) {
     idEntrega: String(r.ID_ENTREGA || ''),
     row: r.ROW_NUM,
     direccion: r.DIRECCION || '',
+    zona: r.ZONA || '',
     cliente: r.CLIENTE || '',
     idCliente: String(r.ID_CLIENTE || ''),
     bo: r.BO || '', a1: r.A1 || '', a2: r.A2 || '', a3: r.A3 || '',
@@ -68,9 +69,21 @@ async function assertRouteAssigned(pool, route, user) {
 }
 
 async function getRoutePayloadByRow(pool, routeRow, user) {
+  const hasZona = (await pool.request().query("SELECT COL_LENGTH('dbo.ENTREGAS','ZONA') AS c")).recordset[0]?.c != null;
+  const hasVendNombre = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','ID_VENDEDOR') AS c")).recordset[0]?.c != null;
   const er = await pool.request().input('idRuta', sql.NVarChar(100), routeRow.ID_RUTA)
-    .query(`SELECT * FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta ORDER BY ISNULL(ROW_NUM,999999), ID_ENTREGA`);
-  const entregas = er.recordset.map(mapEntrega);
+    .query(`SELECT e.*${hasZona ? ', e.ZONA' : ''}, c.ZONA AS CLIENTE_ZONA, c.DIRECCION AS CLIENTE_DIRECCION${hasVendNombre ? ', v.NOMBRE AS VENDEDOR_CLIENTE' : ', NULL AS VENDEDOR_CLIENTE'}
+            FROM dbo.ENTREGAS e
+            LEFT JOIN dbo.CLIENTES c ON c.ID_CLIENTE = e.ID_CLIENTE
+            ${hasVendNombre ? 'LEFT JOIN dbo.VENDEDORES v ON v.ID_VENDEDOR = c.ID_VENDEDOR' : ''}
+            WHERE e.ID_RUTA=@idRuta ORDER BY ISNULL(e.ROW_NUM,999999), e.ID_ENTREGA`);
+  const entregas = er.recordset.map(r => {
+    const m = mapEntrega(r);
+    m.direccion = m.direccion || r.CLIENTE_DIRECCION || '';
+    m.zona = m.zona || r.CLIENTE_ZONA || r.ZONA || '';
+    m.vend = m.vend || r.VENDEDOR_CLIENTE || '';
+    return m;
+  });
   const ids = [...new Set(entregas.map(e => e.idCliente).filter(Boolean))];
   const deudasPorCliente = ids.length ? await getDebtsForClients(pool, ids) : {};
   return {

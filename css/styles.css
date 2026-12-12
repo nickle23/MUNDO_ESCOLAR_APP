@@ -168,8 +168,15 @@ textarea { resize: vertical; min-height: 64px; }
 .history-item.active { border-color:#0a6ed1; background:#edf5ff; }
 
 /* Tables / search */
-.admin-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); background:var(--card); }
+.admin-table-wrap { overflow-x: auto; overflow-y: hidden; border: 1px solid var(--border); border-radius: var(--radius); background:var(--card); -webkit-overflow-scrolling: touch; }
 .admin-table { width:100%; border-collapse:separate; border-spacing:0; font-size:12px; min-width:920px; background: var(--card); }
+.admin-table.admin-route-table-compact { min-width: 980px; }
+.admin-table.admin-route-table-compact th, .admin-table.admin-route-table-compact td { padding: 7px 8px; vertical-align: middle; }
+.admin-table.admin-route-table-compact td[data-label="Cliente / Zona"] { min-width: 260px; }
+.admin-table.admin-route-table-compact td[data-label="Pedido"] { min-width: 220px; }
+.admin-table.admin-route-table-compact td[data-label="Pago"] { min-width: 170px; white-space: nowrap; }
+.admin-table.admin-route-table-compact td[data-label="Acciones"] { min-width: 190px; }
+.admin-table .muted { color: #4f6478; }
 .admin-table th, .admin-table td { border-bottom:1px solid var(--border); padding:8px 10px; text-align:left; vertical-align:top; color: var(--text); word-break:break-word; }
 .admin-table th { font-size:11px; color:#1d2d3e; text-transform:uppercase; letter-spacing:.03em; background:#e4ebf2; position:sticky; top:0; font-weight: 700; border-bottom: 2px solid #9fb1c2; white-space:nowrap; }
 .admin-table tbody tr:hover { background: #f3f8fd; }
