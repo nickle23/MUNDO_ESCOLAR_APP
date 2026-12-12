@@ -17,15 +17,48 @@ const config = {
 };
 
 let poolPromise;
+let schemaPromise;
+
+async function ensureSchema(pool) {
+  if (schemaPromise) return schemaPromise;
+  schemaPromise = (async () => {
+    const stmts = [
+      "IF COL_LENGTH('dbo.CLIENTES','ZONA') IS NULL ALTER TABLE dbo.CLIENTES ADD ZONA NVARCHAR(150) NULL",
+      "IF COL_LENGTH('dbo.CLIENTES','TELEFONOS_JSON') IS NULL ALTER TABLE dbo.CLIENTES ADD TELEFONOS_JSON NVARCHAR(MAX) NULL",
+      "IF COL_LENGTH('dbo.CLIENTES','FECHA_CUMPLEANOS') IS NULL ALTER TABLE dbo.CLIENTES ADD FECHA_CUMPLEANOS DATE NULL",
+      "IF COL_LENGTH('dbo.CLIENTES','ID_VENDEDOR') IS NULL ALTER TABLE dbo.CLIENTES ADD ID_VENDEDOR NVARCHAR(50) NULL",
+      "IF COL_LENGTH('dbo.CLIENTES','NOTAS') IS NULL ALTER TABLE dbo.CLIENTES ADD NOTAS NVARCHAR(500) NULL",
+      "IF COL_LENGTH('dbo.ENTREGAS','ZONA') IS NULL ALTER TABLE dbo.ENTREGAS ADD ZONA NVARCHAR(150) NULL",
+      "IF COL_LENGTH('dbo.ENTREGAS','VEND') IS NULL ALTER TABLE dbo.ENTREGAS ADD VEND NVARCHAR(100) NULL",
+      "IF COL_LENGTH('dbo.ENTREGAS','OBSERVACION') IS NULL ALTER TABLE dbo.ENTREGAS ADD OBSERVACION NVARCHAR(MAX) NULL",
+      "IF COL_LENGTH('dbo.ENTREGAS','AGREGADOS_JSON') IS NULL ALTER TABLE dbo.ENTREGAS ADD AGREGADOS_JSON NVARCHAR(MAX) NULL",
+      "IF COL_LENGTH('dbo.ENTREGAS','VENCE_DEUDA') IS NULL ALTER TABLE dbo.ENTREGAS ADD VENCE_DEUDA DATE NULL",
+      "IF COL_LENGTH('dbo.ENTREGAS','ESTADO_ENTREGA') IS NULL ALTER TABLE dbo.ENTREGAS ADD ESTADO_ENTREGA NVARCHAR(30) NULL",
+      "IF COL_LENGTH('dbo.VENDEDORES','DIRECCIONES_JSON') IS NULL ALTER TABLE dbo.VENDEDORES ADD DIRECCIONES_JSON NVARCHAR(MAX) NULL",
+      "IF COL_LENGTH('dbo.VENDEDORES','TELEFONOS_JSON') IS NULL ALTER TABLE dbo.VENDEDORES ADD TELEFONOS_JSON NVARCHAR(MAX) NULL",
+      "IF COL_LENGTH('dbo.VENDEDORES','FECHA_CUMPLEANOS') IS NULL ALTER TABLE dbo.VENDEDORES ADD FECHA_CUMPLEANOS DATE NULL"
+    ];
+    for (const q of stmts) {
+      try { await pool.request().query(q); }
+      catch (e) { console.warn('[db] ensureSchema:', e.message); }
+    }
+    console.log('[db] schema verificado');
+  })().catch((e) => {
+    schemaPromise = null;
+    console.warn('[db] ensureSchema error', e.message);
+  });
+  return schemaPromise;
+}
 
 export function getPool() {
   if (!poolPromise) {
-    poolPromise = sql.connect(config).then((pool) => {
+    poolPromise = sql.connect(config).then(async (pool) => {
       console.log('[db] conectado a SQL Server');
+      await ensureSchema(pool);
       return pool;
     }).catch((err) => {
       poolPromise = null;
-      console.error('[db] error de conexión', err.message);
+      console.error('[db] error de conexi?n', err.message);
       throw err;
     });
   }

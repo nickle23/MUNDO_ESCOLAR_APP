@@ -168,13 +168,11 @@ export async function saveEntrega(payload) {
       else estadoEntrega = 'PENDIENTE';
     }
 
+    const hasZonaEntrega = (await new sql.Request(tx).query("SELECT COL_LENGTH('dbo.ENTREGAS','ZONA') AS c")).recordset[0]?.c != null;
     const u = new sql.Request(tx);
-    u.input('idRuta', sql.NVarChar(100), idRuta)
-     .input('idEntrega', sql.NVarChar(100), idEntrega)
-     .input('idCliente', sql.NVarChar(50), idCliente || null)
-     .input('totB', sql.Decimal(12,2), totBFinal)
-     .input('montoCobrar', sql.Decimal(12,2), montoCobrar)
-     .input('ef', sql.Decimal(12,2), efectivo).input('ya', sql.Decimal(12,2), yape).input('tr', sql.Decimal(12,2), transferencia)
+    u.input('idRuta', sql.NVarChar(100), idRuta).input('idEntrega', sql.NVarChar(100), idEntrega).input('idCliente', sql.NVarChar(50), idCliente || null);
+    u.input('totB', sql.Decimal(12,2), totalBultos);
+     u.input('montoCobrar', sql.Decimal(12,2), montoCobrar).input('ef', sql.Decimal(12,2), efectivo).input('ya', sql.Decimal(12,2), yape).input('tr', sql.Decimal(12,2), transferencia)
      .input('tph', sql.Decimal(12,2), totalPagadoHoy).input('saldo', sql.Decimal(12,2), saldoEntrega).input('dgh', sql.Decimal(12,2), montoDeudaNueva)
      .input('venc', sql.Date, vencimientoNuevo ? new Date(vencimientoNuevo) : null)
      .input('cda', sql.Decimal(12,2), totalCobroSel).input('cde', sql.Decimal(12,2), cobroEf).input('cdy', sql.Decimal(12,2), cobroYa).input('cdt', sql.Decimal(12,2), cobroTr)
@@ -188,9 +186,10 @@ export async function saveEntrega(payload) {
      .input('direccion', sql.NVarChar(300), String(entIn.direccion || ent.DIRECCION || '').trim() || null)
      .input('zona', sql.NVarChar(150), String(entIn.zona || ent.ZONA || '').trim() || null)
      .input('agregados', sql.NVarChar(sql.MAX), agregadosJson);
+    const zonaSet = hasZonaEntrega ? ', ZONA=COALESCE(@zona, ZONA)' : '';
     await u.query(`
       UPDATE dbo.ENTREGAS SET
-        ID_CLIENTE=@idCliente, CLIENTE=COALESCE(@clienteNombre, CLIENTE), DIRECCION=COALESCE(@direccion, DIRECCION), ZONA=COALESCE(@zona, ZONA),
+        ID_CLIENTE=@idCliente, CLIENTE=COALESCE(@clienteNombre, CLIENTE), DIRECCION=COALESCE(@direccion, DIRECCION)${zonaSet},
         TOT_B=@totB, TOT_MONT=@montoCobrar, MONTO_COBRAR=@montoCobrar, AGREGADOS_JSON=@agregados, EFECTIVO=@ef, YAPE=@ya, TRANSFERENCIA=@tr,
         TOTAL_PAGADO_HOY=@tph, SALDO_ENTREGA_HOY=@saldo, DEUDA_GENERADA_HOY=@dgh, VENCE_DEUDA=@venc,
         COBRO_DEUDA_ANTERIOR=@cda, COBRO_DEUDA_EFECTIVO=@cde, COBRO_DEUDA_YAPE=@cdy, COBRO_DEUDA_TRANSFERENCIA=@cdt,
@@ -198,6 +197,15 @@ export async function saveEntrega(payload) {
         ULTIMA_EDICION=SYSDATETIME(), EDITADO_POR=@usr, ACTUALIZADO_EN=SYSDATETIME()
       WHERE ID_RUTA=@idRuta AND ID_ENTREGA=@idEntrega
     `);
+    // Si se edit? direcci?n/zona del pedido, persistir tambi?n en el cliente (sin pisar con vac?o)
+    if (idCliente && (String(entIn.direccion || '').trim() || String(entIn.zona || '').trim())) {
+      const hasZonaCli = (await new sql.Request(tx).query("SELECT COL_LENGTH('dbo.CLIENTES','ZONA') AS c")).recordset[0]?.c != null;
+      const rc = new sql.Request(tx)
+        .input('idCliente', sql.NVarChar(50), idCliente)
+        .input('dir', sql.NVarChar(300), String(entIn.direccion || '').trim() || null)
+        .input('zona', sql.NVarChar(150), String(entIn.zona || '').trim() || null);
+      await rc.query(`UPDATE dbo.CLIENTES SET DIRECCION = COALESCE(NULLIF(@dir,''), DIRECCION)${hasZonaCli ? ", ZONA = COALESCE(NULLIF(@zona,''), ZONA)" : ""}, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_CLIENTE=@idCliente`);
+    }
     await new sql.Request(tx).input('idRuta', sql.NVarChar(100), idRuta).query(`UPDATE dbo.INDICE_RUTAS SET ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA=@idRuta`);
 
     await tx.commit();

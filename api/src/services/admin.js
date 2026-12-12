@@ -113,9 +113,10 @@ export async function adminRouteDetail(params) {
   const route = rr.recordset[0];
   if (!route) throw new Error('Ruta no encontrada.');
   const hasZona = (await pool.request().query("SELECT COL_LENGTH('dbo.ENTREGAS','ZONA') AS c")).recordset[0]?.c != null;
+  const hasZonaCli = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','ZONA') AS c")).recordset[0]?.c != null;
   const hasVendNombre = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','ID_VENDEDOR') AS c")).recordset[0]?.c != null;
   const er = await pool.request().input('idRuta', sql.NVarChar(100), idRuta)
-    .query(`SELECT e.*${hasZona ? ', e.ZONA' : ''}, c.ZONA AS CLIENTE_ZONA, c.DIRECCION AS CLIENTE_DIRECCION${hasVendNombre ? ', v.NOMBRE AS VENDEDOR_CLIENTE' : ', NULL AS VENDEDOR_CLIENTE'}
+    .query(`SELECT e.*${hasZona ? ', e.ZONA' : ''}, ${hasZonaCli ? 'c.ZONA' : 'NULL'} AS CLIENTE_ZONA, c.DIRECCION AS CLIENTE_DIRECCION${hasVendNombre ? ', v.NOMBRE AS VENDEDOR_CLIENTE' : ', NULL AS VENDEDOR_CLIENTE'}
             FROM dbo.ENTREGAS e
             LEFT JOIN dbo.CLIENTES c ON c.ID_CLIENTE = e.ID_CLIENTE
             ${hasVendNombre ? 'LEFT JOIN dbo.VENDEDORES v ON v.ID_VENDEDOR = c.ID_VENDEDOR' : ''}
@@ -144,10 +145,11 @@ export async function adminDeudas(params) {
   requireAdmin(user);
   const pool = await getPool();
   const hasVend = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','ID_VENDEDOR') AS c")).recordset[0]?.c != null;
+  const hasZonaCli = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','ZONA') AS c")).recordset[0]?.c != null;
   const q = await pool.request().query(`
     SELECT d.ID_DEUDA, d.ID_CLIENTE, d.CLIENTE_NOMBRE, d.FECHA_ORIGEN, d.MONTO_ORIGINAL, d.SALDO_PENDIENTE,
            d.FECHA_VENCIMIENTO, d.ESTADO, d.ID_RUTA_ORIGEN, d.ID_ENTREGA_ORIGEN, d.OBSERVACION,
-           c.DIRECCION AS CLIENTE_DIRECCION, c.ZONA AS CLIENTE_ZONA, c.TELEFONO AS CLIENTE_TELEFONO
+           c.DIRECCION AS CLIENTE_DIRECCION, ${hasZonaCli ? 'c.ZONA' : 'NULL'} AS CLIENTE_ZONA, c.TELEFONO AS CLIENTE_TELEFONO
            ${hasVend ? ", c.ID_VENDEDOR, v.NOMBRE AS VENDEDOR_NOMBRE" : ", NULL AS ID_VENDEDOR, NULL AS VENDEDOR_NOMBRE"}
     FROM dbo.DEUDAS d
     LEFT JOIN dbo.CLIENTES c ON c.ID_CLIENTE = d.ID_CLIENTE
@@ -334,11 +336,12 @@ export async function adminListClientes(params) {
   const hasVend = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','ID_VENDEDOR') AS c")).recordset[0]?.c != null;
   const hasTel = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','TELEFONOS_JSON') AS c")).recordset[0]?.c != null;
   const hasCumple = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','FECHA_CUMPLEANOS') AS c")).recordset[0]?.c != null;
+  const hasZona = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','ZONA') AS c")).recordset[0]?.c != null;
   const q = cleanStr(params.q, 100);
   const req = pool.request();
   let where = 'WHERE 1=1';
-  if (q) { req.input('q', sql.NVarChar(120), `%${q}%`); where += ` AND (c.ID_CLIENTE LIKE @q OR c.NOMBRE LIKE @q OR c.DIRECCION LIKE @q OR c.ZONA LIKE @q OR c.TELEFONO LIKE @q${hasVend?" OR v.NOMBRE LIKE @q":""})`; }
-  const r = await req.query(`SELECT TOP 200 c.ID_CLIENTE, c.NOMBRE, c.DIRECCION, c.ZONA, c.TELEFONO, c.ACTIVO, c.SALDO_PENDIENTE, c.NOTAS${hasTel?', c.TELEFONOS_JSON':''}${hasCumple?', c.FECHA_CUMPLEANOS':''}${hasVend?", c.ID_VENDEDOR, v.NOMBRE AS VENDEDOR_NOMBRE":", NULL AS ID_VENDEDOR, NULL AS VENDEDOR_NOMBRE"} FROM dbo.CLIENTES c ${hasVend?"LEFT JOIN dbo.VENDEDORES v ON v.ID_VENDEDOR=c.ID_VENDEDOR":""} ${where} ORDER BY c.NOMBRE`);
+  if (q) { req.input('q', sql.NVarChar(120), `%${q}%`); where += ` AND (c.ID_CLIENTE LIKE @q OR c.NOMBRE LIKE @q OR c.DIRECCION LIKE @q${hasZona ? " OR c.ZONA LIKE @q" : ""} OR c.TELEFONO LIKE @q${hasVend?" OR v.NOMBRE LIKE @q":""})`; }
+  const r = await req.query(`SELECT TOP 200 c.ID_CLIENTE, c.NOMBRE, c.DIRECCION, ${hasZona ? 'c.ZONA' : 'NULL AS ZONA'}, c.TELEFONO, c.ACTIVO, c.SALDO_PENDIENTE, c.NOTAS${hasTel?', c.TELEFONOS_JSON':''}${hasCumple?', c.FECHA_CUMPLEANOS':''}${hasVend?", c.ID_VENDEDOR, v.NOMBRE AS VENDEDOR_NOMBRE":", NULL AS ID_VENDEDOR, NULL AS VENDEDOR_NOMBRE"} FROM dbo.CLIENTES c ${hasVend?"LEFT JOIN dbo.VENDEDORES v ON v.ID_VENDEDOR=c.ID_VENDEDOR":""} ${where} ORDER BY c.NOMBRE`);
   return { ok: true, clientes: r.recordset.map(c => {
     const telefonos = parsePhones(hasTel ? c.TELEFONOS_JSON : c.TELEFONO);
     if (!telefonos.length && c.TELEFONO) telefonos.push({tipo:'movil', numero: cleanStr(c.TELEFONO,50)});
@@ -359,6 +362,7 @@ export async function adminSaveCliente(params) {
   const hasVend = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','ID_VENDEDOR') AS c")).recordset[0]?.c != null;
   const hasTel = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','TELEFONOS_JSON') AS c")).recordset[0]?.c != null;
   const hasCumple = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','FECHA_CUMPLEANOS') AS c")).recordset[0]?.c != null;
+  const hasZona = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','ZONA') AS c")).recordset[0]?.c != null;
   let idCliente = cleanStr(params.idCliente, 50);
   if (!idCliente) idCliente = await nextId(pool, 'CLIENTES', 'ID_CLIENTE', 'CLI', 4);
   const nombre = cleanStr(params.nombre, 200);
@@ -387,9 +391,9 @@ export async function adminSaveCliente(params) {
   if (hasTel) req.input('tels', sql.NVarChar(sql.MAX), JSON.stringify(telefonos));
   if (hasCumple) req.input('cumple', sql.Date, fechaCumpleanos);
   if (exists.recordset[0]) {
-    await req.query(`UPDATE dbo.CLIENTES SET NOMBRE=@nombre, DIRECCION=@dir, ZONA=@zona, TELEFONO=@tel${hasTel?', TELEFONOS_JSON=@tels':''}${hasCumple?', FECHA_CUMPLEANOS=@cumple':''}, NOTAS=@notas, ACTIVO=@activo${hasVend?', ID_VENDEDOR=@idVendedor':''}, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_CLIENTE=@id`);
+    await req.query(`UPDATE dbo.CLIENTES SET NOMBRE=@nombre, DIRECCION=@dir${hasZona ? ', ZONA=@zona' : ''}, TELEFONO=@tel${hasTel?', TELEFONOS_JSON=@tels':''}${hasCumple?', FECHA_CUMPLEANOS=@cumple':''}, NOTAS=@notas, ACTIVO=@activo${hasVend?', ID_VENDEDOR=@idVendedor':''}, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_CLIENTE=@id`);
   } else {
-    await req.query(`INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION,ZONA,TELEFONO${hasTel?',TELEFONOS_JSON':''}${hasCumple?',FECHA_CUMPLEANOS':''}${hasVend?',ID_VENDEDOR':''},NOTAS,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir,@zona,@tel${hasTel?',@tels':''}${hasCumple?',@cumple':''}${hasVend?',@idVendedor':''},@notas,@activo,CAST(SYSDATETIME() AS DATE),0)`);
+    await req.query(`INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION${hasZona?',ZONA':''},TELEFONO${hasTel?',TELEFONOS_JSON':''}${hasCumple?',FECHA_CUMPLEANOS':''}${hasVend?',ID_VENDEDOR':''},NOTAS,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir${hasZona?',@zona':''},@tel${hasTel?',@tels':''}${hasCumple?',@cumple':''}${hasVend?',@idVendedor':''},@notas,@activo,CAST(SYSDATETIME() AS DATE),0)`);
   }
   return { ok: true, idCliente };
 }
@@ -458,25 +462,37 @@ export async function adminCreateRuta(params) {
         idCliente = found.recordset[0].ID_CLIENTE;
       } else {
         idCliente = await nextId(pool, 'CLIENTES', 'ID_CLIENTE', 'CLI', 4);
-        await pool.request()
+        const hasZonaCli = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','ZONA') AS c")).recordset[0]?.c != null;
+        const reqCli = pool.request()
           .input('id', sql.NVarChar(50), idCliente).input('nombre', sql.NVarChar(200), clienteNombre)
-          .input('dir', sql.NVarChar(300), direccion).input('zona', sql.NVarChar(150), cleanStr(e.zona,150))
-          .query(`INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION,ZONA,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir,@zona,1,CAST(SYSDATETIME() AS DATE),0)`);
+          .input('dir', sql.NVarChar(300), direccion).input('zona', sql.NVarChar(150), cleanStr(e.zona,150));
+        await reqCli.query(hasZonaCli
+          ? `INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION,ZONA,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir,@zona,1,CAST(SYSDATETIME() AS DATE),0)`
+          : `INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir,1,CAST(SYSDATETIME() AS DATE),0)`);
       }
     } else {
       const c = await pool.request().input('id', sql.NVarChar(50), idCliente).query('SELECT TOP 1 ID_CLIENTE, NOMBRE, DIRECCION FROM dbo.CLIENTES WHERE ID_CLIENTE=@id');
       if (!c.recordset[0]) {
-        await pool.request()
+        const hasZonaCli = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','ZONA') AS c")).recordset[0]?.c != null;
+        const reqCli = pool.request()
           .input('id', sql.NVarChar(50), idCliente).input('nombre', sql.NVarChar(200), clienteNombre)
-          .input('dir', sql.NVarChar(300), direccion).input('zona', sql.NVarChar(150), cleanStr(e.zona,150))
-          .query(`INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION,ZONA,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir,@zona,1,CAST(SYSDATETIME() AS DATE),0)`);
+          .input('dir', sql.NVarChar(300), direccion).input('zona', sql.NVarChar(150), cleanStr(e.zona,150));
+        await reqCli.query(hasZonaCli
+          ? `INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION,ZONA,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir,@zona,1,CAST(SYSDATETIME() AS DATE),0)`
+          : `INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir,1,CAST(SYSDATETIME() AS DATE),0)`);
+      } else if (direccion || cleanStr(e.zona,150)) {
+        const hasZonaCli = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','ZONA') AS c")).recordset[0]?.c != null;
+        const reqUp = pool.request().input('id', sql.NVarChar(50), idCliente).input('dir', sql.NVarChar(300), direccion || null).input('zona', sql.NVarChar(150), cleanStr(e.zona,150) || null);
+        await reqUp.query(`UPDATE dbo.CLIENTES SET DIRECCION=COALESCE(NULLIF(@dir,''),DIRECCION)${hasZonaCli ? ", ZONA=COALESCE(NULLIF(@zona,''),ZONA)" : ""}, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_CLIENTE=@id`);
       }
     }
 
     prepared.push({
       idEntrega: cleanStr(e.idEntrega, 100) || `${idRuta}_E${String(i + 1).padStart(3,'0')}`,
       rowNum: i + 1,
-      direccion, clienteNombre, idCliente, totB, monto, vend, obs,
+      direccion,
+      zona: cleanStr(e.zona, 150),
+      clienteNombre, idCliente, totB, monto, vend, obs,
       agregadosJson: (ag.items.length || ag.base) ? JSON.stringify({ base: { bultos: totals.baseBultos, monto: totals.baseMonto }, items: totals.items }) : null
     });
   }
@@ -494,13 +510,15 @@ export async function adminCreateRuta(params) {
       .input('total', sql.Int, prepared.length)
       .query(`INSERT INTO dbo.INDICE_RUTAS (ID_RUTA,FECHA,CONDUCTOR,ID_USUARIO,HOJA,ESTADO,TOTAL_ENTREGAS) VALUES (@idRuta,@fecha,@conductor,@idUsuario,@hoja,'ABIERTA',@total)`);
 
+    const hasZonaEnt = (await new sql.Request(tx).query("SELECT COL_LENGTH('dbo.ENTREGAS','ZONA') AS c")).recordset[0]?.c != null;
     for (const e of prepared) {
       const er = new sql.Request(tx);
-      await er
+      er
         .input('idEntrega', sql.NVarChar(100), e.idEntrega)
         .input('idRuta', sql.NVarChar(100), idRuta)
         .input('rowNum', sql.Int, e.rowNum)
         .input('direccion', sql.NVarChar(300), e.direccion)
+        .input('zona', sql.NVarChar(150), e.zona || '')
         .input('cliente', sql.NVarChar(200), e.clienteNombre)
         .input('idCliente', sql.NVarChar(50), e.idCliente)
         .input('totB', sql.Decimal(12,2), e.totB)
@@ -508,9 +526,12 @@ export async function adminCreateRuta(params) {
         .input('montoCobrar', sql.Decimal(12,2), e.monto)
         .input('vend', sql.NVarChar(100), e.vend)
         .input('obs', sql.NVarChar(sql.MAX), e.obs)
-        .input('agregados', sql.NVarChar(sql.MAX), e.agregadosJson)
-        .query(`INSERT INTO dbo.ENTREGAS (ID_ENTREGA,ID_RUTA,ROW_NUM,DIRECCION,CLIENTE,ID_CLIENTE,TOT_B,TOT_MONT,MONTO_COBRAR,VEND,OBSERVACION,AGREGADOS_JSON,ESTADO_ENTREGA)
-                VALUES (@idEntrega,@idRuta,@rowNum,@direccion,@cliente,@idCliente,@totB,@totMont,@montoCobrar,@vend,@obs,@agregados,'PENDIENTE')`);
+        .input('agregados', sql.NVarChar(sql.MAX), e.agregadosJson);
+      await er.query(hasZonaEnt
+        ? `INSERT INTO dbo.ENTREGAS (ID_ENTREGA,ID_RUTA,ROW_NUM,DIRECCION,ZONA,CLIENTE,ID_CLIENTE,TOT_B,TOT_MONT,MONTO_COBRAR,VEND,OBSERVACION,AGREGADOS_JSON,ESTADO_ENTREGA)
+           VALUES (@idEntrega,@idRuta,@rowNum,@direccion,@zona,@cliente,@idCliente,@totB,@totMont,@montoCobrar,@vend,@obs,@agregados,'PENDIENTE')`
+        : `INSERT INTO dbo.ENTREGAS (ID_ENTREGA,ID_RUTA,ROW_NUM,DIRECCION,CLIENTE,ID_CLIENTE,TOT_B,TOT_MONT,MONTO_COBRAR,VEND,OBSERVACION,AGREGADOS_JSON,ESTADO_ENTREGA)
+           VALUES (@idEntrega,@idRuta,@rowNum,@direccion,@cliente,@idCliente,@totB,@totMont,@montoCobrar,@vend,@obs,@agregados,'PENDIENTE')`);
     }
 
     await tx.commit();
@@ -551,19 +572,27 @@ export async function adminAddEntrega(params) {
   if (!idCliente) {
     const found = await pool.request().input('nombre', sql.NVarChar(200), clienteNombre)
       .query('SELECT TOP 1 ID_CLIENTE FROM dbo.CLIENTES WHERE UPPER(LTRIM(RTRIM(NOMBRE))) = UPPER(LTRIM(RTRIM(@nombre)))');
-    if (found.recordset[0]) idCliente = found.recordset[0].ID_CLIENTE;
-    else {
-      idCliente = await nextId(pool, 'CLIENTES', 'ID_CLIENTE', 'CLI', 4);
-      await pool.request().input('id', sql.NVarChar(50), idCliente).input('nombre', sql.NVarChar(200), clienteNombre)
-        .input('dir', sql.NVarChar(300), direccion).input('zona', sql.NVarChar(150), zona)
-        .query(`INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION,ZONA,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir,@zona,1,CAST(SYSDATETIME() AS DATE),0)`);
-    }
+    if (found.recordset[0]) idCliente = String(found.recordset[0].ID_CLIENTE);
+  }
+  const hasZonaCli = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','ZONA') AS c")).recordset[0]?.c != null;
+  if (!idCliente) {
+    idCliente = await nextId(pool, 'CLIENTES', 'ID_CLIENTE', 'CLI', 4);
+    const reqCli = pool.request().input('id', sql.NVarChar(50), idCliente).input('nombre', sql.NVarChar(200), clienteNombre)
+        .input('dir', sql.NVarChar(300), direccion).input('zona', sql.NVarChar(150), zona);
+    await reqCli.query(hasZonaCli
+      ? `INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION,ZONA,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir,@zona,1,CAST(SYSDATETIME() AS DATE),0)`
+      : `INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir,1,CAST(SYSDATETIME() AS DATE),0)`);
   } else {
     const c = await pool.request().input('id', sql.NVarChar(50), idCliente).query('SELECT TOP 1 ID_CLIENTE FROM dbo.CLIENTES WHERE ID_CLIENTE=@id');
     if (!c.recordset[0]) {
-      await pool.request().input('id', sql.NVarChar(50), idCliente).input('nombre', sql.NVarChar(200), clienteNombre)
-        .input('dir', sql.NVarChar(300), direccion).input('zona', sql.NVarChar(150), zona)
-        .query(`INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION,ZONA,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir,@zona,1,CAST(SYSDATETIME() AS DATE),0)`);
+      const reqCli = pool.request().input('id', sql.NVarChar(50), idCliente).input('nombre', sql.NVarChar(200), clienteNombre)
+        .input('dir', sql.NVarChar(300), direccion).input('zona', sql.NVarChar(150), zona);
+      await reqCli.query(hasZonaCli
+        ? `INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION,ZONA,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir,@zona,1,CAST(SYSDATETIME() AS DATE),0)`
+        : `INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir,1,CAST(SYSDATETIME() AS DATE),0)`);
+    } else if (direccion || zona) {
+      const reqUp = pool.request().input('id', sql.NVarChar(50), idCliente).input('dir', sql.NVarChar(300), direccion || null).input('zona', sql.NVarChar(150), zona || null);
+      await reqUp.query(`UPDATE dbo.CLIENTES SET DIRECCION=COALESCE(NULLIF(@dir,''),DIRECCION)${hasZonaCli ? ", ZONA=COALESCE(NULLIF(@zona,''),ZONA)" : ""}, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_CLIENTE=@id`);
     }
   }
 
@@ -576,11 +605,13 @@ export async function adminAddEntrega(params) {
   if (ex.recordset[0]) idEntrega = `${idRuta}_E${Date.now().toString().slice(-6)}`;
 
   const agregadosJson = (ag.items.length || baseB || baseM) ? JSON.stringify({ base: { bultos: totals.baseBultos, monto: totals.baseMonto }, items: totals.items }) : null;
-  await pool.request()
+  const hasZonaEnt = (await pool.request().query("SELECT COL_LENGTH('dbo.ENTREGAS','ZONA') AS c")).recordset[0]?.c != null;
+  const rq = pool.request()
     .input('idEntrega', sql.NVarChar(100), idEntrega)
     .input('idRuta', sql.NVarChar(100), idRuta)
     .input('rowNum', sql.Int, rowNum)
     .input('direccion', sql.NVarChar(300), direccion)
+    .input('zona', sql.NVarChar(150), zona)
     .input('cliente', sql.NVarChar(200), clienteNombre)
     .input('idCliente', sql.NVarChar(50), idCliente)
     .input('totB', sql.Decimal(12,2), totB)
@@ -588,9 +619,12 @@ export async function adminAddEntrega(params) {
     .input('montoCobrar', sql.Decimal(12,2), monto)
     .input('vend', sql.NVarChar(100), vend)
     .input('obs', sql.NVarChar(sql.MAX), obs)
-    .input('agregados', sql.NVarChar(sql.MAX), agregadosJson)
-    .query(`INSERT INTO dbo.ENTREGAS (ID_ENTREGA,ID_RUTA,ROW_NUM,DIRECCION,CLIENTE,ID_CLIENTE,TOT_B,TOT_MONT,MONTO_COBRAR,VEND,OBSERVACION,AGREGADOS_JSON,ESTADO_ENTREGA)
-            VALUES (@idEntrega,@idRuta,@rowNum,@direccion,@cliente,@idCliente,@totB,@totMont,@montoCobrar,@vend,@obs,@agregados,'PENDIENTE')`);
+    .input('agregados', sql.NVarChar(sql.MAX), agregadosJson);
+  await rq.query(hasZonaEnt
+    ? `INSERT INTO dbo.ENTREGAS (ID_ENTREGA,ID_RUTA,ROW_NUM,DIRECCION,ZONA,CLIENTE,ID_CLIENTE,TOT_B,TOT_MONT,MONTO_COBRAR,VEND,OBSERVACION,AGREGADOS_JSON,ESTADO_ENTREGA)
+       VALUES (@idEntrega,@idRuta,@rowNum,@direccion,@zona,@cliente,@idCliente,@totB,@totMont,@montoCobrar,@vend,@obs,@agregados,'PENDIENTE')`
+    : `INSERT INTO dbo.ENTREGAS (ID_ENTREGA,ID_RUTA,ROW_NUM,DIRECCION,CLIENTE,ID_CLIENTE,TOT_B,TOT_MONT,MONTO_COBRAR,VEND,OBSERVACION,AGREGADOS_JSON,ESTADO_ENTREGA)
+       VALUES (@idEntrega,@idRuta,@rowNum,@direccion,@cliente,@idCliente,@totB,@totMont,@montoCobrar,@vend,@obs,@agregados,'PENDIENTE')`);
   await pool.request().input('idRuta', sql.NVarChar(100), idRuta)
     .query('UPDATE dbo.INDICE_RUTAS SET TOTAL_ENTREGAS=(SELECT COUNT(*) FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta), ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA=@idRuta');
   return { ok: true, idRuta, idEntrega };
