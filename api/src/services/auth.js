@@ -1,6 +1,9 @@
 import { getPool, sql } from '../db.js';
+import crypto from 'crypto';
 
-export async function requireAuth(params = {}) {
+export function hashToken(t) { return crypto.createHash('sha256').update(String(t || '')).digest('hex'); }
+
+async function verifyPin(params = {}) {
   const pin = String(params.pin || '').trim();
   if (!pin) throw new Error('PIN requerido.');
   const pool = await getPool();
@@ -20,4 +23,47 @@ export async function requireAuth(params = {}) {
     rol: String(row.ROL || 'REPARTIDOR'),
     puedeCobrarDeudas: !!row.PUEDE_COBRAR_DEUDAS,
   };
+}
+
+const SESION_CERRADA = 'Sesión cerrada o iniciada en otro dispositivo. Ingresa tu PIN nuevamente.';
+
+export async function requireAuth(params = {}) {
+  const user = await verifyPin(params);
+  const token = String(params.token || params.sesionToken || '').trim();
+  const pool = await getPool();
+  let rows = [];
+  try {
+    const r = await pool.request().input('id', sql.NVarChar(50), user.id)
+      .query('SELECT TOP 1 ID_SESION, TOKEN_HASH FROM dbo.SESIONES_USUARIO WHERE ID_USUARIO=@id AND ACTIVA=1 ORDER BY CONECTADO_EN DESC');
+    rows = r.recordset || [];
+  } catch (e) { return user; }
+  if (!rows.length) {
+    if (token) throw new Error(SESION_CERRADA);
+    return user;
+  }
+  if (!token || hashToken(token) !== String(rows[0].TOKEN_HASH || '')) throw new Error(SESION_CERRADA);
+  try {
+    await pool.request().input('sid', sql.NVarChar(64), String(rows[0].ID_SESION))
+      .query('UPDATE dbo.SESIONES_USUARIO SET ULTIMA_VEZ=SYSDATETIME() WHERE ID_SESION=@sid AND ULTIMA_VEZ < DATEADD(minute,-1,SYSDATETIME())');
+  } catch (e) {}
+  return { ...user, idSesion: String(rows[0].ID_SESION) };
+}
+
+export async function loginUser(params = {}) {
+  const user = await verifyPin(params);
+  const pool = await getPool();
+  const token = crypto.randomBytes(24).toString('hex');
+  const idSesion = 'SES_' + Date.now().toString(36).toUpperCase() + '_' + crypto.randomBytes(6).toString('hex').toUpperCase();
+  const dispositivo = String(params.dispositivo || params.device || '').trim().slice(0, 300) || null;
+  const ip = String(params._ip || params.ip || '').trim().slice(0, 100) || null;
+  await pool.request().input('id', sql.NVarChar(50), user.id)
+    .query('UPDATE dbo.SESIONES_USUARIO SET ACTIVA=0 WHERE ID_USUARIO=@id AND ACTIVA=1');
+  await pool.request()
+    .input('sid', sql.NVarChar(64), idSesion)
+    .input('id', sql.NVarChar(50), user.id)
+    .input('hash', sql.NVarChar(128), hashToken(token))
+    .input('disp', sql.NVarChar(300), dispositivo)
+    .input('ip', sql.NVarChar(100), ip)
+    .query('INSERT INTO dbo.SESIONES_USUARIO (ID_SESION, ID_USUARIO, TOKEN_HASH, DISPOSITIVO, IP, CONECTADO_EN, ULTIMA_VEZ, ACTIVA) VALUES (@sid,@id,@hash,@disp,@ip,SYSDATETIME(),SYSDATETIME(),1)');
+  return { ...user, token, idSesion };
 }

@@ -207,21 +207,49 @@ export async function adminListUsuarios(params) {
   const hasDirs = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','DIRECCIONES_JSON') AS c")).recordset[0]?.c != null;
   const hasCumple = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','FECHA_CUMPLEANOS') AS c")).recordset[0]?.c != null;
   const hasTel1 = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','TELEFONO') AS c")).recordset[0]?.c != null;
+  const hasSes = (await pool.request().query("SELECT OBJECT_ID('dbo.SESIONES_USUARIO','U') AS o")).recordset[0]?.o != null;
+  const fmtDT = v => {
+    if (!v) return '';
+    const d = v instanceof Date ? v : new Date(v);
+    if (isNaN(d)) return String(v).slice(0, 16);
+    const pad = n => String(n).padStart(2, '0');
+    return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+  };
   const r = await pool.request().query(`
     SELECT ID_USUARIO, NOMBRE, CONDUCTOR_HOJA, PIN, ROL, ACTIVO, PUEDE_COBRAR_DEUDAS, NOTAS
     ${hasTel1?', TELEFONO':''}${hasTel?', TELEFONOS_JSON':''}${hasDir?', DIRECCION':''}${hasDirs?', DIRECCIONES_JSON':''}${hasCumple?', FECHA_CUMPLEANOS':''}
-    FROM dbo.USUARIOS ORDER BY ROL, NOMBRE
+    ${hasSes ? ', s.DISPOSITIVO AS SES_DISPOSITIVO, s.CONECTADO_EN AS SES_CONECTADO, s.ULTIMA_VEZ AS SES_ULTIMA, s.IP AS SES_IP, s.ENLINEA AS SES_ENLINEA' : ', NULL AS SES_DISPOSITIVO, NULL AS SES_CONECTADO, NULL AS SES_ULTIMA, NULL AS SES_IP, 0 AS SES_ENLINEA'}
+    FROM dbo.USUARIOS
+    ${hasSes ? 'OUTER APPLY (SELECT TOP 1 DISPOSITIVO, CONECTADO_EN, ULTIMA_VEZ, IP, CASE WHEN ULTIMA_VEZ >= DATEADD(minute,-5,SYSDATETIME()) THEN 1 ELSE 0 END AS ENLINEA FROM dbo.SESIONES_USUARIO WHERE ID_USUARIO=dbo.USUARIOS.ID_USUARIO AND ACTIVA=1 ORDER BY CONECTADO_EN DESC) s' : 'OUTER APPLY (SELECT NULL AS DISPOSITIVO, NULL AS CONECTADO_EN, NULL AS ULTIMA_VEZ, NULL AS IP, 0 AS ENLINEA WHERE 1=0) s'}
+    ORDER BY ROL, NOMBRE
   `);
   return { ok: true, usuarios: r.recordset.map(u => {
     const telefonos = parsePhones(hasTel ? u.TELEFONOS_JSON : (hasTel1?u.TELEFONO:''));
     if (!telefonos.length && hasTel1 && u.TELEFONO) telefonos.push({tipo:'movil',numero:cleanStr(u.TELEFONO,50)});
     const direcciones = parseAddresses(hasDirs?u.DIRECCIONES_JSON:null, hasDir?u.DIRECCION:'');
+    const ultima = u.SES_ULTIMA ? (u.SES_ULTIMA instanceof Date ? u.SES_ULTIMA : new Date(u.SES_ULTIMA)) : null;
     return {
       idUsuario: u.ID_USUARIO, nombre: u.NOMBRE || '', conductorHoja: u.CONDUCTOR_HOJA || '', pin: u.PIN || '',
       rol: u.ROL || 'REPARTIDOR', activo: !!u.ACTIVO, puedeCobrarDeudas: !!u.PUEDE_COBRAR_DEUDAS, notas: u.NOTAS || '',
-      telefono: phonePrimary(telefonos), telefonos, direccion: addressPrimary(direcciones, hasDir?u.DIRECCION:''), direcciones, fechaCumpleanos: hasCumple?toDateStr(u.FECHA_CUMPLEANOS):''
+      telefono: phonePrimary(telefonos), telefonos, direccion: addressPrimary(direcciones, hasDir?u.DIRECCION:''), direcciones, fechaCumpleanos: hasCumple?toDateStr(u.FECHA_CUMPLEANOS):'',
+      sesionActiva: !!u.SES_CONECTADO, sesionDispositivo: u.SES_DISPOSITIVO || '', sesionIp: u.SES_IP || '',
+      sesionConectadaEn: fmtDT(u.SES_CONECTADO), sesionUltimaVez: fmtDT(u.SES_ULTIMA),
+      enLinea: !!Number(u.SES_ENLINEA || 0)
     };
   }) };
+}
+
+export async function adminKickUsuario(params) {
+  const user = await requireAuth(params);
+  requireAdmin(user);
+  const idUsuario = cleanStr(params.idUsuario, 50);
+  if (!idUsuario) throw new Error('Falta el identificador del usuario.');
+  const pool = await getPool();
+  try {
+    const has = (await pool.request().query("SELECT OBJECT_ID('dbo.SESIONES_USUARIO','U') AS o")).recordset[0]?.o != null;
+    if (has) await pool.request().input('id', sql.NVarChar(50), idUsuario).query('UPDATE dbo.SESIONES_USUARIO SET ACTIVA=0 WHERE ID_USUARIO=@id AND ACTIVA=1');
+  } catch (e) {}
+  return { ok: true, idUsuario };
 }
 
 export async function adminSaveUsuario(params) {
@@ -255,7 +283,7 @@ export async function adminSaveUsuario(params) {
   const hasDir = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','DIRECCION') AS c")).recordset[0]?.c != null;
   const hasDirs = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','DIRECCIONES_JSON') AS c")).recordset[0]?.c != null;
   const hasCumple = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','FECHA_CUMPLEANOS') AS c")).recordset[0]?.c != null;
-  const exists = await pool.request().input('id', sql.NVarChar(50), idUsuario).query('SELECT TOP 1 ID_USUARIO FROM dbo.USUARIOS WHERE ID_USUARIO=@id');
+  const exists = await pool.request().input('id', sql.NVarChar(50), idUsuario).query('SELECT TOP 1 ID_USUARIO, PIN AS PIN_ACTUAL FROM dbo.USUARIOS WHERE ID_USUARIO=@id');
   const editingSelf = String(user.id || '').trim() === String(idUsuario).trim();
   if (editingSelf && rol !== 'ADMIN') throw new Error('No puedes quitarte el rol de administrador desde tu propia sesión.');
   if (editingSelf && !activo) throw new Error('No puedes desactivar tu propio usuario.');
@@ -267,6 +295,12 @@ export async function adminSaveUsuario(params) {
   if (hasCumple) req.input('cumple', sql.Date, fechaCumpleanos);
   if (exists.recordset[0]) await req.query(`UPDATE dbo.USUARIOS SET NOMBRE=@nombre, CONDUCTOR_HOJA=@conductor, PIN=@pin, ROL=@rol, ACTIVO=@activo, PUEDE_COBRAR_DEUDAS=@pcd, NOTAS=@notas${hasTel1?', TELEFONO=@tel':''}${hasTel?', TELEFONOS_JSON=@tels':''}${hasDir?', DIRECCION=@dir':''}${hasDirs?', DIRECCIONES_JSON=@dirs':''}${hasCumple?', FECHA_CUMPLEANOS=@cumple':''}, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_USUARIO=@id`);
   else await req.query(`INSERT INTO dbo.USUARIOS (ID_USUARIO,NOMBRE,CONDUCTOR_HOJA,PIN,ROL,ACTIVO,PUEDE_COBRAR_DEUDAS,NOTAS${hasTel1?',TELEFONO':''}${hasTel?',TELEFONOS_JSON':''}${hasDir?',DIRECCION':''}${hasDirs?',DIRECCIONES_JSON':''}${hasCumple?',FECHA_CUMPLEANOS':''}) VALUES (@id,@nombre,@conductor,@pin,@rol,@activo,@pcd,@notas${hasTel1?',@tel':''}${hasTel?',@tels':''}${hasDir?',@dir':''}${hasDirs?',@dirs':''}${hasCumple?',@cumple':''})`);
+  try {
+    const pinCambio = !!exists.recordset[0] && String(exists.recordset[0].PIN_ACTUAL || '') !== pinUsuario;
+    if (exists.recordset[0] && (pinCambio || !activo)) {
+      await pool.request().input('id', sql.NVarChar(50), idUsuario).query('UPDATE dbo.SESIONES_USUARIO SET ACTIVA=0 WHERE ID_USUARIO=@id AND ACTIVA=1');
+    }
+  } catch (e) {}
   return { ok:true, idUsuario };
 }
 

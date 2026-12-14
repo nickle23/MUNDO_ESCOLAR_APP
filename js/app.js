@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v87"; // Debe coincidir con ping del API (api/src/index.js) y con CACHE en sw.js
+  const APP_VERSION = "v88"; // Debe coincidir con ping del API (api/src/index.js) y con CACHE en sw.js
 
   const state = {
     session: null,
@@ -74,13 +74,30 @@
     } catch(e) { return null; }
   }
 
+  function deviceLabel() {
+    try {
+      const ua = navigator.userAgent || "";
+      const browser = /Edg\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" : /Chrome\//.test(ua) ? "Chrome" : /Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "Navegador";
+      let modelo = "";
+      const m = ua.match(/\(([^)]+)\)/);
+      if (m) {
+        const parts = m[1].split(";").map(s => s.trim()).filter(Boolean);
+        const pick = parts.find(p => /Android|iPhone|iPad|SM-|Redmi|Pixel|Linux|Windows|Macintosh/i.test(p)) || parts[0] || "";
+        modelo = pick.replace(/^Linux;\s*/i, "").trim();
+      }
+      const scr = (window.screen && window.screen.width) ? `${window.screen.width}x${window.screen.height}` : "";
+      const so = /Android/i.test(ua) ? "Android" : /iPhone|iPad/i.test(ua) ? "iOS" : /Windows/i.test(ua) ? "Windows" : /Macintosh/i.test(ua) ? "macOS" : /Linux/i.test(ua) ? "Linux" : "";
+      return [modelo, so, browser, scr].filter(Boolean).join(" · ").slice(0, 300) || "Dispositivo";
+    } catch (e) { return "Dispositivo"; }
+  }
+
   async function handleLogin() {
     const pin = qs("#pin").value.trim();
     qs("#login-error").textContent = "";
     if (!pin) { qs("#login-error").textContent = "Ingresa tu PIN."; return; }
     try {
       showLoading(true);
-      const res = await API.login(pin);
+      const res = await API.login(pin, deviceLabel());
       if (!res || !res.ok) throw new Error(res && res.error || "PIN incorrecto o usuario inactivo.");
       state.session = { usuario: res.usuario, pin }; // PIN kept locally for simple auth; for mayor seguridad usar token emitido por backend
       state.puedeCobrarDeudas = !!(res.usuario && res.usuario.puedeCobrarDeudas);
@@ -481,6 +498,7 @@
       if (!res || !res.ok) throw new Error(res && res.error || "No se pudo finalizar la ruta.");
       toast(`Ruta finalizada. Total: ${money(t.general)}`, 4000);
       await loadRoute();
+      loadCalendar("rep", { force: true });
     } catch (e) {
       toast(e.message || String(e), 4000);
     } finally { showLoading(false); }
@@ -1107,12 +1125,14 @@
     const d = new Date(y, m - 1 + delta, 1);
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
   }
-  async function loadCalendar(which) {
+  async function loadCalendar(which, opts = {}) {
     if (!state.session || !state.cal || !state.cal[which]) return;
+    const c = state.cal[which];
+    if (!opts.force && c.mapLoadedFor === c.cursor && c.ts && (Date.now() - c.ts < 5 * 60 * 1000)) { renderCalendar(which); return; }
     try {
-      const { desde, hasta } = calRange(state.cal[which].cursor);
+      const { desde, hasta } = calRange(c.cursor);
       const res = await API.listRouteDates({ pin: state.session.pin, desde, hasta });
-      if (res && res.ok) { state.cal[which].map = {}; (res.fechas || []).forEach(f => { state.cal[which].map[f.fecha] = f; }); }
+      if (res && res.ok) { c.map = {}; (res.fechas || []).forEach(f => { c.map[f.fecha] = f; }); c.mapLoadedFor = c.cursor; c.ts = Date.now(); }
     } catch {}
     renderCalendar(which);
   }
@@ -1246,7 +1266,7 @@
         const idRuta = btn.getAttribute("data-admin-del-route");
         if (!idRuta) return;
         const ok = await eliminarRutaConConfirmacion(idRuta, {});
-        if (ok) await refreshAdminRoutes();
+        if (ok) { await refreshAdminRoutes(); loadCalendar("adm", { force: true }); }
       }));
     };
     renderRutaList(qs("#admin-rutas"));
@@ -1525,7 +1545,7 @@
         box.innerHTML = '<span class="muted small">Ruta eliminada. Selecciona otra ruta.</span>';
         closeModal();
         await loadAdminDashboard();
-        loadCalendar("adm");
+        loadCalendar("adm", { force: true });
       });
       qs("#btn-admin-reopen-ruta")?.addEventListener("click", async () => {
         if (!confirm("¿Reabrir la ruta " + r.idRuta + "? Volverá a estado ABIERTA.")) return;
@@ -1799,8 +1819,13 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       const users = Array.isArray(res.usuarios) ? res.usuarios : [];
       state.admin.usuarios = users;
       state.adminUsuarios = users;
-      if (box) box.innerHTML = users.map(u => `
-        <div class="item"><div class="item-head"><div><div class="item-name">${esc(u.nombre)} (${esc(u.rol)})</div><div class="item-addr">ID: ${esc(u.idUsuario)} · PIN: ${esc(u.pin)} · ${u.activo?"Activo":"Inactivo"} ${u.puedeCobrarDeudas?"· Cobra deudas":""}</div></div><button class="btn btn-light" data-edit-user="${esc(u.idUsuario)}">Editar</button></div></div>`).join("") || '<div class="empty card" style="margin:0">Sin usuarios.</div>';
+      if (box) box.innerHTML = users.map(u => {
+        const esYo = state.session && String(state.session.usuario.id || "") === String(u.idUsuario);
+        const sesTxt = u.sesionActiva
+          ? `<div class="item-addr">${u.enLinea ? "🟢 En línea" : "🟡 Sesión activa"} · ${esc(u.sesionDispositivo || "Dispositivo")} · desde ${esc(u.sesionConectadaEn || "")}${u.sesionUltimaVez ? ` · última vez ${esc(u.sesionUltimaVez)}` : ""}</div>`
+          : `<div class="item-addr muted">Sin sesión activa en este momento</div>`;
+        return `<div class="item"><div class="item-head"><div><div class="item-name">${esc(u.nombre)} (${esc(u.rol)})${esYo ? " · Tú" : ""}</div><div class="item-addr">ID: ${esc(u.idUsuario)} · PIN: ${esc(u.pin)} · ${u.activo?"Activo":"Inactivo"} ${u.puedeCobrarDeudas?"· Cobra deudas":""}</div>${sesTxt}</div><div class="item-actions"><button class="btn btn-light btn-small" data-edit-user="${esc(u.idUsuario)}">Editar</button>${u.sesionActiva && !esYo ? `<button class="btn btn-danger btn-small" data-kick-user="${esc(u.idUsuario)}">Desconectar</button>` : ""}${!esYo ? `<button class="btn btn-light btn-small" data-toggle-user="${esc(u.idUsuario)}">${u.activo ? "Desactivar" : "Activar"}</button>` : ""}</div></div></div>`;
+      }).join("") || '<div class="empty card" style="margin:0">Sin usuarios.</div>';
       qsa("[data-edit-user]", box || document).forEach(b => b.addEventListener("click", () => {
         const u = users.find(x => String(x.idUsuario) === String(b.getAttribute("data-edit-user")));
         if (!u) return;
@@ -1811,6 +1836,34 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         ensurePhoneRows("adm-u-tels", Array.isArray(u.telefonos)&&u.telefonos.length?u.telefonos:(u.telefono?[{tipo:"movil",numero:u.telefono}]:[]));
         ensureAddressRows("adm-u-dirs", Array.isArray(u.direcciones)&&u.direcciones.length?u.direcciones:(u.direccion?[{tipo:"casa",direccion:u.direccion}]:[]));
         openFormModal("usuario", { title: "Editar usuario", subtitle: `${u.nombre || u.idUsuario} · ID ${u.idUsuario}` });
+      }));
+      qsa("[data-kick-user]", box || document).forEach(b => b.addEventListener("click", async () => {
+        const id = b.getAttribute("data-kick-user");
+        const u = users.find(x => String(x.idUsuario) === String(id)); if (!u) return;
+        if (!confirm(`¿Desconectar a ${u.nombre || id} de su dispositivo?\n\nSu sesión se cerrará de inmediato y deberá ingresar su PIN de nuevo.`)) return;
+        try {
+          showLoading(true);
+          const kr = await API.adminKickUsuario({ pin: state.session.pin, idUsuario: id });
+          if (!kr || !kr.ok) throw new Error(kr?.error || "No se pudo desconectar al usuario.");
+          toast("Usuario desconectado");
+          await loadAdminUsuarios({ silent: true });
+        } catch (e) { toast(e.message || String(e), 4000); }
+        finally { showLoading(false); }
+      }));
+      qsa("[data-toggle-user]", box || document).forEach(b => b.addEventListener("click", async () => {
+        const id = b.getAttribute("data-toggle-user");
+        const u = users.find(x => String(x.idUsuario) === String(id)); if (!u) return;
+        const nuevoActivo = !u.activo;
+        if (!confirm(nuevoActivo ? `¿Activar a ${u.nombre || id}?` : `¿Desactivar a ${u.nombre || id}?\n\nNo podrá ingresar y su sesión se cerrará de inmediato.`)) return;
+        try {
+          showLoading(true);
+          const tr = await API.adminSaveUsuario({ pin: state.session.pin, idUsuario: u.idUsuario, nombre: u.nombre || "", conductorHoja: u.conductorHoja || u.nombre || "", userPin: u.pin || "", rol: u.rol || "REPARTIDOR", activo: nuevoActivo, puedeCobrarDeudas: !!u.puedeCobrarDeudas, telefonos: Array.isArray(u.telefonos) ? u.telefonos : [], telefono: u.telefono || "", direcciones: Array.isArray(u.direcciones) ? u.direcciones : [], direccion: u.direccion || "", fechaCumpleanos: u.fechaCumpleanos || "", notas: u.notas || "" });
+          if (!tr || !tr.ok) throw new Error(tr?.error || "No se pudo actualizar el usuario.");
+          toast(nuevoActivo ? "Usuario activado" : "Usuario desactivado y desconectado");
+          await loadAdminUsuarios({ silent: true });
+          try { ensureAdminRouteForm(); } catch (e) {}
+        } catch (e) { toast(e.message || String(e), 4000); }
+        finally { showLoading(false); }
       }));
       const sel = qs("#adm-r-usuario");
       if (sel) {
@@ -1858,7 +1911,12 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       });
       if (!res || !res.ok) throw new Error(res?.error || "No se pudo guardar usuario.");
       if (state.session && String(state.session.usuario.id || "") === String(res.idUsuario || "")) {
-        if (pinNuevo) state.session.pin = pinNuevo;
+        if (pinNuevo && pinNuevo !== state.session.pin) {
+          if (msg) { msg.textContent = "Tu PIN cambió. Inicia sesión nuevamente con el nuevo PIN."; msg.className = "msg ok"; }
+          toast("Tu PIN cambió. Inicia sesión nuevamente con el nuevo PIN.", 3500);
+          setTimeout(() => logout(), 900);
+          return;
+        }
         if (nombreNuevo) state.session.usuario.nombre = nombreNuevo;
         state.session.usuario.rol = rolNuevo;
         state.isAdmin = String(rolNuevo).toUpperCase() === "ADMIN";
@@ -2327,6 +2385,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       clearAdminRutaForm();
       closeFormModal();
       await loadAdminSection("rutas");
+      loadCalendar("adm", { force: true });
     } catch (e) { if (msg) { msg.textContent = e.message||String(e); msg.className = "msg err"; } }
   }
   async function loadAdminDeudas(opts = {}) {
@@ -2581,6 +2640,13 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       const scope = ev.target.closest ? ev.target.closest("[data-cal-scope]") : null; if (!scope) return;
       const which = scope.getAttribute("data-cal-scope");
       if (!state.cal || !state.cal[which]) return;
+      const todayBtn = ev.target.closest("[data-cal-today]");
+      if (todayBtn) {
+        const t = todayISO(); state.cal[which].cursor = t.slice(0, 7);
+        if (which === "rep") { const de = qs("#route-date"); if (de) de.value = t; state.routeDate = t; loadRoute({ fecha: t, idRuta: null }); }
+        else { const af = qs("#admin-fecha"); if (af) af.value = t; state.admin.fecha = t; loadAdminSection("rutas"); }
+        return;
+      }
       const nav = ev.target.closest("[data-cal-nav]");
       if (nav) { state.cal[which].cursor = calShift(state.cal[which].cursor, Number(nav.getAttribute("data-cal-nav") || 0)); loadCalendar(which); return; }
       const dayBtn = ev.target.closest("[data-cal-day]");
@@ -2633,16 +2699,6 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     setInterval(checkAppVersion, 60 * 1000);
     window.addEventListener("focus", checkAppVersion);
     const verEl = qs("#app-version"); if (verEl) verEl.textContent = APP_VERSION;
-    qs("#btn-force-update")?.addEventListener("click", async () => {
-      try {
-        if ("serviceWorker" in navigator) {
-          const regs = await navigator.serviceWorker.getRegistrations();
-          for (const r of regs) { try { await r.unregister(); } catch (e) {} }
-        }
-        if (window.caches) { const keys = await caches.keys(); for (const k of keys) { try { await caches.delete(k); } catch (e) {} } }
-      } catch (e) {}
-      window.location.replace(window.location.pathname + "?v=" + Date.now() + window.location.hash);
-    });
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("sw.js").then((reg) => {
         try { reg.update(); } catch (e) {}
@@ -2663,16 +2719,45 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     }
   }
 
+  function saveScrollPos() {
+    try {
+      if (anyModalOpen()) return;
+      const view = !qs("#view-admin")?.classList.contains("hidden") ? "admin" : !qs("#view-deudores")?.classList.contains("hidden") ? "deudores" : !qs("#view-route")?.classList.contains("hidden") ? "route" : "login";
+      sessionStorage.setItem("me_scroll", JSON.stringify({ y: Math.round(window.scrollY || 0), view, admSec: state.admin?.section || "dashboard" }));
+    } catch (e) {}
+  }
+  function restoreScrollPos() {
+    try {
+      const s = JSON.parse(sessionStorage.getItem("me_scroll") || "null");
+      if (!s) return;
+      if (s.view === "admin" && state.isAdmin && s.admSec) state.admin.section = s.admSec;
+      setTimeout(() => { try { window.scrollTo(0, s.y || 0); } catch (e) {} }, 900);
+    } catch (e) {}
+  }
+
   function init() {
     console.info("[ME] Mundo Escolar", APP_VERSION);
     bind();
     loadSession();
-    if (state.session && state.session.pin) {
-      if (state.isAdmin) loadAdminDashboard();
+    window.__meOnSessionClosed = () => {
+      if (!state.session) return;
+      logout();
+      toast("Tu sesión fue cerrada o iniciada en otro dispositivo. Ingresa tu PIN nuevamente.", 5000);
+    };
+    let _scrollT = null;
+    window.addEventListener("scroll", () => { if (_scrollT) return; _scrollT = setTimeout(() => { _scrollT = null; saveScrollPos(); }, 300); }, { passive: true });
+    window.addEventListener("beforeunload", saveScrollPos);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveScrollPos(); });
+    const savedMe = (() => { try { return JSON.parse(sessionStorage.getItem("me_scroll") || "null"); } catch (e) { return null; } })();
+    if (state.session && state.session.pin && state.session.usuario && state.session.usuario.token) {
+      if (state.isAdmin) { if (savedMe && savedMe.view === "admin" && savedMe.admSec) state.admin.section = savedMe.admSec; loadAdminDashboard(); }
       else loadRoute();
     } else {
+      state.session = null;
+      try { localStorage.removeItem("me_session"); } catch (e) {}
       setView("login");
     }
+    restoreScrollPos();
   }
 
   document.addEventListener("DOMContentLoaded", init);

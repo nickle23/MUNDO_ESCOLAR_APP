@@ -29,9 +29,20 @@
     } finally { clearTimeout(tm); }
   }
 
+  function checkSessionClosed(json, action) {
+    try {
+      if (json && json.ok === false && action !== "login" && /sesi[oó]n cerrada/i.test(String(json.error || "")) && window.__meOnSessionClosed) window.__meOnSessionClosed();
+    } catch (e) {}
+  }
+
   async function request(action, payload = {}, method = "POST") {
     const base = getApiUrl();
     const mode = (cfg().REQUEST_MODE || "auto").toLowerCase();
+    try {
+      const sess = JSON.parse(localStorage.getItem("me_session") || "null");
+      const token = sess && (sess.token || (sess.usuario && sess.usuario.token));
+      if (token && action !== "login") payload = { ...payload, token };
+    } catch (e) {}
 
     // Prefer GET for simple actions or when forced, to reduce CORS/preflight issues in some deployments
     const preferGet = method === "GET" || mode === "get" || (mode === "auto" && ["ping", "login", "getRouteToday", "getClientDebts", "listDeudores", "listRoutes", "listRouteDates", "getRouteById", "adminDashboard", "adminListRutas", "adminRouteDetail", "adminDeudas", "adminMovimientos", "adminListUsuarios", "adminListClientes", "adminListVendedores"].includes(action));
@@ -41,7 +52,9 @@
       const url = base + (base.includes("?") ? "&" : "?") + qs;
       const res = await fetchWithTimeout(url, { method: "GET", redirect: "follow" });
       const text = await res.text();
-      return parseResponse(text);
+      const __j = parseResponse(text);
+      checkSessionClosed(__j, action);
+      return __j;
     }
 
     // POST: send as text/plain to avoid preflight where possible; Apps Script reads e.postData.contents
@@ -53,7 +66,9 @@
       body,
     });
     const text = await res.text();
-    return parseResponse(text);
+    const __j = parseResponse(text);
+    checkSessionClosed(__j, action);
+    return __j;
   }
 
   function parseResponse(text) {
@@ -68,7 +83,7 @@
 
   const api = {
     ping: () => request("ping", {}, "GET"),
-    login: (pin) => request("login", { pin }),
+    login: (pin, dispositivo) => request("login", { pin, dispositivo: dispositivo || "" }),
     getRouteToday: (params) => request("getRouteToday", params),
     listRoutes: (params) => request("listRoutes", params),
     listRouteDates: (params) => request("listRouteDates", params),
@@ -85,6 +100,7 @@
     adminMovimientos: (params) => request("adminMovimientos", params),
     adminListUsuarios: (params) => request("adminListUsuarios", params),
     adminSaveUsuario: (data) => request("adminSaveUsuario", data),
+    adminKickUsuario: (data) => request("adminKickUsuario", data),
     adminListClientes: (params) => request("adminListClientes", params),
     adminSaveCliente: (data) => request("adminSaveCliente", data),
     adminDeleteCliente: (data) => request("adminDeleteCliente", data),

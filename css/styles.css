@@ -31,7 +31,6 @@ main { min-height: calc(100vh - 64px - 60px); min-height: calc(100dvh - 64px - 6
 .app-footer { text-align: center; padding: 14px 16px calc(14px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); background: var(--card); color: var(--muted); }
 .app-footer-brand { font-size: 13px; font-weight: 600; color: var(--text); }
 .app-footer-sub { font-size: 11px; margin-top: 2px; }
-.app-footer-btn { margin-top: 8px; }
 body.dark .app-footer { background: #1b2733; border-top-color: var(--border-strong); }
 .error:empty { display: none; }
 #view-login:not(.hidden) { display: flex; justify-content: center; align-items: flex-start; padding-top: clamp(12px, 7vh, 64px); }

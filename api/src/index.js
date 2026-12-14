@@ -2,20 +2,26 @@
 import cors from 'cors';
 import dotenv from 'dotenv';
 import { ok, fail } from './utils.js';
-import { requireAuth } from './services/auth.js';
+import { requireAuth, loginUser } from './services/auth.js';
 import { getRouteToday, listRoutes, listRouteDates, getRouteById } from './services/routes.js';
 import { saveEntrega, finalizarRuta } from './services/saveEntrega.js';
 import { getClientDebts, listDeudores, cobrarDeudas } from './services/debts.js';
-import { adminDashboard, adminListRutas, adminRouteDetail, adminDeudas, adminMovimientos, adminListUsuarios, adminSaveUsuario, adminListClientes, adminSaveCliente, adminDeleteCliente, adminDeleteRuta, adminReopenRuta, adminCreateRuta, adminAddEntrega, adminDeleteEntrega, adminReorderEntregas, adminFinalizarRuta, adminListVendedores, adminSaveVendedor } from './services/admin.js';
+import { adminDashboard, adminListRutas, adminRouteDetail, adminDeudas, adminMovimientos, adminListUsuarios, adminSaveUsuario, adminKickUsuario, adminListClientes, adminSaveCliente, adminDeleteCliente, adminDeleteRuta, adminReopenRuta, adminCreateRuta, adminAddEntrega, adminDeleteEntrega, adminReorderEntregas, adminFinalizarRuta, adminListVendedores, adminSaveVendedor } from './services/admin.js';
 
 dotenv.config();
 
 // Debe coincidir con APP_VERSION en js/app.js y con CACHE en sw.js (subir los tres juntos en cada release)
-const APP_VERSION = 'v87';
+const APP_VERSION = 'v88';
 
 const app = express();
 app.set('trust proxy', 1);
-app.use(cors({ origin: process.env.CORS_ORIGIN || '*'}));
+app.use(cors({ origin: process.env.CORS_ORIGIN || '*' }));
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  next();
+});
 // Acepta JSON aunque venga como text/plain (el frontend lo envía así para evitar preflight)
 app.use(express.json({ limit: '2mb', type: ['application/json', 'text/plain'] }));
 app.use(express.urlencoded({ extended: true }));
@@ -74,7 +80,7 @@ function registerAuthFailure(ip) {
 async function dispatch(action, params) {
   switch (String(action || '').trim()) {
     case 'ping': return ok({ service: 'mundo-escolar-sql-api', time: new Date().toISOString(), version: APP_VERSION });
-    case 'login': return ok({ usuario: await requireAuth(params) });
+    case 'login': return ok({ usuario: await loginUser(params) });
     case 'getRouteToday': return await getRouteToday(params);
     case 'listRoutes': return await listRoutes(params);
     case 'listRouteDates': return await listRouteDates(params);
@@ -91,6 +97,7 @@ async function dispatch(action, params) {
     case 'adminMovimientos': return await adminMovimientos(params);
     case 'adminListUsuarios': return await adminListUsuarios(params);
     case 'adminSaveUsuario': return await adminSaveUsuario(params);
+    case 'adminKickUsuario': return await adminKickUsuario(params);
     case 'adminListClientes': return await adminListClientes(params);
     case 'adminSaveCliente': return await adminSaveCliente(params);
     case 'adminDeleteCliente': return await adminDeleteCliente(params);
@@ -116,6 +123,7 @@ app.all('/api', async (req, res) => {
   }
   try {
     const params = mergeParams(req);
+    params._ip = ip;
     const action = params.action;
     if (!action) return res.status(400).json(fail('Acción no especificada.'));
     const result = await dispatch(action, params);
