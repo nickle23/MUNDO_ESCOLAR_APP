@@ -292,6 +292,9 @@
   }
 
   function renderList() {
+    const finalizada = routeIsFinalizada();
+    const viewingHistory = isViewingHistory();
+    const isOldDate = String(state.route?.fecha || state.routeDate || todayISO()) !== String(todayISO());
     const qEl = qs("#f-q") || qs("#search");
     const estEl = qs("#f-estado");
     const q = ((qEl && qEl.value) || "").toLowerCase().trim();
