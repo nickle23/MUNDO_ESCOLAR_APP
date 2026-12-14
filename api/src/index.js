@@ -9,9 +9,10 @@ import { getClientDebts, listDeudores, cobrarDeudas } from './services/debts.js'
 import { adminDashboard, adminListRutas, adminRouteDetail, adminDeudas, adminMovimientos, adminListUsuarios, adminSaveUsuario, adminKickUsuario, adminListClientes, adminSaveCliente, adminDeleteCliente, adminDeleteRuta, adminReopenRuta, adminCreateRuta, adminAddEntrega, adminDeleteEntrega, adminReorderEntregas, adminFinalizarRuta, adminListVendedores, adminSaveVendedor } from './services/admin.js';
 
 dotenv.config();
+if (!process.env.TZ) process.env.TZ = 'America/Lima';
 
 // Debe coincidir con APP_VERSION en js/app.js y con CACHE en sw.js (subir los tres juntos en cada release)
-const APP_VERSION = 'v93';
+const APP_VERSION = 'v94';
 
 const app = express();
 app.set('trust proxy', 1);

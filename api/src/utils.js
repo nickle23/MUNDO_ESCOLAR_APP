@@ -2,6 +2,13 @@ export function ok(data = {}) { return { ok: true, ...data }; }
 export function fail(error, extra = {}) { return { ok: false, error: String(error?.message || error), ...extra }; }
 
 export function todayISO() {
+  // "Hoy" del negocio en Peru (America/Lima), sin depender de la zona horaria del servidor (UTC)
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+    const g = t => (parts.find(p => p.type === t) || {}).value || '';
+    const iso = `${g('year')}-${g('month')}-${g('day')}`;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  } catch (e) {}
   const d = new Date();
   const off = d.getTimezoneOffset();
   const local = new Date(d.getTime() - off * 60000);
