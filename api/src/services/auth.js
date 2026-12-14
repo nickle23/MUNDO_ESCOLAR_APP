@@ -49,6 +49,28 @@ export async function requireAuth(params = {}) {
   return { ...user, idSesion: String(rows[0].ID_SESION) };
 }
 
+export async function reportarUbicacion(params = {}) {
+  const user = await requireAuth(params);
+  const lat = Number(params.latitud ?? params.lat);
+  const lon = Number(params.longitud ?? params.lon ?? params.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+    throw new Error('Ubicación inválida.');
+  }
+  const precision = Math.max(0, Math.min(100000, Math.round(Number(params.precision) || 0)));
+  const pool = await getPool();
+  try {
+    await pool.request()
+      .input('sid', sql.NVarChar(64), String(user.idSesion || ''))
+      .input('lat', sql.Decimal(10, 6), lat)
+      .input('lon', sql.Decimal(10, 6), lon)
+      .input('prec', sql.Decimal(10, 0), precision)
+      .query('UPDATE dbo.SESIONES_USUARIO SET LATITUD=@lat, LONGITUD=@lon, PRECISION_M=@prec, UBICACION_EN=SYSDATETIME(), ULTIMA_VEZ=SYSDATETIME() WHERE ID_SESION=@sid AND ACTIVA=1');
+  } catch (e) {
+    return { ok: true, sinColumnas: true };
+  }
+  return { ok: true };
+}
+
 export async function loginUser(params = {}) {
   const user = await verifyPin(params);
   const pool = await getPool();

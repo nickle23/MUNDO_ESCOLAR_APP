@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v90"; // Debe coincidir con ping del API (api/src/index.js) y con CACHE en sw.js
+  const APP_VERSION = "v91"; // Debe coincidir con ping del API (api/src/index.js) y con CACHE en sw.js
 
   const state = {
     session: null,
@@ -99,6 +99,21 @@
     } catch (e) { return "Dispositivo"; }
   }
 
+  let _ultimaUbicacionTs = 0;
+  function capturarUbicacionYEnviar(force = false) {
+    if (!navigator.geolocation || !state.session || !state.session.pin) return;
+    const ahora = Date.now();
+    if (!force && ahora - _ultimaUbicacionTs < 4 * 60 * 1000) return;
+    _ultimaUbicacionTs = ahora;
+    try {
+      navigator.geolocation.getCurrentPosition(pos => {
+        if (!state.session) return;
+        const c = pos.coords || {};
+        API.reportarUbicacion({ pin: state.session.pin, latitud: c.latitude, longitud: c.longitude, precision: Math.round(c.accuracy || 0) }).catch(() => {});
+      }, () => {}, { maximumAge: 4 * 60 * 1000, timeout: 12000, enableHighAccuracy: false });
+    } catch (e) {}
+  }
+
   async function handleLogin() {
     const pin = qs("#pin").value.trim();
     qs("#login-error").textContent = "";
@@ -111,6 +126,7 @@
       state.puedeCobrarDeudas = !!(res.usuario && res.usuario.puedeCobrarDeudas);
       state.isAdmin = String(res.usuario?.rol || "").toUpperCase() === "ADMIN";
       saveSession();
+      capturarUbicacionYEnviar(true);
       if (state.isAdmin) await loadAdminDashboard();
       else await loadRoute();
     } catch (e) {
@@ -1832,7 +1848,10 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         const sesTxt = u.sesionActiva
           ? `<div class="item-addr">${u.enLinea ? "🟢 En línea" : "🟡 Sesión activa"} · ${esc(u.sesionDispositivo || "Dispositivo")} · desde ${esc(fmtFechaLocal(u.sesionConectadaEn))}${u.sesionUltimaVez ? ` · última vez ${esc(fmtFechaLocal(u.sesionUltimaVez))}` : ""}</div>`
           : `<div class="item-addr muted">Sin sesión activa en este momento</div>`;
-        return `<div class="item"><div class="item-head"><div><div class="item-name">${esc(u.nombre)} (${esc(u.rol)})${esYo ? " · Tú" : ""}</div><div class="item-addr">ID: ${esc(u.idUsuario)} · PIN: ${esc(u.pin)} · ${u.activo?"Activo":"Inactivo"} ${u.puedeCobrarDeudas?"· Cobra deudas":""}</div>${sesTxt}</div><div class="item-actions"><button class="btn btn-light btn-small" data-edit-user="${esc(u.idUsuario)}">Editar</button>${u.sesionActiva && !esYo ? `<button class="btn btn-danger btn-small" data-kick-user="${esc(u.idUsuario)}">Desconectar</button>` : ""}${!esYo ? `<button class="btn btn-light btn-small" data-toggle-user="${esc(u.idUsuario)}">${u.activo ? "Desactivar" : "Activar"}</button>` : ""}</div></div></div>`;
+        const geoTxt = (u.sesionLatitud != null && u.sesionLongitud != null)
+          ? `<div class="item-addr">📍 <a href="https://www.google.com/maps?q=${encodeURIComponent(u.sesionLatitud + "," + u.sesionLongitud)}" target="_blank" rel="noopener">Ver ubicación</a>${u.sesionUbicacionEn ? ` · ${esc(fmtFechaLocal(u.sesionUbicacionEn))}` : ""}${u.sesionPrecisionM ? ` · ±${esc(Math.round(u.sesionPrecisionM))} m` : ""}</div>`
+          : "";
+        return `<div class="item"><div class="item-head"><div><div class="item-name">${esc(u.nombre)} (${esc(u.rol)})${esYo ? " · Tú" : ""}</div><div class="item-addr">ID: ${esc(u.idUsuario)} · PIN: ${esc(u.pin)} · ${u.activo?"Activo":"Inactivo"} ${u.puedeCobrarDeudas?"· Cobra deudas":""}</div>${sesTxt}${geoTxt}</div><div class="item-actions"><button class="btn btn-light btn-small" data-edit-user="${esc(u.idUsuario)}">Editar</button>${u.sesionActiva && !esYo ? `<button class="btn btn-danger btn-small" data-kick-user="${esc(u.idUsuario)}">Desconectar</button>` : ""}${!esYo ? `<button class="btn btn-light btn-small" data-toggle-user="${esc(u.idUsuario)}">${u.activo ? "Desactivar" : "Activar"}</button>` : ""}</div></div></div>`;
       }).join("") || '<div class="empty card" style="margin:0">Sin usuarios.</div>';
       qsa("[data-edit-user]", box || document).forEach(b => b.addEventListener("click", () => {
         const u = users.find(x => String(x.idUsuario) === String(b.getAttribute("data-edit-user")));
@@ -2706,6 +2725,8 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     checkAppVersion();
     setInterval(checkAppVersion, 60 * 1000);
     window.addEventListener("focus", checkAppVersion);
+    setInterval(() => capturarUbicacionYEnviar(), 5 * 60 * 1000);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") capturarUbicacionYEnviar(); });
     const verEl = qs("#app-version"); if (verEl) verEl.textContent = APP_VERSION;
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("sw.js").then((reg) => {
@@ -2758,6 +2779,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveScrollPos(); });
     const savedMe = (() => { try { return JSON.parse(sessionStorage.getItem("me_scroll") || "null"); } catch (e) { return null; } })();
     if (state.session && state.session.pin && state.session.usuario && state.session.usuario.token) {
+      capturarUbicacionYEnviar(true);
       if (state.isAdmin) { if (savedMe && savedMe.view === "admin" && savedMe.admSec) state.admin.section = savedMe.admSec; loadAdminDashboard(); }
       else loadRoute();
     } else {

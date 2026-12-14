@@ -2,7 +2,7 @@
 import cors from 'cors';
 import dotenv from 'dotenv';
 import { ok, fail } from './utils.js';
-import { requireAuth, loginUser } from './services/auth.js';
+import { requireAuth, loginUser, reportarUbicacion } from './services/auth.js';
 import { getRouteToday, listRoutes, listRouteDates, getRouteById } from './services/routes.js';
 import { saveEntrega, finalizarRuta } from './services/saveEntrega.js';
 import { getClientDebts, listDeudores, cobrarDeudas } from './services/debts.js';
@@ -11,7 +11,7 @@ import { adminDashboard, adminListRutas, adminRouteDetail, adminDeudas, adminMov
 dotenv.config();
 
 // Debe coincidir con APP_VERSION en js/app.js y con CACHE en sw.js (subir los tres juntos en cada release)
-const APP_VERSION = 'v90';
+const APP_VERSION = 'v91';
 
 const app = express();
 app.set('trust proxy', 1);
@@ -81,6 +81,7 @@ async function dispatch(action, params) {
   switch (String(action || '').trim()) {
     case 'ping': return ok({ service: 'mundo-escolar-sql-api', time: new Date().toISOString(), version: APP_VERSION });
     case 'login': return ok({ usuario: await loginUser(params) });
+    case 'reportarUbicacion': return await reportarUbicacion(params);
     case 'getRouteToday': return await getRouteToday(params);
     case 'listRoutes': return await listRoutes(params);
     case 'listRouteDates': return await listRouteDates(params);

@@ -84,6 +84,7 @@
   const api = {
     ping: () => request("ping", {}, "GET"),
     login: (pin, dispositivo) => request("login", { pin, dispositivo: dispositivo || "" }),
+    reportarUbicacion: (data) => request("reportarUbicacion", data),
     getRouteToday: (params) => request("getRouteToday", params),
     listRoutes: (params) => request("listRoutes", params),
     listRouteDates: (params) => request("listRouteDates", params),
