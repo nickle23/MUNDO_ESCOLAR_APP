@@ -1334,16 +1334,32 @@
   }
   let _pinResolve = null;
   function openPinConfirm({ title = "Confirmar contraseña", text = "", sub = "Esta acción es definitiva.", okLabel = "Confirmar" } = {}) {
+    const promptText = `${text}\n\nIngresa tu contraseña (PIN de administrador):`;
+    const modalEl = qs("#pin-modal");
+    const inputEl = qs("#pin-confirm-input");
+    if (!modalEl || !inputEl) {
+      const v = window.prompt(promptText, "");
+      return Promise.resolve(v && String(v).trim() ? String(v).trim() : null);
+    }
     return new Promise(resolve => {
       _pinResolve = resolve;
       const t = qs("#pin-modal-title"); if (t) t.textContent = title;
       const s = qs("#pin-modal-sub"); if (s) s.textContent = sub;
       const tx = qs("#pin-modal-text"); if (tx) tx.textContent = text;
       const ok = qs("#btn-pin-ok"); if (ok) ok.textContent = okLabel;
-      const inp = qs("#pin-confirm-input"); if (inp) inp.value = "";
+      if (inputEl) inputEl.value = "";
       const msg = qs("#pin-modal-msg"); if (msg) { msg.textContent = ""; msg.className = "msg"; }
       showLayer("pin-modal");
-      setTimeout(() => { const i = qs("#pin-confirm-input"); if (!i) return; try { i.focus({ preventScroll: true }); } catch { i.focus(); } }, 80);
+      setTimeout(() => {
+        const i = qs("#pin-confirm-input");
+        if (!i || i.offsetParent === null) {
+          hideLayer("pin-modal");
+          const v = window.prompt(promptText, "");
+          closePinModal(v && String(v).trim() ? String(v).trim() : null);
+          return;
+        }
+        try { i.focus({ preventScroll: true }); } catch { i.focus(); }
+      }, 300);
     });
   }
   function closePinModal(result = null) {
@@ -2603,6 +2619,11 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
 
     if ("serviceWorker" in navigator) {
       const reloadOnce = () => {
+        try {
+          const last = Number(sessionStorage.getItem("me_sw_reload_ts") || 0);
+          if (Date.now() - last < 15000) return;
+          sessionStorage.setItem("me_sw_reload_ts", String(Date.now()));
+        } catch (e) {}
         if (window.__meSwReloaded) return;
         window.__meSwReloaded = true;
         window.location.reload();
@@ -2610,6 +2631,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       navigator.serviceWorker.register("sw.js").then((reg) => {
         try { reg.update(); } catch (e) {}
         setInterval(() => { try { reg.update(); } catch (e) {} }, 60 * 1000);
+        window.addEventListener("focus", () => { try { reg.update(); } catch (e) {} });
         if (reg.waiting) reg.waiting.postMessage({ type: "SKIP_WAITING" });
         reg.addEventListener("updatefound", () => {
           const nw = reg.installing;
