@@ -151,7 +151,7 @@ export async function getRouteToday(params) {
       ORDER BY CASE WHEN UPPER(r.ESTADO) IN ('FINALIZADA','CERRADA') THEN 1 ELSE 0 END, r.CREADO_EN ASC, r.ID_RUTA ASC
     `);
   const rows = rr.recordset || [];
-  if (!rows.length) return { ok: false, error: `No tienes una ruta asignada para ${fecha}.` };
+  if (!rows.length) return { ok: true, usuario: user, ruta: null, entregas: [], deudasPorCliente: {}, totales: null, rutasHoy: [], sinRuta: true, fecha };
   const rutasHoy = rows.map(r => ({
     idRuta: String(r.ID_RUTA),
     fecha: toDateStr(r.FECHA),

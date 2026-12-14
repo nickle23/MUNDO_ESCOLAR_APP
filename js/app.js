@@ -152,17 +152,19 @@
       else if (state.activeRouteId && !opts.forceToday && !opts.fecha) paramsReq.idRuta = state.activeRouteId;
       const res = await API.getRouteToday(paramsReq);
       if (!res || !res.ok) throw new Error(res && res.error || "No se pudo cargar la ruta.");
-      saveRouteCache(res);
+      if (res.ruta) saveRouteCache(res);
       applyRouteResponse(res, { silent });
     } catch (e) {
-      if (!state.route) {
-        toast(e.message || String(e), 4000);
-        state.route = null; state.entregas = []; state.routeTotals = null;
-        state.viewingHistory = false;
+      const msg = e.message || String(e);
+      const esErrorRed = /conexión|conectarse|tardó demasiado|Network|Failed to fetch/i.test(msg);
+      if (state.route && esErrorRed) {
+        toast("Sin conexión: mostrando últimos datos", 2500);
+      } else {
+        if (!/ruta asignada/i.test(msg)) toast(msg, 4000);
+        state.route = null; state.entregas = []; state.routeTotals = null; state.rutasHoy = []; state.activeRouteId = null;
+        state.viewingHistory = String(state.routeDate || todayISO()) !== String(todayISO());
         renderRoute();
         setView("route");
-      } else {
-        toast("Sin conexión: mostrando últimos datos", 2500);
       }
     } finally {
       showLoading(false);
