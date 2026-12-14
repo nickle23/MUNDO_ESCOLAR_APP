@@ -19,15 +19,25 @@ function ensureAssigned(route, user, { adminEdit=false } = {}) {
 async function crearOActualizarDeudaEntregaTx(tx, existingId, info) {
   const nowMonto = round2(info.monto);
   if (existingId) {
-    const r = new sql.Request(tx);
-    r.input('id', sql.NVarChar(100), existingId)
-     .input('monto', sql.Decimal(12,2), nowMonto)
-     .input('saldo', sql.Decimal(12,2), nowMonto)
-     .input('venc', sql.Date, info.vencimiento ? new Date(info.vencimiento) : null)
-     .input('obs', sql.NVarChar(sql.MAX), info.observacion || null)
-     .input('est', sql.NVarChar(30), nowMonto > 0 ? 'PENDIENTE' : 'ANULADA');
-    const u = await r.query(`UPDATE dbo.DEUDAS SET MONTO_ORIGINAL=@monto, SALDO_PENDIENTE=@saldo, FECHA_VENCIMIENTO=@venc, OBSERVACION=@obs, ESTADO=@est, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_DEUDA=@id`);
-    if (u.rowsAffected[0] > 0) return existingId;
+    const old = await new sql.Request(tx).input('id', sql.NVarChar(100), existingId)
+      .query('SELECT MONTO_ORIGINAL, SALDO_PENDIENTE FROM dbo.DEUDAS WHERE ID_DEUDA=@id');
+    const orow = old.recordset[0];
+    if (orow) {
+      const pagado = round2(Math.max(0, toNum(orow.MONTO_ORIGINAL) - toNum(orow.SALDO_PENDIENTE)));
+      const nuevoSaldo = round2(Math.max(0, nowMonto - pagado));
+      const nuevoEstado = nowMonto <= 0.009
+        ? (pagado > 0.009 ? 'PAGADA' : 'ANULADA')
+        : (nuevoSaldo <= 0.009 ? 'PAGADA' : (pagado > 0.009 ? 'PARCIAL' : 'PENDIENTE'));
+      const r = new sql.Request(tx);
+      r.input('id', sql.NVarChar(100), existingId)
+       .input('monto', sql.Decimal(12,2), nowMonto)
+       .input('saldo', sql.Decimal(12,2), nuevoSaldo)
+       .input('venc', sql.Date, info.vencimiento ? new Date(info.vencimiento) : null)
+       .input('obs', sql.NVarChar(sql.MAX), info.observacion || null)
+       .input('est', sql.NVarChar(30), nuevoEstado);
+      const u = await r.query(`UPDATE dbo.DEUDAS SET MONTO_ORIGINAL=@monto, SALDO_PENDIENTE=@saldo, FECHA_VENCIMIENTO=COALESCE(@venc, FECHA_VENCIMIENTO), OBSERVACION=COALESCE(@obs, OBSERVACION), ESTADO=@est, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_DEUDA=@id`);
+      if (u.rowsAffected[0] > 0) return existingId;
+    }
   }
   const id = existingId || ('DEU_' + Date.now() + '_' + Math.random().toString(36).slice(2,7).toUpperCase());
   const r = new sql.Request(tx);
@@ -48,22 +58,13 @@ async function crearOActualizarDeudaEntregaTx(tx, existingId, info) {
   return id;
 }
 
-async function ajustarDeudaGeneradaTx(tx, idDeuda, nuevoMonto, usuario, obs) {
+async function liquidarDeudaGeneradaTx(tx, idDeuda, { pagada = false, obs = '' } = {}) {
   if (!idDeuda) return;
-  const r = new sql.Request(tx);
-  r.input('id', sql.NVarChar(100), idDeuda);
-  const q = await r.query(`SELECT MONTO_ORIGINAL, SALDO_PENDIENTE, ESTADO FROM dbo.DEUDAS WHERE ID_DEUDA=@id`);
-  const row = q.recordset[0];
-  if (!row) return;
-  const saldoActual = round2(toNum(row.SALDO_PENDIENTE));
-  const pagado = round2(Math.max(0, toNum(row.MONTO_ORIGINAL) - saldoActual));
-  const nuevoMontoR = round2(toNum(nuevoMonto));
-  const nuevoSaldo = round2(Math.max(0, nuevoMontoR - pagado));
-  const nuevoEstado = nuevoMontoR <= 0.009 && nuevoSaldo <= 0.009 ? 'ANULADA' : (nuevoSaldo <= 0.009 ? 'PAGADA' : (pagado > 0 ? 'PARCIAL' : 'PENDIENTE'));
   const u = new sql.Request(tx);
-  u.input('id', sql.NVarChar(100), idDeuda).input('monto', sql.Decimal(12,2), nuevoMontoR).input('saldo', sql.Decimal(12,2), nuevoSaldo).input('est', sql.NVarChar(30), nuevoEstado);
-  await u.query(`UPDATE dbo.DEUDAS SET MONTO_ORIGINAL=@monto, SALDO_PENDIENTE=@saldo, ESTADO=@est, OBSERVACION=ISNULL(OBSERVACION,'') + @obs, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_DEUDA=@id`);
-  u.input('obs', sql.NVarChar(200), ' | ' + (obs||'Ajuste'));
+  u.input('id', sql.NVarChar(100), idDeuda)
+    .input('est', sql.NVarChar(30), pagada ? 'PAGADA' : 'ANULADA')
+    .input('obs', sql.NVarChar(200), ' | ' + (obs || (pagada ? 'Pagada con el pedido' : 'Anulada por corrección en entrega')));
+  await u.query(`UPDATE dbo.DEUDAS SET SALDO_PENDIENTE=0, ESTADO=@est, OBSERVACION=ISNULL(OBSERVACION,'') + @obs, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_DEUDA=@id`);
 }
 
 export async function saveEntrega(payload) {
@@ -112,11 +113,26 @@ export async function saveEntrega(payload) {
   const yape = esNoEntrega ? 0 : round2(toNum(pago.yape));
   const transferencia = esNoEntrega ? 0 : round2(toNum(pago.transferencia));
   const totalPagadoHoy = round2(efectivo + yape + transferencia);
+  if (!esNoEntrega && totalPagadoHoy > round2(montoCobrar + 0.011)) {
+    throw new Error(`El total pagado (S/ ${totalPagadoHoy.toFixed(2)}) no puede superar el monto a cobrar (S/ ${round2(montoCobrar).toFixed(2)}). Registra en Efectivo solo el monto aplicado y usa "Cliente paga con" para calcular el vuelto.`);
+  }
   const saldoEntrega = esNoEntrega ? 0 : round2(Math.max(0, montoCobrar - totalPagadoHoy));
 
   const generaDeuda = !esNoEntrega && !!payload.generaDeuda && saldoEntrega > 0.009;
   const deudaNueva = payload.deudaNueva || {};
   const vencimientoNuevo = generaDeuda ? toDateStr(deudaNueva.vencimiento) : '';
+  if (generaDeuda && !vencimientoNuevo && !String(ent.ID_DEUDA_GENERADA || '').trim()) {
+    throw new Error('Indica la fecha de vencimiento de la deuda.');
+  }
+  if (!esNoEntrega && saldoEntrega > 0.009 && !generaDeuda && ['PAGADO','ENTREGADO','PARCIAL','CREDITO'].includes(estadoEntrada)) {
+    throw new Error(`Queda un saldo pendiente de S/ ${saldoEntrega.toFixed(2)}. Activa "Generar deuda" con fecha de vencimiento o registra el pago completo.`);
+  }
+  if (!esNoEntrega && saldoEntrega > 0.009 && !generaDeuda && String(ent.ID_DEUDA_GENERADA || '').trim()) {
+    throw new Error(`Este pedido tiene una deuda generada con saldo pendiente de S/ ${saldoEntrega.toFixed(2)}. Mantén activa la opción "Generar deuda" o registra el pago completo.`);
+  }
+  if (!esNoEntrega && (efectivo < 0 || yape < 0 || transferencia < 0)) {
+    throw new Error('Los montos de pago no pueden ser negativos.');
+  }
   const montoDeudaNueva = generaDeuda ? saldoEntrega : 0;
 
   const cobros = Array.isArray(payload.cobroDeudas) ? payload.cobroDeudas : [];
@@ -144,7 +160,8 @@ export async function saveEntrega(payload) {
         monto: montoDeudaNueva, vencimiento: vencimientoNuevo, creadoPor: user.nombre || user.id, observacion: obsIn
       });
     } else if (!generaDeuda && idDeudaGenerada) {
-      await ajustarDeudaGeneradaTx(tx, idDeudaGenerada, 0, user.nombre || user.id, 'Ajuste por corrección en entrega');
+      const pagada = !esNoEntrega && totalPagadoHoy > 0.009;
+      await liquidarDeudaGeneradaTx(tx, idDeudaGenerada, { pagada, obs: pagada ? 'Pagada con el pedido' : 'Anulada por corrección en entrega' });
       idDeudaGenerada = '';
     }
 
@@ -161,7 +178,9 @@ export async function saveEntrega(payload) {
 
     let estadoEntrega = estadoEntrada;
     if (esNoEntrega) estadoEntrega = estadoEntrada;
-    else if (!estadoEntrega || estadoEntrega === 'PENDIENTE') {
+    else if (generaDeuda) {
+      estadoEntrega = totalPagadoHoy > 0.009 ? 'PARCIAL' : 'CREDITO';
+    } else if (!estadoEntrega || estadoEntrega === 'PENDIENTE') {
       if (saldoEntrega <= 0.009 && montoCobrar > 0) estadoEntrega = 'PAGADO';
       else if (generaDeuda) estadoEntrega = 'CREDITO';
       else if (totalPagadoHoy > 0) estadoEntrega = 'PARCIAL';
@@ -208,25 +227,26 @@ export async function saveEntrega(payload) {
     }
     await new sql.Request(tx).input('idRuta', sql.NVarChar(100), idRuta).query(`UPDATE dbo.INDICE_RUTAS SET ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA=@idRuta`);
 
-    await tx.commit();
-
     let reprogramacion = null;
     if (estadoEntrega === 'REPROGRAMADO' && fechaReprog) {
-      reprogramacion = await moverEntregaAFecha({ pool, ent, route, idRuta, idEntrega, fechaDestino: fechaReprog, usuario: user.nombre || user.id, observacion: obsIn });
+      reprogramacion = await moverEntregaAFecha({ pool, tx, ent, route, idRuta, idEntrega, fechaDestino: fechaReprog, usuario: user.nombre || user.id, observacion: obsIn });
     }
+
+    await tx.commit();
 
     return { ok: true, entrega: { idEntrega, totalPagadoHoy, saldoEntregaHoy: saldoEntrega, deudaGeneradaHoy: montoDeudaNueva, venceDeuda: vencimientoNuevo, estadoEntrega, idDeudaGenerada, cobroDeudaAnterior: totalCobroSel, fechaReprogramacion: fechaReprog || null }, reprogramacion };
   } catch (e) {
-    await tx.rollback();
+    try { await tx.rollback(); } catch (_) { /* la transacción ya pudo haberse cerrado */ }
     throw e;
   }
 }
 
-async function nextId(pool, table, col, prefix, pad = 3) {
+async function nextId(pool, table, col, prefix, pad = 3, tx = null) {
   const safeTable = ['INDICE_RUTAS','ENTREGAS'].includes(table) ? table : null;
   const safeCol = ['ID_RUTA','ID_ENTREGA'].includes(col) ? col : null;
   if (!safeTable || !safeCol) throw new Error('Configuración de ID invílida.');
-  const r = await pool.request().input('p', sql.NVarChar(30), prefix + '%').query(`SELECT ${safeCol} AS id FROM dbo.${safeTable} WHERE ${safeCol} LIKE @p`);
+  const req = tx ? new sql.Request(tx) : pool.request();
+  const r = await req.input('p', sql.NVarChar(30), prefix + '%').query(`SELECT ${safeCol} AS id FROM dbo.${safeTable} WHERE ${safeCol} LIKE @p`);
   let maxN = 0;
   for (const row of r.recordset) {
     const m = String(row.id || '').match(/(\d+)$/);
@@ -235,13 +255,14 @@ async function nextId(pool, table, col, prefix, pad = 3) {
   return prefix + String(maxN + 1).padStart(pad, '0');
 }
 
-async function moverEntregaAFecha({ pool, ent, route, idRuta, idEntrega, fechaDestino, usuario, observacion }) {
+async function moverEntregaAFecha({ pool, tx = null, ent, route, idRuta, idEntrega, fechaDestino, usuario, observacion }) {
   const fecha = toDateStr(fechaDestino);
   if (!fecha) throw new Error('Fecha de reprogramación invílida.');
   if (fecha === toDateStr(route.FECHA)) return { moved: false, reason: 'MISMA_FECHA', fechaDestino: fecha, idRutaDestino: idRuta, idEntregaDestino: idEntrega };
+  const req = () => tx ? new sql.Request(tx) : pool.request();
 
   // Evitar duplicados si ya se movió antes a esa fecha/cliente
-  const existing = await pool.request()
+  const existing = await req()
     .input('fecha', sql.Date, fecha)
     .input('idUsuario', sql.NVarChar(50), String(route.ID_USUARIO || '').trim())
     .input('conductor', sql.NVarChar(150), String(route.CONDUCTOR || '').trim())
@@ -259,34 +280,34 @@ async function moverEntregaAFecha({ pool, ent, route, idRuta, idEntrega, fechaDe
   }
 
   let idRutaDestino = null;
-  const rr = await pool.request()
+  const rr = await req()
     .input('fecha', sql.Date, fecha)
     .input('idUsuario', sql.NVarChar(50), String(route.ID_USUARIO || '').trim())
     .input('conductor', sql.NVarChar(150), String(route.CONDUCTOR || '').trim())
     .query(`SELECT TOP 1 ID_RUTA, ESTADO FROM dbo.INDICE_RUTAS
-            WHERE FECHA=@fecha AND UPPER(ISNULL(ESTADO,''))<>'ANULADA'
+            WHERE FECHA=@fecha AND UPPER(ISNULL(ESTADO,'')) NOT IN ('ANULADA','FINALIZADA','CERRADA')
               AND ((@idUsuario<>'' AND ID_USUARIO=@idUsuario) OR (@idUsuario='' AND UPPER(LTRIM(RTRIM(CONDUCTOR)))=UPPER(LTRIM(RTRIM(@conductor)))))
-            ORDER BY CASE WHEN UPPER(ESTADO) IN ('FINALIZADA','CERRADA') THEN 1 ELSE 0 END, CREADO_EN DESC, ID_RUTA DESC`);
+            ORDER BY CREADO_EN DESC, ID_RUTA DESC`);
   if (rr.recordset[0]) idRutaDestino = String(rr.recordset[0].ID_RUTA);
 
   if (!idRutaDestino) {
-    idRutaDestino = await nextId(pool, 'INDICE_RUTAS', 'ID_RUTA', 'RUTA', 4);
-    await pool.request()
+    idRutaDestino = await nextId(pool, 'INDICE_RUTAS', 'ID_RUTA', 'RUTA', 4, tx);
+    await req()
       .input('idRuta', sql.NVarChar(100), idRutaDestino)
       .input('fecha', sql.Date, fecha)
       .input('conductor', sql.NVarChar(150), String(route.CONDUCTOR || '').trim() || null)
       .input('idUsuario', sql.NVarChar(50), String(route.ID_USUARIO || '').trim() || null)
-      .input('hoja', sql.NVarChar(200), String(route.HOJA || 'REPROGRAMACIONES'))
-      .input('estado', sql.NVarChar(50), 'ACTIVA')
+      .input('hoja', sql.NVarChar(200), `REPROGRAMACIONES ${fecha}`.slice(0, 200))
+      .input('estado', sql.NVarChar(50), 'ABIERTA')
       .input('totalEntregas', sql.Int, 0)
       .query(`INSERT INTO dbo.INDICE_RUTAS (ID_RUTA,FECHA,CONDUCTOR,ID_USUARIO,HOJA,ESTADO,TOTAL_ENTREGAS,CREADO_EN,ACTUALIZADO_EN)
               VALUES (@idRuta,@fecha,@conductor,@idUsuario,@hoja,@estado,@totalEntregas,SYSDATETIME(),SYSDATETIME())`);
   }
 
-  const mr = await pool.request().input('idRuta', sql.NVarChar(100), idRutaDestino).query('SELECT ISNULL(MAX(ROW_NUM),0) AS mx, COUNT(*) AS c FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta');
+  const mr = await req().input('idRuta', sql.NVarChar(100), idRutaDestino).query('SELECT ISNULL(MAX(ROW_NUM),0) AS mx, COUNT(*) AS c FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta');
   const rowNum = Number(mr.recordset[0]?.mx || 0) + 1;
   let idEntregaNueva = `${idRutaDestino}_E${String(rowNum).padStart(3,'0')}`;
-  const ex = await pool.request().input('idRuta', sql.NVarChar(100), idRutaDestino).input('idEntrega', sql.NVarChar(100), idEntregaNueva)
+  const ex = await req().input('idRuta', sql.NVarChar(100), idRutaDestino).input('idEntrega', sql.NVarChar(100), idEntregaNueva)
     .query('SELECT TOP 1 ID_ENTREGA FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta AND ID_ENTREGA=@idEntrega');
   if (ex.recordset[0]) idEntregaNueva = `${idRutaDestino}_E${Date.now().toString().slice(-6)}`;
 
@@ -294,7 +315,7 @@ async function moverEntregaAFecha({ pool, ent, route, idRuta, idEntrega, fechaDe
   const ag = parseAgregados(ent.AGREGADOS_JSON);
   const agregadosJson = (ag.items?.length || ag.base) ? JSON.stringify({ base: ag.base || { bultos: toNum(ent.TOT_B), monto: toNum(ent.TOT_MONT || ent.MONTO_COBRAR) }, items: ag.items || [] }) : ent.AGREGADOS_JSON;
 
-  await pool.request()
+  await req()
     .input('idEntrega', sql.NVarChar(100), idEntregaNueva)
     .input('idRuta', sql.NVarChar(100), idRutaDestino)
     .input('rowNum', sql.Int, rowNum)
@@ -310,11 +331,11 @@ async function moverEntregaAFecha({ pool, ent, route, idRuta, idEntrega, fechaDe
     .query(`INSERT INTO dbo.ENTREGAS (ID_ENTREGA,ID_RUTA,ROW_NUM,DIRECCION,CLIENTE,ID_CLIENTE,TOT_B,TOT_MONT,MONTO_COBRAR,VEND,OBSERVACION,AGREGADOS_JSON,ESTADO_ENTREGA,ACTUALIZADO_EN)
             VALUES (@idEntrega,@idRuta,@rowNum,@direccion,@cliente,@idCliente,@totB,@totMont,@montoCobrar,@vend,@obs,@agregados,'PENDIENTE',SYSDATETIME())`);
 
-  await pool.request().input('idRuta', sql.NVarChar(100), idRutaDestino)
+  await req().input('idRuta', sql.NVarChar(100), idRutaDestino)
     .query('UPDATE dbo.INDICE_RUTAS SET TOTAL_ENTREGAS=(SELECT COUNT(*) FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta), ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA=@idRuta');
 
   // Marcar original como movido (queda en historial de la ruta original)
-  await pool.request().input('idRuta', sql.NVarChar(100), idRuta).input('idEntrega', sql.NVarChar(100), idEntrega)
+  await req().input('idRuta', sql.NVarChar(100), idRuta).input('idEntrega', sql.NVarChar(100), idEntrega)
     .input('obs', sql.NVarChar(sql.MAX), `${String(ent.OBSERVACION || '').trim()} | Reprogramado a ${fecha} (ruta ${idRutaDestino}, entrega ${idEntregaNueva})`.trim().slice(0, 1000))
     .query(`UPDATE dbo.ENTREGAS SET OBSERVACION=@obs, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA=@idRuta AND ID_ENTREGA=@idEntrega`);
 

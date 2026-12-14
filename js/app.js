@@ -38,7 +38,7 @@
   }
 
   function isViewingHistory() {
-    return !!state.viewingHistory && !!state.route && !!state.activeRouteId && String(state.route.idRuta) !== String(state.activeRouteId);
+    return !!state.viewingHistory;
   }
 
   function setRouteSection(sec, { skipLoad = false } = {}) {
@@ -332,7 +332,7 @@
           <div><span class="label">Pagado hoy:</span> <strong>${money(pagado)}</strong></div>
           ${saldoCliente > 0 ? `<div><span class="label">Deuda cliente:</span> <strong>${money(saldoCliente)}</strong></div>` : ""}
         </div>
-        <div class="item-actions"><button class="btn btn-primary" data-open="${esc(e.idEntrega || e.row)}">${routeIsFinalizada() ? "Ver detalle" : "Abrir pedido"}</button></div>
+        <div class="item-actions"><button class="btn btn-primary" data-open="${esc(e.idEntrega || e.row)}">${finalizada || viewingHistory || isOldDate ? "Ver detalle" : "Abrir pedido"}</button></div>
       </div>`;
     }).join("");
 
@@ -412,6 +412,7 @@
     // Admin agregados
     const adminAgDis = !(state.isAdmin && !locked && !isDebtMode);
     ["ag-base-bultos","ag-base-monto","btn-add-agregado"].forEach(id=>setDis(id, adminAgDis));
+    const agBottom = qs("#btn-add-agregado-bottom"); if (agBottom) agBottom.classList.toggle("hidden", adminAgDis);
     qsa(".ag-desc,.ag-bultos,.ag-monto,.ag-remove").forEach(i=>i.disabled = adminAgDis);
 
     updateCalcs();
@@ -443,7 +444,7 @@
     const ee=qs("#estado-entrega"); if(ee) ee.value = (e.estadoEntrega || "PENDIENTE").toUpperCase();
     const vd=qs("#vence-deuda"); if(vd) vd.value = e.venceDeuda || "";
     const frp=qs("#fecha-reprogramacion"); if(frp){ const d=new Date(); d.setDate(d.getDate()+1); frp.value = (e.fechaReprogramacion || d.toISOString().slice(0,10)); }
-    const gd=qs("#genera-deuda"); if(gd) gd.checked = !!(e.deudaGeneradaHoy && Number(e.deudaGeneradaHoy) > 0) || (e.estadoEntrega || "").toUpperCase() === "CREDITO";
+    const gd=qs("#genera-deuda"); if(gd) gd.checked = !!String(e.idDeudaGenerada || "").trim() || !!(e.deudaGeneradaHoy && Number(e.deudaGeneradaHoy) > 0) || (e.estadoEntrega || "").toUpperCase() === "CREDITO";
     const cde=qs("#cd-efectivo"); if(cde) cde.value = e.cobroDeudaEfectivo || "";
     const cdy=qs("#cd-yape"); if(cdy) cdy.value = e.cobroDeudaYape || "";
     const cdt=qs("#cd-transferencia"); if(cdt) cdt.value = e.cobroDeudaTransferencia || "";
@@ -695,7 +696,7 @@
     updateAgregadosTotals();
   }
 
-  function addAgregadoRow(item = {}, n) {
+  function addAgregadoRow(item = {}, n, opts = {}) {
     const list = qs("#agregados-list"); if (!list) return;
     const idx = n || (qsa(".ag-row", list).length + 1);
     const row = document.createElement("div");
@@ -710,6 +711,7 @@
     row.querySelector(".ag-remove").addEventListener("click", () => { row.remove(); updateAgregadosTotals(); });
     ["ag-desc","ag-bultos","ag-monto"].forEach(cls => row.querySelector("."+cls).addEventListener("input", updateAgregadosTotals));
     list.appendChild(row);
+    if (opts.focus) { row.scrollIntoView({ block: "nearest", behavior: "smooth" }); row.querySelector(".ag-desc")?.focus({ preventScroll: true }); }
   }
 
   function renderAgregadosBreakdown(ag) {
@@ -892,15 +894,11 @@
     const pago = noEntrega
       ? { efectivo: 0, yape: 0, transferencia: 0 }
       : { efectivo: num(qs("#p-efectivo")?.value), yape: num(qs("#p-yape")?.value), transferencia: num(qs("#p-transferencia")?.value) };
-    const totalPagado = +(pago.efectivo + pago.yape + pago.transferencia).toFixed(2);
-    const saldo = noEntrega ? 0 : Math.max(0, +(monto - totalPagado).toFixed(2));
-    const generaDeuda = !noEntrega && qs("#genera-deuda").checked && saldo > 0;
     const vence = qs("#vence-deuda")?.value || "";
     if (noEntrega && !String(qs("#observacion")?.value || "").trim()) {
       msg.textContent = estadoEntrega === "REPROGRAMADO" ? "Indica el motivo/fecha acordada para reprogramar." : "Indica el motivo por el que el cliente rechazó el pedido.";
       msg.classList.add("err"); return;
     }
-    if (generaDeuda && !vence) { msg.textContent = "Selecciona la fecha de vencimiento para la deuda."; msg.classList.add("err"); return; }
 
     // cobro deudas: toma montos ingresados (no depende solo del checkbox)
     const seleccion = qsa(".cd-monto").map(input => {
@@ -955,6 +953,14 @@
     const totalPagadoFinal = noEntrega ? 0 : roundMoney(num(pago.efectivo)+num(pago.yape)+num(pago.transferencia));
     const saldoFinal = noEntrega ? 0 : Math.max(0, roundMoney(montoFinal - totalPagadoFinal));
     const generaDeudaFinal = !noEntrega && qs("#genera-deuda").checked && saldoFinal > 0;
+    if (!noEntrega && totalPagadoFinal > roundMoney(montoFinal + 0.011)) {
+      msg.textContent = `El total pagado (${money(totalPagadoFinal)}) no puede superar el monto a cobrar (${money(montoFinal)}). Registra en Efectivo solo el monto aplicado y usa "Cliente paga con" para calcular el vuelto.`;
+      msg.classList.add("err"); return;
+    }
+    if (generaDeudaFinal && !vence && !String(e.idDeudaGenerada || "").trim()) {
+      msg.textContent = "Selecciona la fecha de vencimiento para la deuda.";
+      msg.classList.add("err"); return;
+    }
     const payload = {
       pin: state.session.pin,
       idUsuario: state.session.usuario.id,
@@ -1291,6 +1297,27 @@
     });
   }
 
+  function calcIeTotal(id) {
+    const bb = num(qs(`#adm-ie-bb-${id}`)?.value);
+    const bm = num(qs(`#adm-ie-bm-${id}`)?.value);
+    let addB = 0, addM = 0;
+    qsa(`#adm-ie-ag-${id} .adm-ie-ag-row`).forEach(rw => { addB = roundMoney(addB + num(rw.querySelector('.a-b')?.value)); addM = roundMoney(addM + num(rw.querySelector('.a-m')?.value)); });
+    const el = qs(`#adm-ie-total-${id}`);
+    if (el) el.textContent = `Total: ${roundMoney(bb + addB)} bultos · S/ ${roundMoney(bm + addM).toFixed(2)} (original ${roundMoney(bb)} b / S/ ${roundMoney(bm).toFixed(2)} + agregados ${roundMoney(addB)} b / S/ ${roundMoney(addM).toFixed(2)})`;
+  }
+
+  function addIeAgRow(id, item = {}, opts = {}) {
+    const list = qs(`#adm-ie-ag-${id}`); if (!list) return;
+    const row = document.createElement("div");
+    row.className = "item adm-ie-ag-row"; row.style.padding = "10px";
+    row.innerHTML = `<div class="grid3"><div><label>Descripción</label><input class="a-d" value="${esc(item.desc || "")}" placeholder="Agregado"></div><div><label>Bultos</label><input class="a-b" type="number" min="0" step="0.01" value="${esc(item.bultos ?? "")}"></div><div><label>Monto S/</label><input class="a-m" type="number" min="0" step="0.01" value="${esc(item.monto ?? "")}"></div></div><div class="item-actions"><button type="button" class="btn btn-light btn-small a-rm">Quitar</button></div>`;
+    row.querySelector('.a-rm')?.addEventListener('click', () => { row.remove(); calcIeTotal(id); });
+    row.querySelectorAll('input').forEach(i => i.addEventListener('input', () => calcIeTotal(id)));
+    list.appendChild(row);
+    calcIeTotal(id);
+    if (opts.focus) { row.scrollIntoView({ block: "nearest", behavior: "smooth" }); row.querySelector('.a-d')?.focus({ preventScroll: true }); }
+  }
+
   async function loadAdminRouteDetail(idRuta) {
     if (!state.session || !state.isAdmin) return;
     const box = qs("#admin-route-detail");
@@ -1330,7 +1357,7 @@
           <div id="adm-ne-msg" class="msg"></div>
         </div>
         <div class="muted small" style="margin:8px 0 6px">Arrastra las filas o usa las flechas para ordenar. Al terminar pulsa <strong>Guardar orden</strong>.</div>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><button class="btn btn-primary btn-small" id="btn-admin-save-order">Guardar orden</button><span id="adm-order-msg" class="muted small"></span></div>
+        <div class="order-bar"><div class="actions-left"><button class="btn btn-primary btn-small" id="btn-admin-add-entrega-detail-2">+ Agregar pedido</button></div><button class="btn btn-primary btn-small" id="btn-admin-save-order">Guardar orden</button><span id="adm-order-msg" class="muted small"></span></div>
         <div class="admin-table-wrap"><table class="admin-table admin-route-table-compact" id="admin-route-table"><thead><tr><th style="width:84px">Orden</th><th>Cliente / Zona</th><th>Vendedor</th><th>Pedido</th><th>Pago</th><th>Estado</th><th>Acciones</th></tr></thead><tbody id="admin-route-tbody">
           ${ents.map((e, idx) => {
             const agItems = Array.isArray(e.agregados) ? e.agregados : [];
@@ -1409,7 +1436,7 @@
           calcIeTotal(id);
         }
       }));
-      qsa("[data-adm-ie-add-ag]", box).forEach(btn => btn.addEventListener("click", ()=> addIeAgRow(btn.getAttribute("data-adm-ie-add-ag"))));
+      qsa("[data-adm-ie-add-ag]", box).forEach(btn => btn.addEventListener("click", ()=> addIeAgRow(btn.getAttribute("data-adm-ie-add-ag"), {}, { focus: true })));
       qsa("[data-adm-ie-cancel]", box).forEach(btn => btn.addEventListener("click", ()=> { const id=btn.getAttribute("data-adm-ie-cancel"); qs(`#adm-inline-row-${id}`)?.classList.add("hidden"); }));
       qsa("[data-adm-ie-save]", box).forEach(btn => btn.addEventListener("click", async () => {
         const id = btn.getAttribute("data-adm-ie-save");
@@ -1427,6 +1454,7 @@
           const baseMonto = roundMoney(num(qs(`#adm-ie-bm-${id}`)?.value));
           const addB = roundMoney(agregados.reduce((a,x)=>a+num(x.bultos),0));
           const addM = roundMoney(agregados.reduce((a,x)=>a+num(x.monto),0));
+          const conservaDeuda = !!String(ent.idDeudaGenerada || '').trim();
           const payload = {
             pin: state.session.pin,
             idUsuario: state.session.usuario.id,
@@ -1435,7 +1463,7 @@
             entrega: { ...ent, cliente: qs(`#adm-ie-cliente-${id}`)?.value.trim()||ent.cliente, direccion: qs(`#adm-ie-dir-${id}`)?.value.trim()||ent.direccion, zona: qs(`#adm-ie-zona-${id}`)?.value.trim()||ent.zona, vend: qs(`#adm-ie-vend-${id}`)?.value||ent.vend||"", baseBultos, baseMonto, agregados, totB: roundMoney(baseBultos+addB), montoCobrar: roundMoney(baseMonto+addM), observacion: qs(`#adm-ie-obs-${id}`)?.value||ent.observacion||"" },
             pagoHoy: { efectivo: num(ent.efectivo), yape: num(ent.yape), transferencia: num(ent.transferencia) },
             totalPagadoHoy: roundMoney(num(ent.efectivo)+num(ent.yape)+num(ent.transferencia)),
-            generaDeuda: false, deudaNueva: null, cobroDeudas: [], cobroDeudasMetodos: {efectivo:0,yape:0,transferencia:0},
+            generaDeuda: conservaDeuda, deudaNueva: conservaDeuda ? { vencimiento: ent.venceDeuda || "" } : null, cobroDeudas: [], cobroDeudasMetodos: {efectivo:0,yape:0,transferencia:0},
             estadoEntrega: ent.estadoEntrega || "PENDIENTE",
             observacion: qs(`#adm-ie-obs-${id}`)?.value||ent.observacion||"",
             adminEdit: true
@@ -1495,7 +1523,9 @@
         if (!confirm(`¿Finalizar la ruta ${r.idRuta}?\n\nLuego el repartidor no podrá editarla (solo lectura).`)) return;
         try { showLoading(true); const rr = await API.adminFinalizarRuta({ pin: state.session.pin, idRuta: r.idRuta }); if(!rr||!rr.ok) throw new Error(rr?.error||"No se pudo finalizar la ruta"); toast("Ruta finalizada"); await loadAdminRouteDetail(r.idRuta); await loadAdminDashboard({silent:true}); } catch(err){ toast(err.message||String(err),4000); } finally { showLoading(false); }
       });
-      qs("#btn-admin-add-entrega-detail", box)?.addEventListener("click", () => { wrapNe?.classList.toggle("hidden"); });
+      const toggleNe = () => { if (!wrapNe) return; const opening = wrapNe.classList.contains("hidden"); wrapNe.classList.toggle("hidden"); if (opening) { wrapNe.scrollIntoView({ behavior: "smooth", block: "start" }); setTimeout(() => qs("#adm-ne-search")?.focus({ preventScroll: true }), 200); } };
+      qs("#btn-admin-add-entrega-detail", box)?.addEventListener("click", toggleNe);
+      qs("#btn-admin-add-entrega-detail-2", box)?.addEventListener("click", toggleNe);
       qs("#adm-ne-cancel")?.addEventListener("click", () => { wrapNe?.classList.add("hidden"); ["adm-ne-search","adm-ne-idcliente","adm-ne-cliente","adm-ne-dir","adm-ne-zona","adm-ne-obs","adm-ne-bb","adm-ne-bm"].forEach(id=>{ const el=qs('#'+id); if(el) el.value=''; }); const m=qs('#adm-ne-msg'); if(m){m.textContent=''; m.className='msg';} });
       // vendedores select
       const neVend = qs('#adm-ne-vend');
@@ -1512,6 +1542,7 @@
         row.querySelector('.a-rm')?.addEventListener('click', ()=>{ row.remove(); calcNe(); });
         row.querySelectorAll('input').forEach(i=>i.addEventListener('input', calcNe));
         list.appendChild(row); calcNe();
+        row.scrollIntoView({ block: "nearest", behavior: "smooth" }); row.querySelector('.a-d')?.focus({ preventScroll: true });
       };
       qs('#adm-ne-add-ag')?.addEventListener('click', ()=>addAgRow({}));
       ['adm-ne-bb','adm-ne-bm'].forEach(id=>qs('#'+id)?.addEventListener('input', calcNe));
@@ -1689,13 +1720,17 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     try {
       const telefonos = getPhoneValues("adm-u-tels");
       const direcciones = getAddressValues("adm-u-dirs");
+      const idUsuario = qs("#adm-u-id").value.trim();
+      const pinNuevo = qs("#adm-u-pin").value.trim();
+      const nombreNuevo = qs("#adm-u-nombre").value.trim();
+      const rolNuevo = qs("#adm-u-rol").value;
       const res = await API.adminSaveUsuario({
         pin: state.session.pin,
-        idUsuario: qs("#adm-u-id").value.trim(),
-        nombre: qs("#adm-u-nombre").value.trim(),
+        idUsuario,
+        nombre: nombreNuevo,
         conductorHoja: qs("#adm-u-conductor").value.trim(),
-        userPin: qs("#adm-u-pin").value.trim(),
-        rol: qs("#adm-u-rol").value,
+        userPin: pinNuevo,
+        rol: rolNuevo,
         activo: qs("#adm-u-activo").value === "1",
         direccion: direcciones[0]?.direccion||"",
         direcciones,
@@ -1706,6 +1741,13 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         notas: qs("#adm-u-notas").value.trim()
       });
       if (!res || !res.ok) throw new Error(res?.error || "No se pudo guardar usuario.");
+      if (state.session && String(state.session.usuario.id || "") === String(res.idUsuario || "")) {
+        if (pinNuevo) state.session.pin = pinNuevo;
+        if (nombreNuevo) state.session.usuario.nombre = nombreNuevo;
+        state.session.usuario.rol = rolNuevo;
+        state.isAdmin = String(rolNuevo).toUpperCase() === "ADMIN";
+        saveSession();
+      }
       if (msg) { msg.textContent = "Usuario guardado: " + res.idUsuario; msg.className = "msg ok"; }
       resetUsuarioForm();
       closeFormModal();
@@ -1927,13 +1969,14 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const vals = Array.isArray(values) && values.length ? values : [{tipo:"movil",numero:""}];
     vals.forEach(v => addPhoneRow(containerId, v));
   }
-  function addPhoneRow(containerId, value="") {
+  function addPhoneRow(containerId, value="", opts={}) {
     const box = qs("#"+containerId); if (!box) return;
     const v = (value && typeof value==="object") ? value : {tipo:"movil", numero:String(value||"")};
     const row = document.createElement("div"); row.className="item"; row.style.padding="8px";
     row.innerHTML = `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><select class="phone-tipo" style="max-width:160px">${typeOptions(PHONE_TYPES,v.tipo||"movil")}</select><input class="phone-val" placeholder="Teléfono" value="${esc(v.numero||"")}" style="flex:1;min-width:140px" /><button type="button" class="btn btn-danger btn-small phone-rm">Quitar</button></div>`;
     row.querySelector(".phone-rm").addEventListener("click", ()=>{ row.remove(); if(!box.querySelector(".phone-val")) addPhoneRow(containerId,{tipo:"movil",numero:""}); });
     box.appendChild(row);
+    if (opts.focus) { row.scrollIntoView({ block: "nearest", behavior: "smooth" }); row.querySelector(".phone-val")?.focus({ preventScroll: true }); }
   }
   function getPhoneValues(containerId) {
     return qsa(`#${containerId} .item, #${containerId} > div`).map(row=>{
@@ -1947,13 +1990,14 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const vals = Array.isArray(values) && values.length ? values : [{tipo:"casa",direccion:""}];
     vals.forEach(v => addAddressRow(containerId, v));
   }
-  function addAddressRow(containerId, value="") {
+  function addAddressRow(containerId, value="", opts={}) {
     const box = qs("#"+containerId); if (!box) return;
     const v = (value && typeof value==="object") ? value : {tipo:"casa", direccion:String(value||"")};
     const row = document.createElement("div"); row.className="item"; row.style.padding="8px";
     row.innerHTML = `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><select class="addr-tipo" style="max-width:160px">${typeOptions(ADDR_TYPES,v.tipo||"casa")}</select><input class="addr-val" placeholder="Dirección" value="${esc(v.direccion||"")}" style="flex:1;min-width:180px" /><button type="button" class="btn btn-danger btn-small addr-rm">Quitar</button></div>`;
     row.querySelector(".addr-rm").addEventListener("click", ()=>{ row.remove(); if(!box.querySelector(".addr-val")) addAddressRow(containerId,{tipo:"casa",direccion:""}); });
     box.appendChild(row);
+    if (opts.focus) { row.scrollIntoView({ block: "nearest", behavior: "smooth" }); row.querySelector(".addr-val")?.focus({ preventScroll: true }); }
   }
   function getAddressValues(containerId) {
     return qsa(`#${containerId} .item, #${containerId} > div`).map(row=>{
@@ -2014,7 +2058,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     renumberAdminEntregaRows();
   }
 
-  function addAdminEntregaRow(data = {}) {
+  function addAdminEntregaRow(data = {}, opts = {}) {
     const box = qs("#admin-ruta-entregas"); if (!box) return;
     const row = document.createElement("div");
     row.className = "item admin-entrega-row";
@@ -2062,7 +2106,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       if (tb) tb.textContent = String(roundMoney(baseB+addB));
       if (tm) tm.textContent = money(roundMoney(baseM+addM));
     };
-    const addAg = (ag={}) => {
+    const addAg = (ag={}, focusNew=false) => {
       const wrap = row.querySelector(".ar-agregados-list");
       const div = document.createElement("div");
       div.className = "grid2 ar-ag-row";
@@ -2074,16 +2118,21 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       div.querySelector(".ar-ag-del").addEventListener("click", ()=>{div.remove(); recalc();});
       ["ar-ag-desc","ar-ag-b","ar-ag-m"].forEach(c=>div.querySelector("."+c).addEventListener("input", recalc));
       wrap.appendChild(div); recalc();
+      if (focusNew) { div.scrollIntoView({ block: "nearest", behavior: "smooth" }); div.querySelector(".ar-ag-desc")?.focus({ preventScroll: true }); }
     };
-    row.querySelector(".ar-add-ag").addEventListener("click", () => addAg());
+    row.querySelector(".ar-add-ag").addEventListener("click", () => addAg({}, true));
     ["ar-base-bultos","ar-base-monto"].forEach(c=>row.querySelector("."+c).addEventListener("input", recalc));
     (Array.isArray(data.agregados)?data.agregados:[]).forEach(a=>addAg(a));
     row.querySelector(".ar-remove").addEventListener("click", () => { row.remove(); if (!box.children.length) addAdminEntregaRow(); });
-    row.querySelector(".ar-cliente").addEventListener("input", () => { if (!row.dataset.clientId) row.querySelector(".ar-idcliente").value = ""; });
+    row.querySelector(".ar-cliente").addEventListener("input", () => { row.dataset.clientId = ""; row.querySelector(".ar-idcliente").value = ""; });
     bindEntregaSearch(row);
     if (data.idCliente) { const c = getAdminClienteById(data.idCliente); if (c) fillEntregaRowFromCliente(row, c); }
     recalc();
     box.appendChild(row);
+    if (opts && opts.focus) {
+      row.scrollIntoView({ behavior: "smooth", block: "center" });
+      setTimeout(() => { row.querySelector(".ar-search")?.focus({ preventScroll: true }); }, 280);
+    }
   }
 
   function clearAdminRutaForm() {
@@ -2384,19 +2433,22 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     bindEnterToSave(qs("#form-pane-ruta"), "#btn-admin-create-ruta", { excludeSelector: ".admin-entrega-row, .quick-client" });
     bindEnterToSave(qs("#admin-quick-client-body"), "#btn-admin-quick-save-client");
     const adminReloadVend = qs("#btn-admin-reload-vendedores"); if (adminReloadVend) adminReloadVend.addEventListener("click", () => loadAdminVendedores());
-    const addVT = qs("#btn-adm-v-add-tel"); if (addVT) addVT.addEventListener("click", ()=>addPhoneRow("adm-v-tels",{tipo:"movil",numero:""}));
-    const addCT = qs("#btn-adm-c-add-tel"); if (addCT) addCT.addEventListener("click", ()=>addPhoneRow("adm-c-tels",{tipo:"movil",numero:""}));
-    const addUT = qs("#btn-adm-u-add-tel"); if (addUT) addUT.addEventListener("click", ()=>addPhoneRow("adm-u-tels",{tipo:"movil",numero:""}));
-    const addVD = qs("#btn-adm-v-add-dir"); if (addVD) addVD.addEventListener("click", ()=>addAddressRow("adm-v-dirs",{tipo:"casa",direccion:""}));
-    const addCD = qs("#btn-adm-c-add-dir"); if (addCD) addCD.addEventListener("click", ()=>addAddressRow("adm-c-dirs",{tipo:"casa",direccion:""}));
-    const addUD = qs("#btn-adm-u-add-dir"); if (addUD) addUD.addEventListener("click", ()=>addAddressRow("adm-u-dirs",{tipo:"casa",direccion:""}));
+    const wireAddTel = (ids, boxId) => ids.forEach(id => { const b = qs("#"+id); if (b) b.addEventListener("click", ()=>addPhoneRow(boxId,{tipo:"movil",numero:""},{focus:true})); });
+    const wireAddDir = (ids, boxId) => ids.forEach(id => { const b = qs("#"+id); if (b) b.addEventListener("click", ()=>addAddressRow(boxId,{tipo:"casa",direccion:""},{focus:true})); });
+    wireAddTel(["btn-adm-v-add-tel","btn-adm-v-add-tel-b"], "adm-v-tels");
+    wireAddTel(["btn-adm-c-add-tel","btn-adm-c-add-tel-b"], "adm-c-tels");
+    wireAddTel(["btn-adm-u-add-tel","btn-adm-u-add-tel-b"], "adm-u-tels");
+    wireAddDir(["btn-adm-v-add-dir","btn-adm-v-add-dir-b"], "adm-v-dirs");
+    wireAddDir(["btn-adm-c-add-dir","btn-adm-c-add-dir-b"], "adm-c-dirs");
+    wireAddDir(["btn-adm-u-add-dir","btn-adm-u-add-dir-b"], "adm-u-dirs");
     ensurePhoneRows("adm-v-tels",[]); ensurePhoneRows("adm-c-tels",[]); ensurePhoneRows("adm-u-tels",[]);
     ensureAddressRows("adm-v-dirs",[]); ensureAddressRows("adm-c-dirs",[]); ensureAddressRows("adm-u-dirs",[]);
     const btnPrintDeudores = qs("#btn-print-deudores"); if (btnPrintDeudores) btnPrintDeudores.addEventListener("click", () => { const d = state.admin?.deudas || []; if (!d.length) { toast("No hay deudas cargadas para imprimir. Abre Deudas/Mov. y espera que carguen.", 3500); return; } printDeudoresReport(d); });
-    const adminAddEnt = qs("#btn-admin-add-entrega"); if (adminAddEnt) adminAddEnt.addEventListener("click", addAdminEntregaRow);
+    ["btn-admin-add-entrega","btn-admin-add-entrega-b"].forEach(id => { const b = qs("#"+id); if (b) b.addEventListener("click", () => addAdminEntregaRow({}, { focus: true })); });
     const adminCreateRutaBtn = qs("#btn-admin-create-ruta"); if (adminCreateRutaBtn) adminCreateRutaBtn.addEventListener("click", createAdminRuta);
     const adminClearRuta = qs("#btn-admin-clear-ruta"); if (adminClearRuta) adminClearRuta.addEventListener("click", clearAdminRutaForm);
-    const quickShow = qs("#btn-admin-show-quick-client"); if (quickShow) quickShow.addEventListener("click", () => { const b=qs("#admin-quick-client-body"); if(!b) return; b.classList.remove("hidden"); qs("#adm-qc-nombre")?.focus({ preventScroll: true }); });
+    const showQuickClient = () => { const b = qs("#admin-quick-client-body"); if (!b) return; b.classList.remove("hidden"); b.scrollIntoView({ behavior: "smooth", block: "center" }); setTimeout(() => qs("#adm-qc-nombre")?.focus({ preventScroll: true }), 280); };
+    ["btn-admin-show-quick-client","btn-admin-show-quick-client-b"].forEach(id => { const b = qs("#"+id); if (b) b.addEventListener("click", showQuickClient); });
     const quickHide = qs("#btn-admin-hide-quick-client"); if (quickHide) quickHide.addEventListener("click", () => qs("#admin-quick-client-body")?.classList.add("hidden"));
     const quickSave = qs("#btn-admin-quick-save-client"); if (quickSave) quickSave.addEventListener("click", saveQuickClienteAndAddToRuta);
     qs("#btn-deudores").addEventListener("click", loadDeudores);
@@ -2427,7 +2479,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       el.addEventListener("change", updateCalcs);
     });
     qs("#btn-save").addEventListener("click", saveCurrent);
-    const addAgBtn = qs("#btn-add-agregado"); if (addAgBtn) addAgBtn.addEventListener("click", () => { addAgregadoRow({}, (qsa(".ag-row").length+1)); updateAgregadosTotals(); });
+    ["btn-add-agregado","btn-add-agregado-bottom"].forEach(id => { const b = qs("#"+id); if (b) b.addEventListener("click", () => { addAgregadoRow({}, (qsa(".ag-row").length+1), { focus: true }); updateAgregadosTotals(); }); });
     ["ag-base-bultos","ag-base-monto"].forEach(id => { const el=qs("#"+id); if (el) el.addEventListener("input", updateAgregadosTotals); });
 
     if ("serviceWorker" in navigator) {

@@ -132,7 +132,9 @@ export async function aplicarAbonosDeudaTx(tx, idCliente, clienteNombre, cobros,
     const row = byId.get(id);
     if (!row) throw new Error('La deuda ' + id + ' no pertenece al cliente.');
     const saldo = round2(toNum(row.SALDO_PENDIENTE));
-    const abono = round2(Math.min(map.get(id), saldo));
+    const solicitado = round2(map.get(id));
+    if (solicitado > round2(saldo + 0.011)) throw new Error(`El abono S/ ${solicitado.toFixed(2)} supera el saldo pendiente S/ ${saldo.toFixed(2)} de la deuda ${id}.`);
+    const abono = round2(Math.min(solicitado, saldo));
     if (abono <= 0) continue;
     const nuevoSaldo = round2(Math.max(0, saldo - abono));
     const nuevoEstado = nuevoSaldo <= 0.009 ? 'PAGADA' : 'PARCIAL';

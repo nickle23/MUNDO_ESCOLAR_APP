@@ -3,6 +3,30 @@ import { requireAuth } from './auth.js';
 import { toNum, round2, norm, toDateStr, todayISO, parseAgregados, calcAgregadosTotals } from '../utils.js';
 import { getDebtsForClients } from './debts.js';
 
+function cleanStr(v, max = 0) {
+  let s = String(v ?? '').trim();
+  if (max > 0) s = s.slice(0, max);
+  return s;
+}
+function parsePhones(v) {
+  let arr = [];
+  if (Array.isArray(v)) arr = v;
+  else if (typeof v === 'string' && v.trim()) { try { const j = JSON.parse(v); if (Array.isArray(j)) arr = j; else arr = [v]; } catch { arr = v.split(/[\n,;]+/); } }
+  const out = [];
+  for (const x of arr) {
+    if (x && typeof x === 'object') {
+      const numero = cleanStr(x.numero ?? x.value ?? x.telefono ?? x.tel ?? '', 50);
+      if (numero) out.push({ tipo: cleanStr(x.tipo || 'movil', 20).toLowerCase(), numero });
+    } else {
+      const numero = cleanStr(x, 50);
+      if (numero) out.push({ tipo: 'movil', numero });
+    }
+  }
+  const seen = new Set();
+  return out.filter(p => { const k = p.tipo + '|' + p.numero; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 10);
+}
+function phonePrimary(telefonos) { const arr = parsePhones(telefonos); return arr[0]?.numero || ''; }
+
 function mapEntrega(r) {
   const ag = parseAgregados(r.AGREGADOS_JSON);
   const baseB = ag.base?.bultos ?? toNum(r.TOT_B);
@@ -75,7 +99,7 @@ async function getRoutePayloadByRow(pool, routeRow, user) {
   const hasTelCli = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','TELEFONO') AS c")).recordset[0]?.c != null;
   const hasTelsCli = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','TELEFONOS_JSON') AS c")).recordset[0]?.c != null;
   const er = await pool.request().input('idRuta', sql.NVarChar(100), routeRow.ID_RUTA)
-    .query(`SELECT e.*${hasZona ? ', e.ZONA' : ''}, ${hasZonaCli ? 'c.ZONA' : 'NULL'} AS CLIENTE_ZONA, c.DIRECCION AS CLIENTE_DIRECCION, ${hasTelCli ? 'c.TELEFONO' : 'NULL'} AS CLIENTE_TELEFONO${hasTelsCli ? ', c.TELEFONOS_JSON AS CLIENTE_TELEFONOS_JSON' : ''}${hasVendNombre ? ', v.NOMBRE AS VENDEDOR_CLIENTE' : ', NULL AS VENDEDOR_CLIENTE'}
+    .query(`SELECT e.*, ${hasZonaCli ? 'c.ZONA' : 'NULL'} AS CLIENTE_ZONA, c.DIRECCION AS CLIENTE_DIRECCION, ${hasTelCli ? 'c.TELEFONO' : 'NULL'} AS CLIENTE_TELEFONO${hasTelsCli ? ', c.TELEFONOS_JSON AS CLIENTE_TELEFONOS_JSON' : ''}${hasVendNombre ? ', v.NOMBRE AS VENDEDOR_CLIENTE' : ', NULL AS VENDEDOR_CLIENTE'}
             FROM dbo.ENTREGAS e
             LEFT JOIN dbo.CLIENTES c ON c.ID_CLIENTE = e.ID_CLIENTE
             ${hasVendNombre ? 'LEFT JOIN dbo.VENDEDORES v ON v.ID_VENDEDOR = c.ID_VENDEDOR' : ''}

@@ -353,20 +353,24 @@ body.dark #detail-agregados-info { color: #d5e0ea; }
 
 /* Floating modal (adaptive, uses full device width) */
 body.modal-open { overflow: hidden; }
-.modal { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: clamp(8px, 2vw, 24px); }
+.modal { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: clamp(6px, 1.6vw, 20px); }
 .modal.hidden { display: none; }
 .modal-backdrop { position: absolute; inset: 0; background: rgba(15, 31, 46, 0.55); }
-.modal-panel { position: relative; z-index: 1; display: flex; flex-direction: column; width: min(1520px, 97vw); max-height: 94vh; max-height: 94dvh; background: var(--card); border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: 0 24px 64px rgba(15, 31, 46, 0.35); overflow: hidden; }
+.modal-panel { position: relative; z-index: 1; display: flex; flex-direction: column; width: min(1560px, 98vw); height: 94vh; height: 94dvh; max-height: 94vh; max-height: 94dvh; background: var(--card); border: 1px solid var(--border-strong); border-radius: 14px; box-shadow: 0 24px 64px rgba(15, 31, 46, 0.35); overflow: hidden; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--primary-soft); flex: 0 0 auto; }
 .modal-title { margin: 0; font-size: 16px; font-weight: 700; color: var(--text-strong); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.modal-body { padding: 14px 16px 20px; overflow: auto; overscroll-behavior: contain; flex: 1 1 auto; }
+.modal-body { --mpad: 16px; padding: 14px 16px 20px; overflow: auto; overscroll-behavior: contain; flex: 1 1 auto; min-height: 0; }
 body.dark .modal-panel { background: #1b2733; border-color: #4a6076; }
 body.dark .modal-head { background: #1d3a57; border-bottom-color: #4a6076; }
 @media (max-width: 760px) {
-  .modal { padding: 0; }
-  .modal-panel { width: 100vw; height: 100vh; height: 100dvh; max-height: none; border-radius: 0; border: 0; }
+  .modal { padding: 6px; }
+  .modal-panel { width: 100%; height: calc(100vh - 12px); height: calc(100dvh - 12px); max-height: calc(100vh - 12px); max-height: calc(100dvh - 12px); border-radius: 12px; border: 1px solid var(--border-strong); }
   .modal-head { padding: 10px 12px; }
-  .modal-body { padding: 10px 10px 16px; }
+  .modal-body { --mpad: 10px; padding: 10px 10px 16px; }
+}
+@media (max-height: 500px) {
+  .modal { padding: 4px; }
+  .modal-panel { height: calc(100vh - 8px); height: calc(100dvh - 8px); max-height: calc(100vh - 8px); max-height: calc(100dvh - 8px); border-radius: 10px; }
 }
 
 @media (max-width: 640px) {
@@ -410,8 +414,8 @@ body.dark .modal-head { background: #1d3a57; border-bottom-color: #4a6076; }
 /* ================= Modal forms and detail layout ================= */
 .modal-head-text { flex: 1 1 auto; min-width: 0; }
 .modal-subtitle { margin: 2px 0 0; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.modal-panel-form { width: min(1180px, 97vw); }
-.modal-panel-detail { width: min(1520px, 97vw); }
+.modal-panel-form { width: min(1360px, 98vw); }
+.modal-panel-detail { width: min(1640px, 98vw); }
 .modal-panel-form .modal-body, #detail-modal .modal-body { background: var(--bg); }
 #form-modal-msg { position: sticky; top: 0; z-index: 5; margin: 0 0 10px; }
 #form-modal-msg:empty { display: none; }
@@ -428,8 +432,11 @@ body.dark .modal-head { background: #1d3a57; border-bottom-color: #4a6076; }
 .check.check-field { margin: 4px 0 0; font-weight: 600; }
 .check.check-field input { flex: 0 0 auto; }
 
-.form-actions { position: sticky; bottom: 0; z-index: 4; display: flex; justify-content: flex-end; align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px 0 20px; margin-top: 4px; background: var(--card); border-top: 1px solid var(--border); }
-.form-actions.compact { position: static; padding: 8px 0 0; border-top: 0; background: transparent; }
+.form-actions { position: sticky; bottom: 0; z-index: 7; display: flex; justify-content: flex-end; align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px var(--mpad, 16px) calc(12px + env(safe-area-inset-bottom)); margin: 16px calc(var(--mpad, 16px) * -1) 0; background: var(--card); border-top: 1px solid var(--border); box-shadow: 0 -8px 18px rgba(15, 31, 46, 0.08); }
+.form-actions .actions-left { margin-right: auto; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.form-actions.compact { position: static; padding: 8px 0 0; border-top: 0; background: transparent; box-shadow: none; margin: 0; }
+.order-bar { position: sticky; bottom: 0; z-index: 7; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 10px calc(var(--mpad, 16px) * -1) 0; padding: 10px var(--mpad, 16px) calc(10px + env(safe-area-inset-bottom)); background: var(--card); border-top: 1px solid var(--border); box-shadow: 0 -8px 18px rgba(15, 31, 46, 0.08); }
+.order-bar .actions-left { margin-right: auto; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 #admin-ruta-entregas { gap: 12px; }
 .quick-client { margin-top: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-subtle); }
 .form-section .list .item { box-shadow: none; }
@@ -445,7 +452,8 @@ body.dark .modal-head { background: #1d3a57; border-bottom-color: #4a6076; }
 .detail-col > .card { margin-bottom: 0; }
 .detail-summary { margin-bottom: 12px; }
 #detail-meta { overflow-wrap: anywhere; }
-.detail-actions { position: sticky; bottom: 0; z-index: 5; margin: 4px 0 0; background: var(--card); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.detail-actions { position: sticky; bottom: 0; z-index: 7; margin: 16px calc(var(--mpad, 16px) * -1) 0; padding: 12px var(--mpad, 16px) calc(12px + env(safe-area-inset-bottom)); background: var(--card); border-top: 1px solid var(--border); box-shadow: 0 -8px 18px rgba(15, 31, 46, 0.08); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.detail-actions .actions-left { margin-right: auto; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .detail-actions .btn { flex: 0 1 360px; margin-left: auto; }
 .detail-actions .msg { flex: 1 1 100%; margin: 0; }
 

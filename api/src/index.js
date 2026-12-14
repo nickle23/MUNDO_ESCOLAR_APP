@@ -11,6 +11,7 @@ import { adminDashboard, adminListRutas, adminRouteDetail, adminDeudas, adminMov
 dotenv.config();
 
 const app = express();
+app.set('trust proxy', 1);
 app.use(cors({ origin: process.env.CORS_ORIGIN || '*'}));
 // Acepta JSON aunque venga como text/plain (el frontend lo envía así para evitar preflight)
 app.use(express.json({ limit: '2mb', type: ['application/json', 'text/plain'] }));
@@ -33,6 +34,38 @@ function mergeParams(req) {
   const merged = { ...req.query, ...body };
   for (const k of Object.keys(merged)) merged[k] = tryParseJson(merged[k]);
   return merged;
+}
+
+// Límite simple de intentos con PIN por IP (evita fuerza bruta con PINs de 4 dígitos)
+const authFailures = new Map();
+const FAIL_WINDOW_MS = 10 * 60 * 1000;
+const FAIL_MAX = 20;
+const BLOCK_MS = 10 * 60 * 1000;
+
+function clientIp(req) {
+  return String(req.ip || req.socket?.remoteAddress || 'unknown');
+}
+function isAuthError(e) {
+  return /pin inválido|pin requerido/i.test(String(e?.message || ''));
+}
+function authBlockRemaining(ip) {
+  const rec = authFailures.get(ip);
+  if (!rec || !rec.blockedUntil) return 0;
+  const left = rec.blockedUntil - Date.now();
+  return left > 0 ? left : 0;
+}
+function registerAuthFailure(ip) {
+  const now = Date.now();
+  let rec = authFailures.get(ip);
+  if (!rec || now - (rec.first || 0) > FAIL_WINDOW_MS) rec = { count: 0, first: now, blockedUntil: 0 };
+  rec.count += 1;
+  if (rec.count >= FAIL_MAX) { rec.blockedUntil = now + BLOCK_MS; rec.count = 0; rec.first = now; }
+  authFailures.set(ip, rec);
+  if (authFailures.size > 2000) {
+    for (const [k, v] of authFailures) {
+      if (now - (v.first || 0) > FAIL_WINDOW_MS && (!v.blockedUntil || v.blockedUntil < now)) authFailures.delete(k);
+    }
+  }
 }
 
 async function dispatch(action, params) {
@@ -71,13 +104,21 @@ async function dispatch(action, params) {
 }
 
 app.all('/api', async (req, res) => {
+  const ip = clientIp(req);
+  const blocked = authBlockRemaining(ip);
+  if (blocked > 0) {
+    const mins = Math.max(1, Math.ceil(blocked / 60000));
+    return res.status(429).json(fail(`Demasiados intentos fallidos. Intenta de nuevo en ${mins} minuto(s).`));
+  }
   try {
     const params = mergeParams(req);
     const action = params.action;
     if (!action) return res.status(400).json(fail('Acción no especificada.'));
     const result = await dispatch(action, params);
+    if (authFailures.has(ip)) authFailures.delete(ip);
     res.json(result);
   } catch (e) {
+    if (isAuthError(e)) registerAuthFailure(ip);
     console.error('[api]', e);
     res.status(200).json(fail(e)); // 200 para compatibilidad con frontend actual que lee JSON ok:false
   }
