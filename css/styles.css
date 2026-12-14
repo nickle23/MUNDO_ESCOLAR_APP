@@ -519,6 +519,7 @@ body.dark .modal-subtitle { color: var(--muted); }
 
 /* Modal de confirmación con contraseña */
 .modal-panel-pin { width: min(520px, 94vw); height: auto; max-height: 92vh; max-height: 92dvh; }
+#pin-modal-text { white-space: pre-line; }
 #pin-confirm-input { font-size: 16px; }
 
 /* Compacto para celulares pequeños: todo encaja sin escrollear de más */

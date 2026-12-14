@@ -1,6 +1,7 @@
 ﻿import { getPool, sql } from '../db.js';
 import { requireAuth } from './auth.js';
 import { toNum, round2, toDateStr, todayISO, parseAgregados, calcAgregadosTotals } from '../utils.js';
+import { actualizarSaldoClienteTx } from './debts.js';
 
 function requireAdmin(user) {
   const rol = String(user.rol || '').toUpperCase();
@@ -724,15 +725,16 @@ export async function adminDeleteRuta(params) {
   const checks = [
     { q: "SELECT COUNT(*) c FROM dbo.ENTREGAS WHERE ID_RUTA=@id AND (ISNULL(TOTAL_PAGADO_HOY,0)<>0 OR ISNULL(COBRO_DEUDA_ANTERIOR,0)<>0 OR ISNULL(DEUDA_GENERADA_HOY,0)<>0)", msg: 'la ruta tiene pagos o deudas registradas' },
     { q: "SELECT COUNT(*) c FROM dbo.MOVIMIENTOS WHERE ID_RUTA=@id", msg: 'la ruta tiene movimientos registrados' },
-    { q: "SELECT COUNT(*) c FROM dbo.DEUDAS WHERE ID_RUTA_ORIGEN=@id", msg: 'la ruta tiene deudas asociadas' },
+    { q: "SELECT COUNT(*) c FROM dbo.DEUDAS WHERE ID_RUTA_ORIGEN=@id AND UPPER(ISNULL(ESTADO,''))<>'ANULADA'", msg: 'la ruta tiene deudas asociadas' },
   ];
+  const advertencias = [];
   for (const c of checks) {
     const qr = await pool.request().input('id', sql.NVarChar(100), idRuta).query(c.q);
-    if (Number(qr.recordset[0]?.c || 0) > 0) throw new Error(`No se puede eliminar: ${c.msg}. Puedes finalizarla o dejarla como historial.`);
+    if (Number(qr.recordset[0]?.c || 0) > 0) advertencias.push(`No se puede eliminar: ${c.msg}. Puedes finalizarla o dejarla como historial.`);
   }
 
   if (params.verificar === true || String(params.verificar) === '1' || String(params.verificar || '').toLowerCase() === 'true') {
-    return { ok: true, idRuta, puedeEliminar: true };
+    return { ok: true, idRuta, puedeEliminar: true, advertencias, tienePagosODeudas: advertencias.length > 0 };
   }
 
   const confirmPin = cleanStr(params.confirmPin ?? params.password ?? params.contrasena, 50);
@@ -744,14 +746,26 @@ export async function adminDeleteRuta(params) {
   const tx = new sql.Transaction(pool);
   await tx.begin();
   try {
+    const txi = new sql.Request(tx);
+    const cli = await txi.input('idRuta', sql.NVarChar(100), idRuta).query(
+      `SELECT DISTINCT ID_CLIENTE AS id FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta AND ID_CLIENTE IS NOT NULL
+       UNION SELECT DISTINCT ID_CLIENTE AS id FROM dbo.DEUDAS WHERE ID_RUTA_ORIGEN=@idRuta`);
+    const clientes = cli.recordset.map(x => String(x.id || '').trim()).filter(Boolean);
+    await new sql.Request(tx).input('idRuta', sql.NVarChar(100), idRuta)
+      .query(`UPDATE dbo.DEUDAS SET SALDO_PENDIENTE=0, ESTADO='ANULADA', OBSERVACION=ISNULL(OBSERVACION,'') + ' | Anulada por eliminación de la ruta ' + @idRuta, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA_ORIGEN=@idRuta AND UPPER(ESTADO)<>'ANULADA'`);
+    const hayMovs = (await new sql.Request(tx).query("SELECT OBJECT_ID('dbo.MOVIMIENTOS','U') AS o")).recordset[0]?.o != null;
+    if (hayMovs) {
+      await new sql.Request(tx).input('idRuta', sql.NVarChar(100), idRuta).query('DELETE FROM dbo.MOVIMIENTOS WHERE ID_RUTA=@idRuta');
+    }
     await new sql.Request(tx).input('idRuta', sql.NVarChar(100), idRuta).query('DELETE FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta');
     await new sql.Request(tx).input('idRuta', sql.NVarChar(100), idRuta).query('DELETE FROM dbo.INDICE_RUTAS WHERE ID_RUTA=@idRuta');
+    for (const idc of clientes) { try { await actualizarSaldoClienteTx(tx, idc); } catch {} }
     await tx.commit();
   } catch (e) {
     try { await tx.rollback(); } catch {}
     throw e;
   }
-  return { ok: true, idRuta, fecha: toDateStr(route.FECHA), conductor: route.CONDUCTOR || '' };
+  return { ok: true, idRuta, fecha: toDateStr(route.FECHA), conductor: route.CONDUCTOR || '', eliminadaForzada: advertencias.length > 0, advertencias };
 }
 
 export async function adminDeleteCliente(params) {

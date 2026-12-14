@@ -1486,15 +1486,20 @@
       qs("#btn-admin-print-ruta", box)?.addEventListener("click", () => printRouteSheet(r, ents));
       qs("#btn-admin-print-ruta2", box)?.addEventListener("click", () => printRouteSheet(r, ents));
       qs("#btn-admin-delete-ruta")?.addEventListener("click", async () => {
+        let vr = null;
         try {
           showLoading(true);
-          const vr = await API.adminDeleteRuta({ pin: state.session.pin, idRuta: r.idRuta, verificar: true });
+          vr = await API.adminDeleteRuta({ pin: state.session.pin, idRuta: r.idRuta, verificar: true });
           if (!vr || !vr.ok) throw new Error(vr?.error || "No se pudo verificar la ruta.");
         } catch (e) { toast(e.message || String(e), 5000); return; }
         finally { showLoading(false); }
+        const adv = Array.isArray(vr?.advertencias) ? vr.advertencias : [];
+        const textoPin = adv.length
+          ? `${adv.join("\n")}\n\nSi aun así deseas eliminarla, ingresa tu contraseña: se borrará definitivamente (pedidos, pagos, deudas y movimientos de esta ruta).`
+          : `Se eliminará la ruta ${r.idRuta}${r.hoja ? ` (${r.hoja})` : ""}${r.fecha ? ` del ${r.fecha}` : ""}. Esta acción no se puede deshacer. Ingresa tu contraseña para confirmar.`;
         const pin = await openPinConfirm({
           title: "Eliminar ruta definitivamente",
-          text: `Se eliminará la ruta ${r.idRuta}${r.hoja ? ` (${r.hoja})` : ""}${r.fecha ? ` del ${r.fecha}` : ""}. Esta acción no se puede deshacer. Ingresa tu contraseña para confirmar.`,
+          text: textoPin,
           okLabel: "Sí, eliminar ruta"
         });
         if (!pin) return;
