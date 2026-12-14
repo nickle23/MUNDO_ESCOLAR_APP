@@ -88,6 +88,22 @@
           </div>
         </div>
 
+        <div class="card cal-card" data-cal-scope="rep">
+          <div class="cal-head">
+            <div style="flex:1;min-width:200px">
+              <h3 style="margin:0">Calendario de rutas</h3>
+              <p class="muted small" style="margin:4px 0 0">Los días marcados tienen ruta asignada. Toca un día para ver su ruta.</p>
+            </div>
+            <div class="cal-nav">
+              <button type="button" class="btn btn-light btn-small" data-cal-nav="-1" title="Mes anterior">&#9664;</button>
+              <span class="cal-month-label" id="route-cal-label">—</span>
+              <button type="button" class="btn btn-light btn-small" data-cal-nav="1" title="Mes siguiente">&#9654;</button>
+            </div>
+          </div>
+          <div id="route-calendar" class="cal-grid-wrap"><span class="muted small">Cargando calendario…</span></div>
+          <div class="cal-legend"><span><i class="cal-dot has-route"></i>Hay ruta</span><span><i class="cal-dot has-open"></i>Hay ruta abierta</span><span><i class="cal-dot is-today"></i>Hoy</span><span><i class="cal-dot is-selected"></i>Seleccionada</span></div>
+        </div>
+
         <div class="filters card">
           <label>Filtrar por estado</label>
           <select id="f-estado">
@@ -181,6 +197,21 @@
             </div>
           </div>
         </div>
+        <div class="card cal-card" data-cal-scope="adm">
+          <div class="cal-head">
+            <div style="flex:1;min-width:200px">
+              <h3 style="margin:0">Calendario de rutas</h3>
+              <p class="muted small" style="margin:4px 0 0">Días marcados con rutas (todos los repartidores). Toca un día para cargar sus rutas.</p>
+            </div>
+            <div class="cal-nav">
+              <button type="button" class="btn btn-light btn-small" data-cal-nav="-1" title="Mes anterior">&#9664;</button>
+              <span class="cal-month-label" id="admin-cal-label">—</span>
+              <button type="button" class="btn btn-light btn-small" data-cal-nav="1" title="Mes siguiente">&#9654;</button>
+            </div>
+          </div>
+          <div id="admin-calendar" class="cal-grid-wrap"><span class="muted small">Cargando calendario…</span></div>
+          <div class="cal-legend"><span><i class="cal-dot has-route"></i>Hay ruta</span><span><i class="cal-dot has-open"></i>Hay ruta abierta</span><span><i class="cal-dot is-today"></i>Hoy</span><span><i class="cal-dot is-selected"></i>Seleccionada</span></div>
+        </div>
         <div class="card">
           <div class="detail-head">
             <div style="flex:1;min-width:220px">
@@ -256,6 +287,11 @@
     </section>
 
   </main>
+
+  <footer class="app-footer">
+    <div class="app-footer-brand">© 2027 <strong>TrujiTec Developers</strong> — Derechos Reservados</div>
+    <div class="app-footer-sub">Mundo Escolar · Rutas y Cobranza</div>
+  </footer>
 
   <!-- Detalle de ruta (admin) -->
   <div id="app-modal" class="modal hidden" aria-hidden="true">

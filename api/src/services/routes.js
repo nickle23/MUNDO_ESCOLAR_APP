@@ -189,6 +189,45 @@ export async function listRoutes(params) {
   return { ok: true, rutas: rr.recordset.map(r => ({ idRuta: r.ID_RUTA, fecha: toDateStr(r.FECHA), conductor: r.CONDUCTOR, idUsuario: r.ID_USUARIO, hoja: r.HOJA, estado: r.ESTADO })) };
 }
 
+export async function listRouteDates(params) {
+  const user = await requireAuth(params);
+  const pool = await getPool();
+  const hoy = todayISO();
+  let desde = toDateStr(params.desde || params.fechaDesde) || (hoy.slice(0, 8) + '01');
+  let hasta = toDateStr(params.hasta || params.fechaHasta) || hoy;
+  if (hasta < desde) [desde, hasta] = [hasta, desde];
+  const maxHasta = new Date(desde + 'T12:00:00');
+  maxHasta.setDate(maxHasta.getDate() + 119);
+  const maxHastaStr = toDateStr(maxHasta.toISOString().slice(0, 10));
+  if (hasta > maxHastaStr) hasta = maxHastaStr;
+  const isAdmin = String(user.rol || '').toUpperCase() === 'ADMIN';
+  const req = pool.request()
+    .input('desde', sql.Date, desde)
+    .input('hasta', sql.Date, hasta);
+  let ownFilter = '';
+  if (!isAdmin) {
+    req.input('idUsuario', sql.NVarChar(50), user.id)
+       .input('conductor', sql.NVarChar(150), user.conductorHoja || user.nombre || '');
+    ownFilter = `AND (
+      (ID_USUARIO IS NOT NULL AND LTRIM(RTRIM(ID_USUARIO)) <> '' AND ID_USUARIO=@idUsuario)
+      OR ((ID_USUARIO IS NULL OR LTRIM(RTRIM(ID_USUARIO))='') AND UPPER(LTRIM(RTRIM(CONDUCTOR)))=UPPER(LTRIM(RTRIM(@conductor))))
+    )`;
+  }
+  const r = await req.query(`
+    SELECT CAST(FECHA AS DATE) AS FECHA, COUNT(*) AS TOTAL,
+           SUM(CASE WHEN UPPER(ISNULL(ESTADO,'')) NOT IN ('FINALIZADA','CERRADA') THEN 1 ELSE 0 END) AS ABIERTAS
+    FROM dbo.INDICE_RUTAS
+    WHERE FECHA >= @desde AND FECHA <= @hasta AND UPPER(ISNULL(ESTADO,'')) <> 'ANULADA'
+      ${ownFilter}
+    GROUP BY CAST(FECHA AS DATE)
+    ORDER BY FECHA ASC
+  `);
+  return {
+    ok: true, desde, hasta, esAdmin: isAdmin,
+    fechas: r.recordset.map(x => ({ fecha: toDateStr(x.FECHA), total: Number(x.TOTAL || 0), abiertas: Number(x.ABIERTAS || 0) })).filter(x => x.fecha)
+  };
+}
+
 export async function getRouteById(params) {
   const user = await requireAuth(params);
   const idRuta = String(params.idRuta || params.ruta?.idRuta || '').trim();

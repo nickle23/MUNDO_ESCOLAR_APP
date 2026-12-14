@@ -27,7 +27,14 @@
 html { min-height: 100%; background: var(--bg); }
 body { margin: 0; padding: 0; min-height: 100vh; min-height: 100dvh; font-family: "72", "Segoe UI", Arial, Helvetica, sans-serif; font-size: 14px; line-height: 1.45; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; padding-bottom: env(safe-area-inset-bottom); }
 #app, main, .view { background: transparent; }
-main { min-height: calc(100vh - 64px); min-height: calc(100dvh - 64px); }
+main { min-height: calc(100vh - 64px - 60px); min-height: calc(100dvh - 64px - 60px); }
+.app-footer { text-align: center; padding: 14px 16px calc(14px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); background: var(--card); color: var(--muted); }
+.app-footer-brand { font-size: 13px; font-weight: 600; color: var(--text); }
+.app-footer-sub { font-size: 11px; margin-top: 2px; }
+body.dark .app-footer { background: #1b2733; border-top-color: var(--border-strong); }
+.error:empty { display: none; }
+#view-login:not(.hidden) { display: flex; justify-content: center; align-items: flex-start; padding-top: clamp(12px, 7vh, 64px); }
+#view-login .card { width: min(460px, 100%); }
 
 /* Shell bar */
 .topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; background: #354a5f; color: #ffffff; border-bottom: 3px solid #0a6ed1; }
@@ -388,7 +395,7 @@ body.dark .modal-head { background: #1d3a57; border-bottom-color: #4a6076; }
   .card { padding: 12px; }
 }
 
-@media print { .topbar, .admin-nav, .route-nav, .noprint { display:none !important; } body { background:#fff; } .card { box-shadow:none; border:1px solid #999; } }
+@media print { .topbar, .admin-nav, .route-nav, .noprint, .app-footer { display:none !important; } body { background:#fff; } .card { box-shadow:none; border:1px solid #999; } }
 
 /* Route order badge */
 .route-order-badge{min-width:30px;height:30px;border-radius:999px;background:rgba(10,110,209,.10);color:var(--primary);border:1px solid rgba(10,110,209,.22);display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;flex:0 0 30px;margin-top:2px}
@@ -416,6 +423,34 @@ body.dark .modal-head { background: #1d3a57; border-bottom-color: #4a6076; }
 .modal-subtitle { margin: 2px 0 0; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .modal-panel-form { width: min(1360px, 98vw); }
 .modal-panel-detail { width: min(1640px, 98vw); }
+.modal-panel-wide { width: min(1640px, 98vw); }
+
+/* Calendario de rutas */
+.cal-card { padding: 12px 14px; }
+.cal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.cal-nav { display: flex; align-items: center; gap: 8px; }
+.cal-month-label { font-weight: 700; font-size: 14px; text-transform: capitalize; min-width: 150px; text-align: center; color: var(--text-strong); }
+.cal-grid-wrap { margin-top: 10px; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.cal-dow { text-align: center; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; padding: 2px 0; }
+.cal-day { position: relative; border: 1px solid var(--border); background: var(--card); color: var(--text); border-radius: 8px; min-height: 42px; font-size: 13px; font-weight: 600; padding: 6px 2px 12px; cursor: pointer; }
+.cal-day:hover { border-color: var(--primary); }
+.cal-day.outside { visibility: hidden; }
+.cal-day.weekend { color: var(--muted); }
+.cal-day.has-route { background: var(--primary-soft); border-color: var(--primary); color: var(--primary-dark); }
+.cal-day.has-open { background: var(--primary); border-color: var(--primary); color: #fff; }
+.cal-day.is-today { box-shadow: inset 0 0 0 2px var(--primary); }
+.cal-day.is-selected { outline: 2px solid var(--primary-dark); outline-offset: 1px; }
+.cal-day.has-route.is-selected, .cal-day.has-open.is-selected { outline-color: var(--text-strong); }
+.cal-day .cal-dot { position: absolute; left: 50%; bottom: 5px; transform: translateX(-50%); width: 6px; height: 6px; border-radius: 999px; background: var(--primary); }
+.cal-day.has-open .cal-dot { background: #fff; }
+.cal-legend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 10px; font-size: 11px; color: var(--muted); }
+.cal-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.cal-legend .cal-dot { width: 9px; height: 9px; border-radius: 999px; display: inline-block; background: var(--border); }
+.cal-legend .cal-dot.has-route { background: var(--primary-soft); border: 1px solid var(--primary); }
+.cal-legend .cal-dot.has-open { background: var(--primary); }
+.cal-legend .cal-dot.is-today { background: transparent; border: 2px solid var(--primary); }
+.cal-legend .cal-dot.is-selected { background: var(--primary-dark); }
 .modal-panel-form .modal-body, #detail-modal .modal-body { background: var(--bg); }
 #form-modal-msg { position: sticky; top: 0; z-index: 5; margin: 0 0 10px; }
 #form-modal-msg:empty { display: none; }

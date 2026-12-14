@@ -3,7 +3,7 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import { ok, fail } from './utils.js';
 import { requireAuth } from './services/auth.js';
-import { getRouteToday, listRoutes, getRouteById } from './services/routes.js';
+import { getRouteToday, listRoutes, listRouteDates, getRouteById } from './services/routes.js';
 import { saveEntrega, finalizarRuta } from './services/saveEntrega.js';
 import { getClientDebts, listDeudores, cobrarDeudas } from './services/debts.js';
 import { adminDashboard, adminListRutas, adminRouteDetail, adminDeudas, adminMovimientos, adminListUsuarios, adminSaveUsuario, adminListClientes, adminSaveCliente, adminDeleteCliente, adminDeleteRuta, adminReopenRuta, adminCreateRuta, adminAddEntrega, adminDeleteEntrega, adminReorderEntregas, adminFinalizarRuta, adminListVendedores, adminSaveVendedor } from './services/admin.js';
@@ -74,6 +74,7 @@ async function dispatch(action, params) {
     case 'login': return ok({ usuario: await requireAuth(params) });
     case 'getRouteToday': return await getRouteToday(params);
     case 'listRoutes': return await listRoutes(params);
+    case 'listRouteDates': return await listRouteDates(params);
     case 'getRouteById': return await getRouteById(params);
     case 'saveEntrega': return await saveEntrega(params);
     case 'finalizarRuta': return await finalizarRuta(params);

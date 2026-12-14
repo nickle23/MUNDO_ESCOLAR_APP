@@ -20,6 +20,7 @@
     routeDate: "",
     isAdmin: false,
     admin: { fecha: "", dashboard: null, deudas: [], movimientos: [], section: "dashboard", usuarios: [], vendedores: [], clientes: [] },
+    cal: { rep: { cursor: todayISO().slice(0, 7), map: {} }, adm: { cursor: todayISO().slice(0, 7), map: {} } },
   };
 
   function setView(name) {
@@ -96,6 +97,7 @@
   function logout() {
     state.session = null; state.route = null; state.entregas = []; state.current = null; state.debtsByClient = {}; state.deudores = []; state.puedeCobrarDeudas = false; state.returnTo = "route"; state.debtBackTo = "deudores"; state.routeHistory = []; state.viewingHistory = false; state.activeRouteId = null; state.routeTotals = null; state.rutasHoy = [];
     state.isAdmin = false; state.admin = { fecha: "", dashboard: null, deudas: [], movimientos: [], section: "dashboard", usuarios: [], vendedores: [], clientes: [] };
+    state.cal = { rep: { cursor: todayISO().slice(0, 7), map: {} }, adm: { cursor: todayISO().slice(0, 7), map: {} } };
     closeAllModals();
     try { saveSession(); sessionStorage.removeItem(ROUTE_CACHE_KEY); } catch (e) {}
     const pin = qs("#pin"); if (pin) pin.value = "";
@@ -119,6 +121,7 @@
     state.viewingHistory = String(state.routeDate || state.route?.fecha || todayISO()) !== String(todayISO());
     renderRoute();
     setView("route");
+    loadCalendar("rep");
     if (silent) toast("Ruta actualizada");
   }
 
@@ -1083,6 +1086,58 @@
     else await loadRoute({ fecha: t, idRuta: null, forceToday: true });
   }
 
+  // ===== Calendario de rutas =====
+  function calRange(ym) {
+    const parts = String(ym || "").split("-").map(Number);
+    const now = new Date();
+    const y = parts[0] || now.getFullYear();
+    const m = Math.min(12, Math.max(1, parts[1] || (now.getMonth() + 1)));
+    const mm = String(m).padStart(2, "0");
+    const last = new Date(y, m, 0).getDate();
+    return { desde: `${y}-${mm}-01`, hasta: `${y}-${mm}-${String(last).padStart(2, "0")}`, y, m };
+  }
+  function calShift(ym, delta) {
+    const { y, m } = calRange(ym);
+    const d = new Date(y, m - 1 + delta, 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  }
+  async function loadCalendar(which) {
+    if (!state.session || !state.cal || !state.cal[which]) return;
+    try {
+      const { desde, hasta } = calRange(state.cal[which].cursor);
+      const res = await API.listRouteDates({ pin: state.session.pin, desde, hasta });
+      if (res && res.ok) { state.cal[which].map = {}; (res.fechas || []).forEach(f => { state.cal[which].map[f.fecha] = f; }); }
+    } catch {}
+    renderCalendar(which);
+  }
+  function renderCalendar(which) {
+    const box = qs(which === "rep" ? "#route-calendar" : "#admin-calendar"); if (!box) return;
+    const c = state.cal[which]; if (!c) return;
+    const { y, m } = calRange(c.cursor);
+    const label = new Date(y, m - 1, 1).toLocaleDateString("es-ES", { month: "long", year: "numeric" });
+    const lbl = qs(which === "rep" ? "#route-cal-label" : "#admin-cal-label"); if (lbl) lbl.textContent = label;
+    const selected = which === "rep" ? (qs("#route-date")?.value || state.routeDate || todayISO()) : adminFecha();
+    const today = todayISO();
+    const firstDow = (new Date(y, m - 1, 1).getDay() + 6) % 7;
+    const days = new Date(y, m, 0).getDate();
+    let html = `<div class="cal-grid"><div class="cal-dow">Lun</div><div class="cal-dow">Mar</div><div class="cal-dow">Mié</div><div class="cal-dow">Jue</div><div class="cal-dow">Vie</div><div class="cal-dow">Sáb</div><div class="cal-dow">Dom</div>`;
+    for (let i = 0; i < firstDow; i++) html += `<div class="cal-day outside"></div>`;
+    for (let d = 1; d <= days; d++) {
+      const iso = `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+      const info = c.map[iso];
+      const dow = (new Date(y, m - 1, d).getDay() + 6) % 7;
+      const cls = ["cal-day"];
+      if (info) cls.push(info.abiertas > 0 ? "has-open" : "has-route");
+      if (dow >= 5) cls.push("weekend");
+      if (iso === today) cls.push("is-today");
+      if (iso === selected) cls.push("is-selected");
+      const title = info ? `${iso} · ${info.total} ruta(s)${info.abiertas ? ` (${info.abiertas} abierta(s))` : " (finalizada(s))"}` : `${iso} · Sin rutas`;
+      html += `<button type="button" class="${cls.join(" ")}" data-cal-day="${iso}" title="${esc(title)}" aria-label="${esc(title)}">${d}${info ? `<span class="cal-dot"></span>` : ""}</button>`;
+    }
+    html += `</div>`;
+    box.innerHTML = html;
+  }
+
   // ===== ADMIN =====
   function adminFecha() {
     const el = qs("#admin-fecha");
@@ -1123,6 +1178,7 @@
         const res = await API.adminDashboard({ pin: state.session.pin, fecha: adminFecha() });
         if (!res || !res.ok) throw new Error(res?.error || "No se pudieron cargar las rutas.");
         state.admin.dashboard = res; renderAdminDashboard(res);
+        loadCalendar("adm");
         await Promise.all([loadAdminUsuarios({ silent: true }), loadAdminClientes({ silent: true }), loadAdminVendedores({ silent: true })]);
       }
       if (msg && !opts.silent) { msg.textContent = "Listo."; msg.className = "msg ok"; }
@@ -2458,6 +2514,18 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const hClose = qs("#btn-history-close"); if (hClose) hClose.addEventListener("click", () => backToActiveRoute());
     qsa(".route-nav-btn[data-route-sec]").forEach(btn => btn.addEventListener("click", () => { const sec=btn.getAttribute("data-route-sec"); if(sec==="historial") return loadRouteHistory(); return backToActiveRoute(); }));
     const btnPrintRoute = qs("#btn-print-route"); if (btnPrintRoute) btnPrintRoute.addEventListener("click", () => printRouteSheet(state.route, state.entregas));
+    document.addEventListener("click", (ev) => {
+      const scope = ev.target.closest ? ev.target.closest("[data-cal-scope]") : null; if (!scope) return;
+      const which = scope.getAttribute("data-cal-scope");
+      if (!state.cal || !state.cal[which]) return;
+      const nav = ev.target.closest("[data-cal-nav]");
+      if (nav) { state.cal[which].cursor = calShift(state.cal[which].cursor, Number(nav.getAttribute("data-cal-nav") || 0)); loadCalendar(which); return; }
+      const dayBtn = ev.target.closest("[data-cal-day]");
+      if (!dayBtn) return;
+      const day = dayBtn.getAttribute("data-cal-day"); if (!day) return;
+      if (which === "rep") { const de = qs("#route-date"); if (de) de.value = day; state.routeDate = day; loadRoute({ fecha: day, idRuta: null }); }
+      else { const af = qs("#admin-fecha"); if (af) af.value = day; state.admin.fecha = day; loadAdminSection("rutas"); }
+    });
     const routePicker = qs("#route-picker"); if (routePicker) routePicker.addEventListener("change", async () => { const idRuta = routePicker.value; if (idRuta) await loadRoute({ idRuta, fecha: qs("#route-date")?.value || state.routeDate || todayISO() }); });
     const routeDate = qs("#route-date"); if (routeDate) { routeDate.value = state.routeDate || todayISO(); routeDate.addEventListener("change", async () => { state.routeDate = routeDate.value || todayISO(); await loadRoute({ fecha: state.routeDate, idRuta: null, forceToday: false }); }); }
     const btnRouteToday = qs("#btn-route-today"); if (btnRouteToday) btnRouteToday.addEventListener("click", async () => { const t=todayISO(); const de=qs("#route-date"); if(de) de.value=t; state.routeDate=t; await loadRoute({ fecha:t, idRuta:null, forceToday:true }); });
