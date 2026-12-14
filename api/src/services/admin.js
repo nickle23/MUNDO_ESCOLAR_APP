@@ -9,13 +9,12 @@ function requireAdmin(user) {
 }
 
 function cleanStr(v, max = 200) { return String(v ?? '').trim().slice(0, max); }
-function fmtFechaHoraLima(v) {
+function fmtFechaISO(v) {
+  // La BD del VPS guarda en UTC; se envia el instante en ISO y cada dispositivo lo muestra en su propia zona horaria
   if (!v) return '';
-  const d0 = v instanceof Date ? v : new Date(v);
-  if (isNaN(d0)) return String(v).replace('T', ' ').slice(0, 16);
-  const d = new Date(d0.getTime() - 5 * 60 * 60 * 1000); // El VPS guarda en UTC; Trujillo (Peru) = UTC-5 todo el ano
-  const pad = n => String(n).padStart(2, '0');
-  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+  const d = v instanceof Date ? v : new Date(v);
+  if (isNaN(d)) return String(v);
+  return d.toISOString();
 }
 async function nextId(pool, table, col, prefix, pad = 3) {
   const safeTable = ['USUARIOS','CLIENTES','INDICE_RUTAS','ENTREGAS','VENDEDORES'].includes(table) ? table : null;
@@ -198,7 +197,7 @@ export async function adminMovimientos(params) {
     ORDER BY FECHA_HORA DESC
   `);
   return { ok: true, movimientos: q.recordset.map(r => ({
-    idMovimiento: r.ID_MOVIMIENTO, fechaHora: fmtFechaHoraLima(r.FECHA_HORA), tipo: r.TIPO, idCliente: r.ID_CLIENTE,
+    idMovimiento: r.ID_MOVIMIENTO, fechaHora: fmtFechaISO(r.FECHA_HORA), tipo: r.TIPO, idCliente: r.ID_CLIENTE,
     clienteNombre: r.CLIENTE_NOMBRE, idRuta: r.ID_RUTA, idDeuda: r.ID_DEUDA,
     montoAplicado: round2(toNum(r.MONTO_APLICADO)), efectivo: round2(toNum(r.EFECTIVO)),
     yape: round2(toNum(r.YAPE)), transferencia: round2(toNum(r.TRANSFERENCIA)),
@@ -216,7 +215,7 @@ export async function adminListUsuarios(params) {
   const hasCumple = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','FECHA_CUMPLEANOS') AS c")).recordset[0]?.c != null;
   const hasTel1 = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','TELEFONO') AS c")).recordset[0]?.c != null;
   const hasSes = (await pool.request().query("SELECT OBJECT_ID('dbo.SESIONES_USUARIO','U') AS o")).recordset[0]?.o != null;
-  const fmtDT = fmtFechaHoraLima;
+  const fmtDT = fmtFechaISO;
   const r = await pool.request().query(`
     SELECT ID_USUARIO, NOMBRE, CONDUCTOR_HOJA, PIN, ROL, ACTIVO, PUEDE_COBRAR_DEUDAS, NOTAS
     ${hasTel1?', TELEFONO':''}${hasTel?', TELEFONOS_JSON':''}${hasDir?', DIRECCION':''}${hasDirs?', DIRECCIONES_JSON':''}${hasCumple?', FECHA_CUMPLEANOS':''}

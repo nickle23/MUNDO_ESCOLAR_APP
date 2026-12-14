@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v89"; // Debe coincidir con ping del API (api/src/index.js) y con CACHE en sw.js
+  const APP_VERSION = "v90"; // Debe coincidir con ping del API (api/src/index.js) y con CACHE en sw.js
 
   const state = {
     session: null,
@@ -72,6 +72,14 @@
       if (Date.now() - (c.ts || 0) > 10 * 60 * 1000) return null; // 10 min
       return c.res;
     } catch(e) { return null; }
+  }
+
+  function fmtFechaLocal(v, conSegundos = false) {
+    if (!v) return "";
+    const d = new Date(v);
+    if (isNaN(d)) return String(v).replace("T", " ").slice(0, 19);
+    const p = n => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}${conSegundos ? ":" + p(d.getSeconds()) : ""}`;
   }
 
   function deviceLabel() {
@@ -1822,7 +1830,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       if (box) box.innerHTML = users.map(u => {
         const esYo = state.session && String(state.session.usuario.id || "") === String(u.idUsuario);
         const sesTxt = u.sesionActiva
-          ? `<div class="item-addr">${u.enLinea ? "🟢 En línea" : "🟡 Sesión activa"} · ${esc(u.sesionDispositivo || "Dispositivo")} · desde ${esc(u.sesionConectadaEn || "")}${u.sesionUltimaVez ? ` · última vez ${esc(u.sesionUltimaVez)}` : ""}</div>`
+          ? `<div class="item-addr">${u.enLinea ? "🟢 En línea" : "🟡 Sesión activa"} · ${esc(u.sesionDispositivo || "Dispositivo")} · desde ${esc(fmtFechaLocal(u.sesionConectadaEn))}${u.sesionUltimaVez ? ` · última vez ${esc(fmtFechaLocal(u.sesionUltimaVez))}` : ""}</div>`
           : `<div class="item-addr muted">Sin sesión activa en este momento</div>`;
         return `<div class="item"><div class="item-head"><div><div class="item-name">${esc(u.nombre)} (${esc(u.rol)})${esYo ? " · Tú" : ""}</div><div class="item-addr">ID: ${esc(u.idUsuario)} · PIN: ${esc(u.pin)} · ${u.activo?"Activo":"Inactivo"} ${u.puedeCobrarDeudas?"· Cobra deudas":""}</div>${sesTxt}</div><div class="item-actions"><button class="btn btn-light btn-small" data-edit-user="${esc(u.idUsuario)}">Editar</button>${u.sesionActiva && !esYo ? `<button class="btn btn-danger btn-small" data-kick-user="${esc(u.idUsuario)}">Desconectar</button>` : ""}${!esYo ? `<button class="btn btn-light btn-small" data-toggle-user="${esc(u.idUsuario)}">${u.activo ? "Desactivar" : "Activar"}</button>` : ""}</div></div></div>`;
       }).join("") || '<div class="empty card" style="margin:0">Sin usuarios.</div>';
@@ -2429,7 +2437,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       if (!movs.length) { box.innerHTML = `<div class="empty card" style="margin:0">Sin movimientos.</div>`; return; }
       box.innerHTML = movs.map(m => `
         <div class="item">
-          <div class="item-head"><div><div class="item-name">${esc(m.tipo||"MOV")} · ${esc(m.clienteNombre||m.idCliente||"-")}</div><div class="item-addr">${esc(String(m.fechaHora||"").replace('T',' ').slice(0,19))} · ${esc(m.usuario||"")}</div></div><span class="badge st-PAGADO">${money(m.montoAplicado)}</span></div>
+          <div class="item-head"><div><div class="item-name">${esc(m.tipo||"MOV")} · ${esc(m.clienteNombre||m.idCliente||"-")}</div><div class="item-addr">${esc(fmtFechaLocal(m.fechaHora, true))} · ${esc(m.usuario||"")}</div></div><span class="badge st-PAGADO">${money(m.montoAplicado)}</span></div>
           <div class="item-meta"><div><span class="label">Ef/Yape/Tr:</span> <strong>${money(m.efectivo)} / ${money(m.yape)} / ${money(m.transferencia)}</strong></div><div><span class="label">Resultado:</span> <strong>${esc(m.resultado||"-")}</strong></div></div>
         </div>`).join("");
     } catch (e) { if (box) box.innerHTML = `<span class="msg err">${esc(e.message||String(e))}</span>`; }
