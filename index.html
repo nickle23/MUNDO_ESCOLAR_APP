@@ -35,7 +35,7 @@
       </div>
     </section>
 
-        <section id="view-route" class="view hidden">
+    <section id="view-route" class="view hidden">
       <div class="card">
         <div class="detail-head" style="margin-bottom:0">
           <div style="flex:1">
@@ -121,149 +121,6 @@
       </div>
     </section>
 
-<section id="view-detail" class="view hidden">
-      <div class="card">
-        <div class="detail-head">
-          <button id="btn-back" class="btn-back">&larr; Volver</button>
-          <h2 id="detail-cliente" class="detail-title"></h2>
-        </div>
-        <div id="detail-meta" class="meta"></div>
-        <div class="grid3 mt">
-          <div id="detail-monto-wrap"><div class="label">Monto a cobrar</div><div id="detail-monto" class="value"></div></div>
-          <div id="detail-bultos-wrap"><div class="label">Bultos totales</div><div id="detail-bultos" class="value"></div></div>
-          <div id="detail-estado-wrap"><div class="label">Estado</div><div id="detail-estado" class="value"></div></div>
-        </div>
-      </div>
-
-      <div class="card" id="debts-card">
-        <h3>Estado de deudas</h3>
-        <div id="debt-status-msg" class="msg"></div>
-        <div id="debts-list" class="muted">Cargando...</div>
-      </div>
-
-      <div class="card" id="pago-card">
-        <h3>Pago de esta entrega</h3>
-        <div class="grid3">
-          <div>
-            <label for="p-efectivo">Efectivo (S/)</label>
-            <input id="p-efectivo" type="number" step="0.01" min="0" inputmode="decimal" />
-          </div>
-          <div>
-            <label for="p-yape">Yape (S/)</label>
-            <input id="p-yape" type="number" step="0.01" min="0" inputmode="decimal" />
-          </div>
-          <div>
-            <label for="p-transferencia">Transferencia (S/)</label>
-            <input id="p-transferencia" type="number" step="0.01" min="0" inputmode="decimal" />
-          </div>
-        </div>
-        <div class="calc mt">
-          <div>Monto a cobrar: <strong id="calc-monto">S/ 0.00</strong></div>
-          <div>Total pagado hoy: <strong id="calc-total">S/ 0.00</strong></div>
-          <div>Falta por cobrar: <strong id="calc-saldo" class="text-danger">S/ 0.00</strong></div>
-          <div class="calc-row-input">
-            <label for="p-recibido">Cliente paga con (efectivo)</label>
-            <input id="p-recibido" type="number" step="0.01" min="0" inputmode="decimal" placeholder="Ej: 200" />
-          </div>
-          <div id="calc-vuelto-wrap" class="hidden text-success">Cambio a devolver: <strong id="calc-vuelto">S/ 0.00</strong></div>
-        </div>
-      </div>
-
-      <div class="card" id="credito-card">
-        <h3>Nuevo crédito / deuda (si queda saldo)</h3>
-        <label class="check"><input id="genera-deuda" type="checkbox" /> Registrar saldo pendiente como deuda</label>
-        <div id="credito-fields" class="mt hidden">
-          <label for="vence-deuda">Fecha de vencimiento</label>
-          <input id="vence-deuda" type="date" />
-          <p class="muted small">Se creará/actualizará la deuda en el Maestro con este vencimiento.</p>
-        </div>
-      </div>
-
-      <div class="card" id="cobro-deuda-card">
-        <h3 id="cobro-title">Cobro de deudas anteriores</h3>
-        <p class="muted small" id="cobro-subtitle">Ingresa el pago (Efectivo/Yape/Transferencia). La app lo reparte automáticamente a las deudas más antiguas; si quieres, ajusta el monto de una deuda.</p>
-        <div id="cobro-no-deudas" class="debt-alert ok hidden">CLIENTE NO REGISTRA DEUDAS PENDIENTES</div>
-        <div id="cobro-deuda-body">
-          <div id="cobro-deudas-list" class="muted">Sin deudas pendientes.</div>
-          <div class="grid3 mt">
-            <div>
-              <label for="cd-efectivo">Efectivo (S/)</label>
-              <input id="cd-efectivo" type="number" step="0.01" min="0" inputmode="decimal" />
-            </div>
-            <div>
-              <label for="cd-yape">Yape (S/)</label>
-              <input id="cd-yape" type="number" step="0.01" min="0" inputmode="decimal" />
-            </div>
-            <div>
-              <label for="cd-transferencia">Transferencia (S/)</label>
-              <input id="cd-transferencia" type="number" step="0.01" min="0" inputmode="decimal" />
-            </div>
-          </div>
-          <div class="calc mt">
-            <div>Total a abonar: <strong id="calc-deuda-seleccionado">S/ 0.00</strong></div>
-            <div>Total ingresado: <strong id="calc-cobro-deuda">S/ 0.00</strong></div>
-            <div>Falta por cuadrar: <strong id="calc-deuda-falta">S/ 0.00</strong></div>
-            <div class="calc-row-input">
-              <label for="cd-recibido">Cliente paga con (efectivo)</label>
-              <input id="cd-recibido" type="number" step="0.01" min="0" inputmode="decimal" placeholder="Ej: 20" />
-            </div>
-            <div id="calc-deuda-vuelto-wrap" class="hidden text-success">Cambio a devolver: <strong id="calc-deuda-vuelto">S/ 0.00</strong></div>
-          </div>
-        </div>
-      </div>
-
-      <div class="card" id="obs-card">
-        <h3>Observaciones y estado</h3>
-                <label for="estado-entrega">Estado de entrega</label>
-        <select id="estado-entrega">
-          <option value="PENDIENTE">Pendiente</option>
-          <option value="ENTREGADO">Entregado</option>
-          <option value="PAGADO">Pagado</option>
-          <option value="PARCIAL">Pago parcial</option>
-          <option value="CREDITO">Crédito / Deuda</option>
-          <option value="NO_ENTREGADO">No entregado</option>
-          <option value="REPROGRAMADO">Reprogramado (otro día / cliente ausente)</option>
-          <option value="RECHAZADO">Rechazó pedido (ya no quiere)</option>
-        </select>
-        <div id="reprogramacion-wrap" class="mt hidden">
-          <label for="fecha-reprogramacion">Reprogramar para fecha</label>
-          <input id="fecha-reprogramacion" type="date" />
-          <div class="muted small mt">Al guardar como <strong>Reprogramado</strong>, el pedido se moverá automáticamente a la ruta de esa fecha. Si no existe ruta, se creará automáticamente.</div>
-        </div>
-        <label for="observacion" class="mt">Observación / motivo</label>
-        <textarea id="observacion" rows="3" placeholder="Escribe una observación... (obligatoria si reprogramas o rechazan)"></textarea></div>
-
-
-      <div class="card" id="agregados-card">
-        <div class="detail-head" style="margin-bottom:0">
-          <h3 style="margin:0">Pedido / Agregados (Admin)</h3>
-          <button id="btn-add-agregado" type="button" class="btn-back">+ Agregar ítem</button>
-        </div>
-        <p class="muted small" style="margin:6px 0 0">Edita el pedido original y agrega ítems extra. El total se calcula automáticamente (original + agregados). Luego pulsa <strong>Guardar y sincronizar</strong>.</p>
-        <div id="detail-agregados-info" class="muted small hidden mt"></div>
-        <div id="detail-agregados-breakdown" class="list mt"></div>
-        <div class="grid2 mt">
-          <div><label>Bultos pedido original</label><input id="ag-base-bultos" type="number" step="0.01" min="0" /></div>
-          <div><label>Monto original (S/)</label><input id="ag-base-monto" type="number" step="0.01" min="0" /></div>
-        </div>
-        <div id="agregados-list" class="list" style="margin-top:10px"></div>
-        <div class="totals-grid mt">
-          <div class="totals-cell"><span class="k">Bultos agregados</span><strong id="ag-add-bultos">0</strong></div>
-          <div class="totals-cell"><span class="k">Monto agregados</span><strong id="ag-add-monto">S/ 0.00</strong></div>
-          <div class="totals-cell"><span class="k">Total bultos</span><strong id="ag-total-bultos">0</strong></div>
-          <div class="totals-cell"><span class="k">Total a cobrar</span><strong id="ag-total-monto">S/ 0.00</strong></div>
-        </div>
-      </div>
-      <div class="card hidden" id="detail-agregados-readonly">
-        <h3>Detalle del pedido</h3>
-        <div id="detail-agregados-readonly-body" class="list"></div>
-      </div>
-      <div class="card actions-card">
-        <button id="btn-save" class="btn btn-primary btn-block">Guardar y sincronizar</button>
-        <div id="save-msg" class="msg"></div>
-      </div>
-    </section>
-
     <section id="view-deudores" class="view hidden">
       <div class="card">
         <div class="detail-head">
@@ -282,23 +139,26 @@
 
     <section id="view-admin" class="view hidden">
       <div class="card">
-        <div class="detail-head" style="margin-bottom:0">
-          <div style="flex:1">
+        <div class="detail-head admin-topline" style="margin-bottom:0">
+          <div style="flex:1;min-width:240px">
             <h2 class="detail-title" style="margin:0">Panel administrador</h2>
-            <p class="muted small" style="margin:4px 0 0">Gestiona rutas, clientes, usuarios, deudas y movimientos.</p>
+            <p class="muted small" style="margin:4px 0 0">Gestiona rutas, clientes, usuarios, deudas y movimientos desde un solo lugar.</p>
+          </div>
+          <div class="admin-date-actions">
+            <div class="admin-date-field">
+              <label for="admin-fecha">Fecha de trabajo</label>
+              <input id="admin-fecha" type="date" />
+            </div>
+            <button id="btn-admin-load" class="btn btn-primary" type="button">Cargar datos</button>
           </div>
         </div>
         <div class="admin-nav">
           <button class="admin-nav-btn active" data-admin-sec="dashboard">Resumen</button>
-          <button class="admin-nav-btn" data-admin-sec="rutas">Crear ruta</button>
+          <button class="admin-nav-btn" data-admin-sec="rutas">Rutas</button>
           <button class="admin-nav-btn" data-admin-sec="clientes">Clientes</button>
           <button class="admin-nav-btn" data-admin-sec="usuarios">Usuarios</button>
           <button class="admin-nav-btn" data-admin-sec="deudas">Deudas/Mov.</button>
           <button class="admin-nav-btn" data-admin-sec="vendedores">Vendedores</button>
-        </div>
-        <div class="grid2 mt">
-          <div><label for="admin-fecha">Fecha</label><input id="admin-fecha" type="date" /></div>
-          <div style="display:flex;align-items:flex-end"><button id="btn-admin-load" class="btn btn-primary btn-block">Cargar datos</button></div>
         </div>
         <div id="admin-msg" class="msg"></div>
       </div>
@@ -310,83 +170,66 @@
       </div>
 
       <div id="admin-sec-rutas" class="admin-section hidden">
-        <div class="card" id="admin-create-ruta-card">
-          <div class="detail-head" style="margin-bottom:0"><h3 style="margin:0">Crear ruta</h3></div>
-          <div class="grid2 mt">
-            <div><label>ID Ruta (auto)</label><input id="adm-r-id" placeholder="Automático" readonly /></div>
-            <div><label>Fecha</label><input id="adm-r-fecha" type="date" /></div>
-            <div><label>Repartidor</label><select id="adm-r-usuario"></select></div>
-            <div><label>Hoja/Nombre</label><input id="adm-r-hoja" placeholder="Hoja 1" /></div>
+        <div class="card">
+          <div class="detail-head" style="margin-bottom:0">
+            <div style="flex:1;min-width:240px">
+              <h3 style="margin:0">Gestión de rutas</h3>
+              <p class="muted small" style="margin:4px 0 0">Crea una ruta nueva o abre el detalle para editar pedidos, ordenar e imprimir.</p>
+            </div>
+            <div class="item-actions" style="margin-top:0">
+              <button id="btn-admin-new-ruta" class="btn btn-primary" type="button">+ Nueva ruta</button>
+            </div>
           </div>
-          <div class="mt" style="display:flex;gap:8px;flex-wrap:wrap">
-            <button id="btn-admin-add-entrega" class="btn btn-light" type="button">+ Agregar pedido</button>
-            <button id="btn-admin-clear-ruta" class="btn btn-light" type="button">Limpiar</button>
-            <button id="btn-admin-create-ruta" class="btn btn-primary" type="button">Crear ruta</button>
-          </div>
-          <div id="admin-ruta-msg" class="msg"></div>
         </div>
         <div class="card">
-          <div class="detail-head" style="margin-bottom:0"><h3 style="margin:0">Cliente rápido</h3><button id="btn-admin-toggle-quick-client" type="button" class="btn-back">Mostrar</button></div>
-          <div id="admin-quick-client-body" class="hidden mt">
-            <div class="grid2">
-              <div><label>Nombre</label><input id="adm-qc-nombre" /></div>
-              <div><label>Dirección</label><input id="adm-qc-dir" /></div>
-              <div><label>Zona</label><input id="adm-qc-zona" /></div>
-              <div><label>Teléfono</label><input id="adm-qc-tel" /></div>
+          <div class="detail-head">
+            <div style="flex:1;min-width:220px">
+              <h3 style="margin:0">Rutas de la fecha</h3>
+              <p class="muted small" style="margin:4px 0 0">Abre el detalle para editar pedidos, ordenar o imprimir la hoja de ruta.</p>
             </div>
-            <div class="mt"><button id="btn-admin-quick-save-client" class="btn btn-primary" type="button">Guardar y agregar a ruta</button></div>
-            <div id="admin-quick-client-msg" class="msg"></div>
+            <button id="btn-admin-reload-rutas" class="btn btn-light" type="button">Actualizar</button>
           </div>
+          <div id="admin-rutas-sec" class="list mt"></div>
         </div>
-        <div class="card"><h3>Pedidos de la ruta</h3><div id="admin-ruta-entregas" class="list"></div><div class="mt" style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button id="btn-admin-create-ruta-bottom" class="btn btn-primary" type="button">Crear ruta</button></div></div>
       </div>
 
-            <div id="admin-sec-clientes" class="admin-section hidden">
+      <div id="admin-sec-clientes" class="admin-section hidden">
         <div class="card">
-          <h3>Registrar / editar cliente</h3>
-          <div class="grid2">
-            <div><label>ID Cliente (automático si se deja vacío)</label><input id="adm-c-id" placeholder="Automático" /></div>
-            <div><label>Nombre</label><input id="adm-c-nombre" placeholder="Nombre completo del cliente" /></div>
-            <div><label>Zona</label><input id="adm-c-zona" placeholder="Zona o barrio" /></div>
-            <div><label>Fecha cumpleaños</label><input id="adm-c-cumple" type="date" /></div>
-            <div><label>Vendedor asignado</label><select id="adm-c-vendedor"><option value="">Sin vendedor</option></select></div>
-            <div><label>Activo</label><select id="adm-c-activo"><option value="1">SI</option><option value="0">NO</option></select></div>
-            <div style="grid-column:1/-1"><label>Notas</label><input id="adm-c-notas" placeholder="Opcional" /></div>
+          <div class="detail-head" style="margin-bottom:0">
+            <div style="flex:1;min-width:220px">
+              <h3 style="margin:0">Clientes</h3>
+              <p class="muted small" style="margin:4px 0 0">Busca, edita o agrega clientes a una ruta.</p>
+            </div>
+            <div class="item-actions" style="margin-top:0">
+              <button id="btn-admin-new-cliente" class="btn btn-primary" type="button">+ Nuevo cliente</button>
+            </div>
           </div>
-          <div class="mt"><div class="detail-head" style="margin-bottom:6px"><label style="margin:0">Teléfonos</label><button class="btn-back" type="button" id="btn-adm-c-add-tel">+ Teléfono</button></div><div id="adm-c-tels" class="list"></div></div>
-          <div class="mt"><div class="detail-head" style="margin-bottom:6px"><label style="margin:0">Direcciones</label><button class="btn-back" type="button" id="btn-adm-c-add-dir">+ Dirección</button></div><div id="adm-c-dirs" class="list"></div></div>
-          <div class="mt" style="display:flex;gap:8px"><button id="btn-admin-save-cliente" class="btn btn-primary" type="button">Guardar cliente</button></div>
+          <div class="client-search mt">
+            <input id="adm-c-q" type="search" placeholder="Buscar por nombre, ID, zona o dirección..." />
+            <button id="btn-admin-buscar-cliente" class="btn btn-light" type="button">Buscar</button>
+          </div>
           <div id="admin-clientes-msg" class="msg"></div>
-        </div>
-        <div class="card">
-          <div class="detail-head" style="margin-bottom:0"><h3 style="margin:0">Clientes</h3><div style="display:flex;gap:8px"><input id="adm-c-q" placeholder="Buscar..." /><button id="btn-admin-buscar-cliente" class="btn btn-light" type="button">Buscar</button></div></div>
           <div id="admin-clientes-list" class="list mt"></div>
         </div>
       </div>
 
-<div id="admin-sec-usuarios" class="admin-section hidden">
+      <div id="admin-sec-usuarios" class="admin-section hidden">
         <div class="card">
-          <h3>Registrar / editar usuario</h3>
-          <div class="grid2">
-            <div><label>ID Usuario (automático si se deja vacío)</label><input id="adm-u-id" placeholder="Automático" /></div>
-            <div><label>Nombre completo</label><input id="adm-u-nombre" placeholder="Nombre completo" /></div>
-            <div><label>Nombre en hoja/ruta (conductor)</label><input id="adm-u-conductor" placeholder="Si está vacío, se usa el nombre" /></div>
-            <div><label>PIN de acceso</label><input id="adm-u-pin" inputmode="numeric" /></div>
-            <div><label>Rol</label><select id="adm-u-rol"><option value="REPARTIDOR">REPARTIDOR</option><option value="ADMIN">ADMIN</option></select></div>
-            <div><label>Activo</label><select id="adm-u-activo"><option value="1">SI</option><option value="0">NO</option></select></div>
-            <div><label>Fecha cumpleaños</label><input id="adm-u-cumple" type="date" /></div>
-            <div style="display:flex;align-items:flex-end"><label class="check"><input id="adm-u-pcd" type="checkbox" /> Puede cobrar deudas</label></div>
-            <div style="grid-column:1/-1"><label>Notas</label><input id="adm-u-notas" placeholder="Opcional" /></div>
+          <div class="detail-head" style="margin-bottom:0">
+            <div style="flex:1;min-width:220px">
+              <h3 style="margin:0">Usuarios</h3>
+              <p class="muted small" style="margin:4px 0 0">Repartidores y administradores con su PIN de acceso.</p>
+            </div>
+            <div class="item-actions" style="margin-top:0">
+              <button id="btn-admin-new-user" class="btn btn-primary" type="button">+ Nuevo usuario</button>
+            </div>
           </div>
-          <div class="mt"><div class="detail-head" style="margin-bottom:6px"><label style="margin:0">Teléfonos</label><button class="btn-back" type="button" id="btn-adm-u-add-tel">+ Teléfono</button></div><div id="adm-u-tels" class="list"></div></div>
-          <div class="mt"><div class="detail-head" style="margin-bottom:6px"><label style="margin:0">Direcciones</label><button class="btn-back" type="button" id="btn-adm-u-add-dir">+ Dirección</button></div><div id="adm-u-dirs" class="list"></div></div>
-          <div class="mt"><button id="btn-admin-save-user" class="btn btn-primary" type="button">Guardar usuario</button></div>
           <div id="admin-users-msg" class="msg"></div>
+          <div id="admin-users-list" class="list mt"></div>
         </div>
-        <div class="card"><h3>Usuarios registrados</h3><div id="admin-users-list" class="list"></div></div>
       </div>
 
-<div id="admin-sec-deudas" class="admin-section hidden">
+      <div id="admin-sec-deudas" class="admin-section hidden">
         <div class="card">
           <div class="detail-head"><div><h3 style="margin:0">Deudas pendientes</h3><p class="muted small" style="margin:4px 0 0">Cliente, vendedor, dirección y saldo pendiente.</p></div><button class="btn btn-light" id="btn-print-deudores" type="button">Imprimir deudores</button></div>
           <div id="admin-deudas" class="list mt"></div>
@@ -396,34 +239,366 @@
 
       <div id="admin-sec-vendedores" class="admin-section hidden">
         <div class="card">
-          <h3>Registrar / editar vendedor</h3>
-          <div class="grid2">
-            <div><label>ID Vendedor (auto)</label><input id="adm-v-id" placeholder="Automático si lo dejas vacío" /></div>
-            <div><label>Nombre</label><input id="adm-v-nombre" placeholder="Nombre del vendedor" /></div>
-            <div><label>Fecha cumpleaños</label><input id="adm-v-cumple" type="date" /></div>
-            <div><label>Activo</label><select id="adm-v-activo"><option value="1">SI</option><option value="0">NO</option></select></div>
-            <div style="grid-column:1/-1"><label>Notas</label><input id="adm-v-notas" placeholder="Opcional" /></div>
+          <div class="detail-head" style="margin-bottom:0">
+            <div style="flex:1;min-width:220px">
+              <h3 style="margin:0">Vendedores</h3>
+              <p class="muted small" style="margin:4px 0 0">Asigna vendedores a clientes y pedidos.</p>
+            </div>
+            <div class="item-actions" style="margin-top:0">
+              <button id="btn-admin-reload-vendedores" class="btn btn-light" type="button">Actualizar</button>
+              <button id="btn-admin-new-vendedor" class="btn btn-primary" type="button">+ Nuevo vendedor</button>
+            </div>
           </div>
-          <div class="mt"><div class="detail-head" style="margin-bottom:6px"><label style="margin:0">Teléfonos</label><button class="btn-back" type="button" id="btn-adm-v-add-tel">+ Teléfono</button></div><div id="adm-v-tels" class="list"></div></div>
-          <div class="mt"><div class="detail-head" style="margin-bottom:6px"><label style="margin:0">Direcciones</label><button class="btn-back" type="button" id="btn-adm-v-add-dir">+ Dirección</button></div><div id="adm-v-dirs" class="list"></div></div>
-          <div class="mt" style="display:flex;gap:8px"><button id="btn-admin-save-vendedor" class="btn btn-primary" type="button">Guardar vendedor</button></div>
           <div id="admin-vendedores-msg" class="msg"></div>
+          <div id="admin-vendedores-list" class="list mt"></div>
         </div>
-        <div class="card"><div class="detail-head"><h3 style="margin:0">Vendedores</h3><button class="btn btn-light" id="btn-admin-reload-vendedores" type="button">Actualizar</button></div><div id="admin-vendedores-list" class="list mt"></div></div>
       </div>
     </section>
 
   </main>
 
+  <!-- Detalle de ruta (admin) -->
   <div id="app-modal" class="modal hidden" aria-hidden="true">
     <div class="modal-backdrop" data-modal-close></div>
-    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="app-modal-title">
+    <div class="modal-panel modal-panel-wide" role="dialog" aria-modal="true" aria-labelledby="app-modal-title">
       <div class="modal-head">
-        <h3 id="app-modal-title" class="modal-title">Detalle</h3>
+        <div class="modal-head-text">
+          <h3 id="app-modal-title" class="modal-title">Detalle de ruta</h3>
+          <p id="app-modal-sub" class="modal-subtitle">Pedidos, orden y acciones de la ruta.</p>
+        </div>
         <button type="button" class="btn-back" data-modal-close aria-label="Cerrar">&times; Cerrar</button>
       </div>
       <div class="modal-body">
         <div id="admin-route-detail" class="small"><span class="muted">Selecciona una ruta para ver detalle.</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Formularios de registro / edición -->
+  <div id="form-modal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-form-close></div>
+    <div class="modal-panel modal-panel-form" role="dialog" aria-modal="true" aria-labelledby="form-modal-title">
+      <div class="modal-head">
+        <div class="modal-head-text">
+          <h3 id="form-modal-title" class="modal-title">Registrar</h3>
+          <p id="form-modal-sub" class="modal-subtitle"></p>
+        </div>
+        <button type="button" class="btn-back" data-form-close aria-label="Cerrar">&times; Cerrar</button>
+      </div>
+      <div class="modal-body" id="form-modal-body">
+
+        <div id="form-modal-msg" class="msg" role="status"></div>
+
+        <div id="form-pane-cliente" class="form-pane hidden">
+          <div class="form-section">
+            <div class="form-section-title">Datos del cliente</div>
+            <div class="form-grid">
+              <div class="span2"><label for="adm-c-nombre">Nombre completo *</label><input id="adm-c-nombre" placeholder="Ej: María Fernández" /></div>
+              <div><label for="adm-c-zona">Zona / barrio</label><input id="adm-c-zona" placeholder="Ej: San Juan" /></div>
+              <div><label for="adm-c-cumple">Cumpleaños</label><input id="adm-c-cumple" type="date" /></div>
+              <div><label for="adm-c-vendedor">Vendedor asignado</label><select id="adm-c-vendedor"><option value="">Sin vendedor</option></select></div>
+              <div><label for="adm-c-activo">Estado</label><select id="adm-c-activo"><option value="1">Activo</option><option value="0">Inactivo</option></select></div>
+              <div><label for="adm-c-id">ID (opcional)</label><input id="adm-c-id" placeholder="Automático" /></div>
+              <div class="span2"><label for="adm-c-notas">Notas</label><input id="adm-c-notas" placeholder="Opcional" /></div>
+            </div>
+          </div>
+          <div class="form-section">
+            <div class="form-section-head">
+              <div class="form-section-title" style="margin:0">Teléfonos</div>
+              <button class="btn btn-light btn-small" type="button" id="btn-adm-c-add-tel">+ Añadir teléfono</button>
+            </div>
+            <div id="adm-c-tels" class="list"></div>
+          </div>
+          <div class="form-section">
+            <div class="form-section-head">
+              <div class="form-section-title" style="margin:0">Direcciones</div>
+              <button class="btn btn-light btn-small" type="button" id="btn-adm-c-add-dir">+ Añadir dirección</button>
+            </div>
+            <div id="adm-c-dirs" class="list"></div>
+          </div>
+          <div class="form-actions">
+            <button class="btn btn-light" type="button" id="btn-admin-cancel-cliente">Cancelar</button>
+            <button class="btn btn-primary" type="button" id="btn-admin-save-cliente">Guardar cliente</button>
+          </div>
+        </div>
+
+        <div id="form-pane-usuario" class="form-pane hidden">
+          <div class="form-section">
+            <div class="form-section-title">Datos del usuario</div>
+            <div class="form-grid">
+              <div class="span2"><label for="adm-u-nombre">Nombre completo *</label><input id="adm-u-nombre" placeholder="Ej: Juan Pérez" /></div>
+              <div><label for="adm-u-conductor">Nombre en hoja / ruta</label><input id="adm-u-conductor" placeholder="Si está vacío, se usa el nombre" /></div>
+              <div><label for="adm-u-pin">PIN de acceso *</label><input id="adm-u-pin" inputmode="numeric" autocomplete="off" placeholder="Ej: 1234" /></div>
+              <div><label for="adm-u-rol">Rol</label><select id="adm-u-rol"><option value="REPARTIDOR">Repartidor</option><option value="ADMIN">Administrador</option></select></div>
+              <div><label for="adm-u-activo">Estado</label><select id="adm-u-activo"><option value="1">Activo</option><option value="0">Inactivo</option></select></div>
+              <div><label for="adm-u-cumple">Cumpleaños</label><input id="adm-u-cumple" type="date" /></div>
+              <div><label for="adm-u-id">ID (opcional)</label><input id="adm-u-id" placeholder="Automático" /></div>
+              <div class="span2"><label for="adm-u-notas">Notas</label><input id="adm-u-notas" placeholder="Opcional" /></div>
+              <div class="span-full"><label class="check check-field"><input id="adm-u-pcd" type="checkbox" /> <span>Puede cobrar deudas anteriores</span></label></div>
+            </div>
+          </div>
+          <div class="form-section">
+            <div class="form-section-head">
+              <div class="form-section-title" style="margin:0">Teléfonos</div>
+              <button class="btn btn-light btn-small" type="button" id="btn-adm-u-add-tel">+ Añadir teléfono</button>
+            </div>
+            <div id="adm-u-tels" class="list"></div>
+          </div>
+          <div class="form-section">
+            <div class="form-section-head">
+              <div class="form-section-title" style="margin:0">Direcciones</div>
+              <button class="btn btn-light btn-small" type="button" id="btn-adm-u-add-dir">+ Añadir dirección</button>
+            </div>
+            <div id="adm-u-dirs" class="list"></div>
+          </div>
+          <div class="form-actions">
+            <button class="btn btn-light" type="button" id="btn-admin-cancel-user">Cancelar</button>
+            <button class="btn btn-primary" type="button" id="btn-admin-save-user">Guardar usuario</button>
+          </div>
+        </div>
+
+        <div id="form-pane-vendedor" class="form-pane hidden">
+          <div class="form-section">
+            <div class="form-section-title">Datos del vendedor</div>
+            <div class="form-grid">
+              <div class="span2"><label for="adm-v-nombre">Nombre *</label><input id="adm-v-nombre" placeholder="Ej: Carlos Rojas" /></div>
+              <div><label for="adm-v-cumple">Cumpleaños</label><input id="adm-v-cumple" type="date" /></div>
+              <div><label for="adm-v-activo">Estado</label><select id="adm-v-activo"><option value="1">Activo</option><option value="0">Inactivo</option></select></div>
+              <div><label for="adm-v-id">ID (opcional)</label><input id="adm-v-id" placeholder="Automático" /></div>
+              <div class="span2"><label for="adm-v-notas">Notas</label><input id="adm-v-notas" placeholder="Opcional" /></div>
+            </div>
+          </div>
+          <div class="form-section">
+            <div class="form-section-head">
+              <div class="form-section-title" style="margin:0">Teléfonos</div>
+              <button class="btn btn-light btn-small" type="button" id="btn-adm-v-add-tel">+ Añadir teléfono</button>
+            </div>
+            <div id="adm-v-tels" class="list"></div>
+          </div>
+          <div class="form-section">
+            <div class="form-section-head">
+              <div class="form-section-title" style="margin:0">Direcciones</div>
+              <button class="btn btn-light btn-small" type="button" id="btn-adm-v-add-dir">+ Añadir dirección</button>
+            </div>
+            <div id="adm-v-dirs" class="list"></div>
+          </div>
+          <div class="form-actions">
+            <button class="btn btn-light" type="button" id="btn-admin-cancel-vendedor">Cancelar</button>
+            <button class="btn btn-primary" type="button" id="btn-admin-save-vendedor">Guardar vendedor</button>
+          </div>
+        </div>
+
+        <div id="form-pane-ruta" class="form-pane hidden">
+          <div class="form-section">
+            <div class="form-section-title">Datos de la ruta</div>
+            <div class="form-grid form-grid-cols4">
+              <div><label for="adm-r-usuario">Repartidor *</label><select id="adm-r-usuario"></select></div>
+              <div><label for="adm-r-fecha">Fecha *</label><input id="adm-r-fecha" type="date" /></div>
+              <div><label for="adm-r-hoja">Hoja / nombre</label><input id="adm-r-hoja" placeholder="Ej: Hoja 1" /></div>
+              <div><label for="adm-r-id">ID de ruta (opcional)</label><input id="adm-r-id" placeholder="Automático" readonly /></div>
+            </div>
+          </div>
+          <div class="form-section">
+            <div class="form-section-head">
+              <div style="flex:1;min-width:220px">
+                <div class="form-section-title" style="margin:0">Pedidos de la ruta</div>
+                <p class="muted small" style="margin:2px 0 0">Busca clientes registrados, agrega pedidos o crea un cliente rápido.</p>
+              </div>
+              <div class="item-actions" style="margin-top:0">
+                <button id="btn-admin-add-entrega" class="btn btn-light" type="button">+ Agregar pedido</button>
+                <button id="btn-admin-show-quick-client" class="btn btn-light" type="button">+ Cliente rápido</button>
+              </div>
+            </div>
+            <div id="admin-ruta-entregas" class="list mt"></div>
+            <div id="admin-quick-client-body" class="quick-client hidden">
+              <div class="form-section-head">
+                <div class="form-section-title" style="margin:0">Cliente rápido</div>
+                <button class="btn btn-light btn-small" type="button" id="btn-admin-hide-quick-client">Ocultar</button>
+              </div>
+              <div class="form-grid">
+                <div class="span2"><label for="adm-qc-nombre">Nombre *</label><input id="adm-qc-nombre" placeholder="Nombre del cliente" /></div>
+                <div><label for="adm-qc-tel">Teléfono</label><input id="adm-qc-tel" placeholder="Opcional" /></div>
+                <div class="span2"><label for="adm-qc-dir">Dirección</label><input id="adm-qc-dir" placeholder="Dirección de entrega" /></div>
+                <div><label for="adm-qc-zona">Zona</label><input id="adm-qc-zona" placeholder="Zona o barrio" /></div>
+              </div>
+              <div class="form-actions compact">
+                <button id="btn-admin-quick-save-client" class="btn btn-primary" type="button">Guardar y agregar a ruta</button>
+              </div>
+              <div id="admin-quick-client-msg" class="msg"></div>
+            </div>
+          </div>
+          <div id="admin-ruta-msg" class="msg"></div>
+          <div class="form-actions">
+            <button class="btn btn-light" type="button" id="btn-admin-clear-ruta">Limpiar</button>
+            <button class="btn btn-primary" type="button" id="btn-admin-create-ruta">Crear ruta</button>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- Detalle de pedido (repartidor / admin) -->
+  <div id="detail-modal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-detail-close></div>
+    <div class="modal-panel modal-panel-detail" role="dialog" aria-modal="true" aria-labelledby="detail-modal-title">
+      <div class="modal-head">
+        <div class="modal-head-text">
+          <h3 id="detail-modal-title" class="modal-title">Pedido</h3>
+          <p id="detail-modal-sub" class="modal-subtitle"></p>
+        </div>
+        <button type="button" class="btn-back" data-detail-close aria-label="Cerrar">&times; Cerrar</button>
+      </div>
+      <div class="modal-body" id="detail-modal-body">
+        <div id="view-detail" class="detail-content">
+          <div class="card detail-summary">
+            <h2 id="detail-cliente" class="hidden">Pedido</h2>
+            <div id="detail-meta" class="meta"></div>
+            <div class="grid3 mt">
+              <div id="detail-monto-wrap"><div class="label">Monto a cobrar</div><div id="detail-monto" class="value"></div></div>
+              <div id="detail-bultos-wrap"><div class="label">Bultos totales</div><div id="detail-bultos" class="value"></div></div>
+              <div id="detail-estado-wrap"><div class="label">Estado</div><div id="detail-estado" class="value"></div></div>
+            </div>
+          </div>
+
+          <div id="debt-permission-msg" class="debt-alert err hidden"></div>
+
+          <div class="detail-cols">
+            <div class="detail-col">
+              <div class="card" id="debts-card">
+                <h3>Estado de deudas</h3>
+                <div id="debt-status-msg" class="msg"></div>
+                <div id="debts-list" class="muted">Cargando...</div>
+              </div>
+
+              <div class="card" id="pago-card">
+                <h3>Pago de esta entrega</h3>
+                <div class="grid3">
+                  <div>
+                    <label for="p-efectivo">Efectivo (S/)</label>
+                    <input id="p-efectivo" type="number" step="0.01" min="0" inputmode="decimal" />
+                  </div>
+                  <div>
+                    <label for="p-yape">Yape (S/)</label>
+                    <input id="p-yape" type="number" step="0.01" min="0" inputmode="decimal" />
+                  </div>
+                  <div>
+                    <label for="p-transferencia">Transferencia (S/)</label>
+                    <input id="p-transferencia" type="number" step="0.01" min="0" inputmode="decimal" />
+                  </div>
+                </div>
+                <div class="calc mt">
+                  <div>Monto a cobrar: <strong id="calc-monto">S/ 0.00</strong></div>
+                  <div>Total pagado hoy: <strong id="calc-total">S/ 0.00</strong></div>
+                  <div>Falta por cobrar: <strong id="calc-saldo" class="text-danger">S/ 0.00</strong></div>
+                  <div class="calc-row-input">
+                    <label for="p-recibido">Cliente paga con (efectivo)</label>
+                    <input id="p-recibido" type="number" step="0.01" min="0" inputmode="decimal" placeholder="Ej: 200" />
+                  </div>
+                  <div id="calc-vuelto-wrap" class="hidden text-success">Cambio a devolver: <strong id="calc-vuelto">S/ 0.00</strong></div>
+                </div>
+              </div>
+
+              <div class="card" id="credito-card">
+                <h3>Nuevo crédito / deuda (si queda saldo)</h3>
+                <label class="check"><input id="genera-deuda" type="checkbox" /> Registrar saldo pendiente como deuda</label>
+                <div id="credito-fields" class="mt hidden">
+                  <label for="vence-deuda">Fecha de vencimiento</label>
+                  <input id="vence-deuda" type="date" />
+                  <p class="muted small">Se creará/actualizará la deuda en el Maestro con este vencimiento.</p>
+                </div>
+              </div>
+
+              <div class="card" id="cobro-deuda-card">
+                <h3 id="cobro-title">Cobro de deudas anteriores</h3>
+                <p class="muted small" id="cobro-subtitle">Ingresa el pago (Efectivo/Yape/Transferencia). La app lo reparte automáticamente a las deudas más antiguas; si quieres, ajusta el monto de una deuda.</p>
+                <div id="cobro-no-deudas" class="debt-alert ok hidden">CLIENTE NO REGISTRA DEUDAS PENDIENTES</div>
+                <div id="cobro-deuda-body">
+                  <div id="cobro-deudas-list" class="muted">Sin deudas pendientes.</div>
+                  <div class="grid3 mt">
+                    <div>
+                      <label for="cd-efectivo">Efectivo (S/)</label>
+                      <input id="cd-efectivo" type="number" step="0.01" min="0" inputmode="decimal" />
+                    </div>
+                    <div>
+                      <label for="cd-yape">Yape (S/)</label>
+                      <input id="cd-yape" type="number" step="0.01" min="0" inputmode="decimal" />
+                    </div>
+                    <div>
+                      <label for="cd-transferencia">Transferencia (S/)</label>
+                      <input id="cd-transferencia" type="number" step="0.01" min="0" inputmode="decimal" />
+                    </div>
+                  </div>
+                  <div class="calc mt">
+                    <div>Total a abonar: <strong id="calc-deuda-seleccionado">S/ 0.00</strong></div>
+                    <div>Total ingresado: <strong id="calc-cobro-deuda">S/ 0.00</strong></div>
+                    <div>Falta por cuadrar: <strong id="calc-deuda-falta">S/ 0.00</strong></div>
+                    <div class="calc-row-input">
+                      <label for="cd-recibido">Cliente paga con (efectivo)</label>
+                      <input id="cd-recibido" type="number" step="0.01" min="0" inputmode="decimal" placeholder="Ej: 20" />
+                    </div>
+                    <div id="calc-deuda-vuelto-wrap" class="hidden text-success">Cambio a devolver: <strong id="calc-deuda-vuelto">S/ 0.00</strong></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="detail-col">
+              <div class="card" id="obs-card">
+                <h3>Observaciones y estado</h3>
+                <label for="estado-entrega">Estado de entrega</label>
+                <select id="estado-entrega">
+                  <option value="PENDIENTE">Pendiente</option>
+                  <option value="ENTREGADO">Entregado</option>
+                  <option value="PAGADO">Pagado</option>
+                  <option value="PARCIAL">Pago parcial</option>
+                  <option value="CREDITO">Crédito / Deuda</option>
+                  <option value="NO_ENTREGADO">No entregado</option>
+                  <option value="REPROGRAMADO">Reprogramado (otro día / cliente ausente)</option>
+                  <option value="RECHAZADO">Rechazó pedido (ya no quiere)</option>
+                </select>
+                <div id="reprogramacion-wrap" class="mt hidden">
+                  <label for="fecha-reprogramacion">Reprogramar para fecha</label>
+                  <input id="fecha-reprogramacion" type="date" />
+                  <div class="muted small mt">Al guardar como <strong>Reprogramado</strong>, el pedido se moverá automáticamente a la ruta de esa fecha. Si no existe ruta, se creará automáticamente.</div>
+                </div>
+                <label for="observacion" class="mt">Observación / motivo</label>
+                <textarea id="observacion" rows="3" placeholder="Escribe una observación... (obligatoria si reprogramas o rechazan)"></textarea>
+              </div>
+
+              <div class="card" id="agregados-card">
+                <div class="detail-head" style="margin-bottom:0">
+                  <h3 style="margin:0">Pedido / Agregados (Admin)</h3>
+                  <button id="btn-add-agregado" type="button" class="btn-back">+ Agregar ítem</button>
+                </div>
+                <p class="muted small" style="margin:6px 0 0">Edita el pedido original y agrega ítems extra. El total se calcula automáticamente (original + agregados). Luego pulsa <strong>Guardar y sincronizar</strong>.</p>
+                <div id="detail-agregados-info" class="muted small hidden mt"></div>
+                <div id="detail-agregados-breakdown" class="list mt"></div>
+                <div class="grid2 mt">
+                  <div><label>Bultos pedido original</label><input id="ag-base-bultos" type="number" step="0.01" min="0" /></div>
+                  <div><label>Monto original (S/)</label><input id="ag-base-monto" type="number" step="0.01" min="0" /></div>
+                </div>
+                <div id="agregados-list" class="list" style="margin-top:10px"></div>
+                <div class="totals-grid mt">
+                  <div class="totals-cell"><span class="k">Bultos agregados</span><strong id="ag-add-bultos">0</strong></div>
+                  <div class="totals-cell"><span class="k">Monto agregados</span><strong id="ag-add-monto">S/ 0.00</strong></div>
+                  <div class="totals-cell"><span class="k">Total bultos</span><strong id="ag-total-bultos">0</strong></div>
+                  <div class="totals-cell"><span class="k">Total a cobrar</span><strong id="ag-total-monto">S/ 0.00</strong></div>
+                </div>
+              </div>
+
+              <div class="card hidden" id="detail-agregados-readonly">
+                <h3>Detalle del pedido</h3>
+                <div id="detail-agregados-readonly-body" class="list"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card actions-card detail-actions">
+            <button id="btn-save" class="btn btn-primary btn-block">Guardar y sincronizar</button>
+            <div id="save-msg" class="msg"></div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
