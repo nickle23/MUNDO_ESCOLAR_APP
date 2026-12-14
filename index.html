@@ -307,11 +307,10 @@
         <div class="card"><h3>Resumen</h3><div id="admin-summary" class="summary"></div></div>
         <div id="admin-totals" class="card hidden"></div>
         <div class="card"><h3>Rutas del día</h3><div id="admin-rutas" class="list"></div></div>
-        <div class="card"><h3>Detalle de ruta</h3><div id="admin-route-detail" class="muted small">Selecciona una ruta para ver detalle.</div></div>
       </div>
 
       <div id="admin-sec-rutas" class="admin-section hidden">
-        <div class="card">
+        <div class="card" id="admin-create-ruta-card">
           <div class="detail-head" style="margin-bottom:0"><h3 style="margin:0">Crear ruta</h3></div>
           <div class="grid2 mt">
             <div><label>ID Ruta (auto)</label><input id="adm-r-id" placeholder="Automático" readonly /></div>
@@ -347,12 +346,12 @@
           <h3>Registrar / editar cliente</h3>
           <div class="grid2">
             <div><label>ID Cliente (automático si se deja vacío)</label><input id="adm-c-id" placeholder="Automático" /></div>
-            <div><label>Nombre</label><input id="adm-c-nombre" /></div>
-            <div><label>Zona</label><input id="adm-c-zona" /></div>
+            <div><label>Nombre</label><input id="adm-c-nombre" placeholder="Nombre completo del cliente" /></div>
+            <div><label>Zona</label><input id="adm-c-zona" placeholder="Zona o barrio" /></div>
             <div><label>Fecha cumpleaños</label><input id="adm-c-cumple" type="date" /></div>
             <div><label>Vendedor asignado</label><select id="adm-c-vendedor"><option value="">Sin vendedor</option></select></div>
             <div><label>Activo</label><select id="adm-c-activo"><option value="1">SI</option><option value="0">NO</option></select></div>
-            <div style="grid-column:1/-1"><label>Notas</label><input id="adm-c-notas" /></div>
+            <div style="grid-column:1/-1"><label>Notas</label><input id="adm-c-notas" placeholder="Opcional" /></div>
           </div>
           <div class="mt"><div class="detail-head" style="margin-bottom:6px"><label style="margin:0">Teléfonos</label><button class="btn-back" type="button" id="btn-adm-c-add-tel">+ Teléfono</button></div><div id="adm-c-tels" class="list"></div></div>
           <div class="mt"><div class="detail-head" style="margin-bottom:6px"><label style="margin:0">Direcciones</label><button class="btn-back" type="button" id="btn-adm-c-add-dir">+ Dirección</button></div><div id="adm-c-dirs" class="list"></div></div>
@@ -370,14 +369,14 @@
           <h3>Registrar / editar usuario</h3>
           <div class="grid2">
             <div><label>ID Usuario (automático si se deja vacío)</label><input id="adm-u-id" placeholder="Automático" /></div>
-            <div><label>Nombre completo</label><input id="adm-u-nombre" /></div>
+            <div><label>Nombre completo</label><input id="adm-u-nombre" placeholder="Nombre completo" /></div>
             <div><label>Nombre en hoja/ruta (conductor)</label><input id="adm-u-conductor" placeholder="Si está vacío, se usa el nombre" /></div>
             <div><label>PIN de acceso</label><input id="adm-u-pin" inputmode="numeric" /></div>
             <div><label>Rol</label><select id="adm-u-rol"><option value="REPARTIDOR">REPARTIDOR</option><option value="ADMIN">ADMIN</option></select></div>
             <div><label>Activo</label><select id="adm-u-activo"><option value="1">SI</option><option value="0">NO</option></select></div>
             <div><label>Fecha cumpleaños</label><input id="adm-u-cumple" type="date" /></div>
             <div style="display:flex;align-items:flex-end"><label class="check"><input id="adm-u-pcd" type="checkbox" /> Puede cobrar deudas</label></div>
-            <div style="grid-column:1/-1"><label>Notas</label><input id="adm-u-notas" /></div>
+            <div style="grid-column:1/-1"><label>Notas</label><input id="adm-u-notas" placeholder="Opcional" /></div>
           </div>
           <div class="mt"><div class="detail-head" style="margin-bottom:6px"><label style="margin:0">Teléfonos</label><button class="btn-back" type="button" id="btn-adm-u-add-tel">+ Teléfono</button></div><div id="adm-u-tels" class="list"></div></div>
           <div class="mt"><div class="detail-head" style="margin-bottom:6px"><label style="margin:0">Direcciones</label><button class="btn-back" type="button" id="btn-adm-u-add-dir">+ Dirección</button></div><div id="adm-u-dirs" class="list"></div></div>
@@ -400,10 +399,10 @@
           <h3>Registrar / editar vendedor</h3>
           <div class="grid2">
             <div><label>ID Vendedor (auto)</label><input id="adm-v-id" placeholder="Automático si lo dejas vacío" /></div>
-            <div><label>Nombre</label><input id="adm-v-nombre" /></div>
+            <div><label>Nombre</label><input id="adm-v-nombre" placeholder="Nombre del vendedor" /></div>
             <div><label>Fecha cumpleaños</label><input id="adm-v-cumple" type="date" /></div>
             <div><label>Activo</label><select id="adm-v-activo"><option value="1">SI</option><option value="0">NO</option></select></div>
-            <div style="grid-column:1/-1"><label>Notas</label><input id="adm-v-notas" /></div>
+            <div style="grid-column:1/-1"><label>Notas</label><input id="adm-v-notas" placeholder="Opcional" /></div>
           </div>
           <div class="mt"><div class="detail-head" style="margin-bottom:6px"><label style="margin:0">Teléfonos</label><button class="btn-back" type="button" id="btn-adm-v-add-tel">+ Teléfono</button></div><div id="adm-v-tels" class="list"></div></div>
           <div class="mt"><div class="detail-head" style="margin-bottom:6px"><label style="margin:0">Direcciones</label><button class="btn-back" type="button" id="btn-adm-v-add-dir">+ Dirección</button></div><div id="adm-v-dirs" class="list"></div></div>
@@ -415,6 +414,19 @@
     </section>
 
   </main>
+
+  <div id="app-modal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-modal-close></div>
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="app-modal-title">
+      <div class="modal-head">
+        <h3 id="app-modal-title" class="modal-title">Detalle</h3>
+        <button type="button" class="btn-back" data-modal-close aria-label="Cerrar">&times; Cerrar</button>
+      </div>
+      <div class="modal-body">
+        <div id="admin-route-detail" class="muted small">Selecciona una ruta para ver detalle.</div>
+      </div>
+    </div>
+  </div>
 
   <div id="toast" class="toast hidden"></div>
   <div id="loading" class="loading hidden"><div class="spinner"></div><div>Cargando...</div></div>
