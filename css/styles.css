@@ -544,3 +544,36 @@ body.dark .modal-subtitle { color: var(--muted); }
   .item-name { font-size: 14px; }
   .form-section { padding: 10px 10px; }
 }
+
+/* ===== Alineacion total responsive (pantalla completa, sin botones sueltos) ===== */
+.route-date-actions { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; }
+#view-admin .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px; margin-top: 4px; }
+#view-admin .sum-item { text-align: center; border: 1px solid var(--border); border-radius: 8px; padding: 10px 6px; background: var(--card); min-width: 0; }
+#view-admin .sum-item .n { font-size: 19px; font-weight: 800; color: var(--text-strong); line-height: 1.2; }
+#view-admin .sum-item .t { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+#view-admin #admin-sec-dashboard { display: block; }
+#view-admin #admin-sec-dashboard > .card { margin-bottom: 12px; }
+#admin-rutas { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 10px; }
+#admin-totals .totals-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#admin-rutas .item { margin: 0; }
+@media (max-width: 980px) {
+  #view-admin #admin-sec-deudas { display: block; }
+  #view-admin #admin-sec-deudas > .card { margin-bottom: 12px; }
+}
+@media (max-width: 760px) {
+  .admin-nav { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); flex-wrap: nowrap; overflow: visible; }
+  .admin-nav-btn, .route-nav-btn { white-space: normal; overflow-wrap: anywhere; text-align: center; padding: 9px 3px; font-size: 11.5px; min-width: 0; line-height: 1.25; }
+}
+@media (max-width: 640px) {
+  main { padding: 10px; }
+  .route-date-row { flex-direction: column; align-items: stretch; }
+  .route-date-row > div { min-width: 0; width: 100%; }
+  .route-date-row input[type=date] { max-width: none; width: 100%; }
+  .route-date-actions { display: grid; grid-template-columns: 1fr 1fr 1fr; width: 100%; }
+  .route-date-actions .btn { width: 100%; padding-left: 4px; padding-right: 4px; font-size: 12.5px; }
+  #view-route #route-sec-hoy > #list { grid-template-columns: 1fr; }
+  .form-actions { justify-content: stretch; }
+  .form-actions .actions-left { margin-right: 0; width: 100%; }
+  .form-actions .actions-left .btn { flex: 1 1 0; }
+  .form-actions > .btn { flex: 1 1 0; }
+}
