@@ -433,7 +433,7 @@ body.dark .modal-head { background: #1d3a57; border-bottom-color: #4a6076; }
 .cal-grid-wrap { margin-top: 10px; }
 .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
 .cal-dow { text-align: center; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; padding: 2px 0; }
-.cal-day { position: relative; border: 1px solid var(--border); background: var(--card); color: var(--text); border-radius: 8px; min-height: 42px; font-size: 13px; font-weight: 600; padding: 6px 2px 12px; cursor: pointer; }
+.cal-day { position: relative; border: 1px solid var(--border); background: var(--card); color: var(--text); border-radius: 8px; min-height: 38px; font-size: 13px; font-weight: 600; padding: 5px 2px 11px; cursor: pointer; }
 .cal-day:hover { border-color: var(--primary); }
 .cal-day.outside { visibility: hidden; }
 .cal-day.weekend { color: var(--muted); }
@@ -521,6 +521,8 @@ body.dark .modal-subtitle { color: var(--muted); }
 .modal-panel-pin { width: min(520px, 94vw); height: auto; max-height: 92vh; max-height: 92dvh; }
 #pin-modal-text { white-space: pre-line; }
 #pin-modal { z-index: 90; }
+.modal-panel-cal { width: min(560px, 94vw); height: auto; max-height: 92vh; max-height: 92dvh; }
+#cal-modal { z-index: 80; }
 #pin-confirm-input { font-size: 16px; }
 
 /* Compacto para celulares pequeños: todo encaja sin escrollear de más */

@@ -11,7 +11,7 @@ import { adminDashboard, adminListRutas, adminRouteDetail, adminDeudas, adminMov
 dotenv.config();
 
 // Debe coincidir con APP_VERSION en js/app.js y con CACHE en sw.js (subir los tres juntos en cada release)
-const APP_VERSION = 'v91';
+const APP_VERSION = 'v92';
 
 const app = express();
 app.set('trust proxy', 1);

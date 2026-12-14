@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v91"; // Debe coincidir con ping del API (api/src/index.js) y con CACHE en sw.js
+  const APP_VERSION = "v92"; // Debe coincidir con ping del API (api/src/index.js) y con CACHE en sw.js
 
   const state = {
     session: null,
@@ -99,18 +99,39 @@
     } catch (e) { return "Dispositivo"; }
   }
 
-  let _ultimaUbicacionTs = 0;
-  function capturarUbicacionYEnviar(force = false) {
-    if (!navigator.geolocation || !state.session || !state.session.pin) return;
-    const ahora = Date.now();
-    if (!force && ahora - _ultimaUbicacionTs < 4 * 60 * 1000) return;
-    _ultimaUbicacionTs = ahora;
+  let _watchId = null;
+  let _ultimaGeoReportada = null;
+  function distanciaMetros(lat1, lon1, lat2, lon2) {
+    const R = 6371000, rad = Math.PI / 180;
+    const dLat = (lat2 - lat1) * rad, dLon = (lon2 - lon1) * rad;
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+  }
+  function detenerSeguimiento() {
+    if (_watchId != null && navigator.geolocation) { try { navigator.geolocation.clearWatch(_watchId); } catch (e) {} }
+    _watchId = null;
+    _ultimaGeoReportada = null;
+  }
+  function iniciarSeguimientoTiempoReal() {
+    detenerSeguimiento();
+    if (!navigator.geolocation || !state.session) return;
     try {
-      navigator.geolocation.getCurrentPosition(pos => {
+      _watchId = navigator.geolocation.watchPosition(pos => {
         if (!state.session) return;
         const c = pos.coords || {};
-        API.reportarUbicacion({ pin: state.session.pin, latitud: c.latitude, longitud: c.longitude, precision: Math.round(c.accuracy || 0) }).catch(() => {});
-      }, () => {}, { maximumAge: 4 * 60 * 1000, timeout: 12000, enableHighAccuracy: false });
+        const lat = c.latitude, lon = c.longitude;
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+        const ahora = Date.now();
+        let enviar = !_ultimaGeoReportada;
+        if (!enviar) {
+          const dist = distanciaMetros(_ultimaGeoReportada.lat, _ultimaGeoReportada.lon, lat, lon);
+          enviar = dist >= 30 || (ahora - _ultimaGeoReportada.ts >= 60000);
+        }
+        if (enviar) {
+          _ultimaGeoReportada = { lat, lon, ts: ahora };
+          API.reportarUbicacion({ pin: state.session.pin, latitud: lat, longitud: lon, precision: Math.round(c.accuracy || 0) }).catch(() => {});
+        }
+      }, () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
     } catch (e) {}
   }
 
@@ -126,7 +147,7 @@
       state.puedeCobrarDeudas = !!(res.usuario && res.usuario.puedeCobrarDeudas);
       state.isAdmin = String(res.usuario?.rol || "").toUpperCase() === "ADMIN";
       saveSession();
-      capturarUbicacionYEnviar(true);
+      iniciarSeguimientoTiempoReal();
       if (state.isAdmin) await loadAdminDashboard();
       else await loadRoute();
     } catch (e) {
@@ -137,6 +158,7 @@
   }
 
   function logout() {
+    detenerSeguimiento();
     state.session = null; state.route = null; state.entregas = []; state.current = null; state.debtsByClient = {}; state.deudores = []; state.puedeCobrarDeudas = false; state.returnTo = "route"; state.debtBackTo = "deudores"; state.routeHistory = []; state.viewingHistory = false; state.activeRouteId = null; state.routeTotals = null; state.rutasHoy = [];
     state.isAdmin = false; state.admin = { fecha: "", dashboard: null, deudas: [], movimientos: [], section: "dashboard", usuarios: [], vendedores: [], clientes: [] };
     state.cal = { rep: { cursor: todayISO().slice(0, 7), map: {} }, adm: { cursor: todayISO().slice(0, 7), map: {} } };
@@ -1161,11 +1183,11 @@
     renderCalendar(which);
   }
   function renderCalendar(which) {
-    const box = qs(which === "rep" ? "#route-calendar" : "#admin-calendar"); if (!box) return;
+    const box = qs("#cal-modal-grid"); if (!box) return;
     const c = state.cal[which]; if (!c) return;
     const { y, m } = calRange(c.cursor);
     const label = new Date(y, m - 1, 1).toLocaleDateString("es-ES", { month: "long", year: "numeric" });
-    const lbl = qs(which === "rep" ? "#route-cal-label" : "#admin-cal-label"); if (lbl) lbl.textContent = label;
+    const lbl = qs("#cal-modal-label"); if (lbl) lbl.textContent = label;
     const selected = which === "rep" ? (qs("#route-date")?.value || state.routeDate || todayISO()) : adminFecha();
     const today = todayISO();
     const firstDow = (new Date(y, m - 1, 1).getDay() + 6) % 7;
@@ -1187,6 +1209,17 @@
     html += `</div>`;
     box.innerHTML = html;
   }
+
+  function openCalendar(which) {
+    if (!state.session || !state.cal || !state.cal[which]) return;
+    state.calScope = which;
+    const sel = which === "rep" ? (qs("#route-date")?.value || state.routeDate || todayISO()) : adminFecha();
+    state.cal[which].cursor = String(sel || todayISO()).slice(0, 7);
+    const sub = qs("#cal-modal-sub"); if (sub) sub.textContent = which === "rep" ? "Tus rutas asignadas · toca un día para verlo" : "Todas las rutas · toca un día para cargarlo";
+    showLayer("cal-modal");
+    loadCalendar(which);
+  }
+  function closeCalModal() { hideLayer("cal-modal"); }
 
   // ===== ADMIN =====
   function adminFecha() {
@@ -1436,12 +1469,13 @@
   }
   function closeTopModal() {
     if (isLayerOpen("pin-modal")) return closePinModal(null);
+    if (isLayerOpen("cal-modal")) return closeCalModal();
     if (isLayerOpen("detail-modal")) return closeDetailModal();
     if (isLayerOpen("form-modal")) return closeFormModal();
     if (isLayerOpen("app-modal")) return closeModal();
   }
   function closeAllModals() {
-    hideLayer("app-modal"); hideLayer("form-modal"); hideLayer("detail-modal");
+    hideLayer("app-modal"); hideLayer("form-modal"); hideLayer("detail-modal"); hideLayer("cal-modal");
     closePinModal(null);
     const vd = qs("#view-detail"); if (vd) vd.classList.add("hidden");
   }
@@ -2603,6 +2637,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     qsa("[data-form-close]").forEach(el => el.addEventListener("click", closeFormModal));
     qsa("[data-detail-close]").forEach(el => el.addEventListener("click", () => closeDetailModal()));
     qsa("[data-pin-close]").forEach(el => el.addEventListener("click", () => closePinModal(null)));
+    qsa("[data-cal-close]").forEach(el => el.addEventListener("click", () => closeCalModal()));
     qs("#btn-pin-ok")?.addEventListener("click", pinModalSubmit);
     qs("#pin-confirm-input")?.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); pinModalSubmit(); } });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && anyModalOpen()) { e.preventDefault(); closeTopModal(); } });
@@ -2664,12 +2699,16 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     qsa(".route-nav-btn[data-route-sec]").forEach(btn => btn.addEventListener("click", () => { const sec=btn.getAttribute("data-route-sec"); if(sec==="historial") return loadRouteHistory(); return backToActiveRoute(); }));
     const btnPrintRoute = qs("#btn-print-route"); if (btnPrintRoute) btnPrintRoute.addEventListener("click", () => printRouteSheet(state.route, state.entregas));
     document.addEventListener("click", (ev) => {
-      const scope = ev.target.closest ? ev.target.closest("[data-cal-scope]") : null; if (!scope) return;
-      const which = scope.getAttribute("data-cal-scope");
+      const openBtn = ev.target.closest ? ev.target.closest("[data-cal-open]") : null;
+      if (openBtn) { openCalendar(openBtn.getAttribute("data-cal-open") === "adm" ? "adm" : "rep"); return; }
+      const inCal = ev.target.closest ? ev.target.closest("#cal-modal") : null;
+      if (!inCal) return;
+      const which = state.calScope || "rep";
       if (!state.cal || !state.cal[which]) return;
       const todayBtn = ev.target.closest("[data-cal-today]");
       if (todayBtn) {
         const t = todayISO(); state.cal[which].cursor = t.slice(0, 7);
+        closeCalModal();
         if (which === "rep") { const de = qs("#route-date"); if (de) de.value = t; state.routeDate = t; loadRoute({ fecha: t, idRuta: null }); }
         else { const af = qs("#admin-fecha"); if (af) af.value = t; state.admin.fecha = t; loadAdminSection("rutas"); }
         return;
@@ -2679,6 +2718,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       const dayBtn = ev.target.closest("[data-cal-day]");
       if (!dayBtn) return;
       const day = dayBtn.getAttribute("data-cal-day"); if (!day) return;
+      closeCalModal();
       if (which === "rep") { const de = qs("#route-date"); if (de) de.value = day; state.routeDate = day; loadRoute({ fecha: day, idRuta: null }); }
       else { const af = qs("#admin-fecha"); if (af) af.value = day; state.admin.fecha = day; loadAdminSection("rutas"); }
     });
@@ -2725,8 +2765,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     checkAppVersion();
     setInterval(checkAppVersion, 60 * 1000);
     window.addEventListener("focus", checkAppVersion);
-    setInterval(() => capturarUbicacionYEnviar(), 5 * 60 * 1000);
-    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") capturarUbicacionYEnviar(); });
+    setInterval(() => { if (state.isAdmin && state.session && !qs("#view-admin")?.classList.contains("hidden") && state.admin.section === "usuarios" && !isLayerOpen("form-modal")) loadAdminUsuarios({ silent: true }); }, 60000);
     const verEl = qs("#app-version"); if (verEl) verEl.textContent = APP_VERSION;
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("sw.js").then((reg) => {
@@ -2779,7 +2818,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveScrollPos(); });
     const savedMe = (() => { try { return JSON.parse(sessionStorage.getItem("me_scroll") || "null"); } catch (e) { return null; } })();
     if (state.session && state.session.pin && state.session.usuario && state.session.usuario.token) {
-      capturarUbicacionYEnviar(true);
+      iniciarSeguimientoTiempoReal();
       if (state.isAdmin) { if (savedMe && savedMe.view === "admin" && savedMe.admSec) state.admin.section = savedMe.admSec; loadAdminDashboard(); }
       else loadRoute();
     } else {

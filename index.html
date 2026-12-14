@@ -61,6 +61,7 @@
             <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap">
               <button id="btn-route-today" class="btn btn-light" type="button">Rutas de hoy</button>
               <button id="btn-route-load-date" class="btn btn-primary" type="button">Ver fecha</button>
+              <button id="btn-open-route-calendar" class="btn btn-light" type="button" data-cal-open="rep">🗓 Ver calendario de rutas</button>
             </div>
             <p class="muted small full" style="margin:0">Puedes revisar rutas asignadas de cualquier fecha. La ruta activa de hoy se puede seguir trabajando; las anteriores quedan en solo lectura.</p>
           </div>
@@ -87,23 +88,6 @@
           <div class="full" style="margin-top:8px; display:flex; gap:8px; flex-wrap:wrap;">
             <button id="btn-finalizar-ruta" class="btn btn-light">Finalizar ruta</button>
           </div>
-        </div>
-
-        <div class="card cal-card" data-cal-scope="rep">
-          <div class="cal-head">
-            <div style="flex:1;min-width:200px">
-              <h3 style="margin:0">Calendario de rutas</h3>
-              <p class="muted small" style="margin:4px 0 0">Los días marcados tienen ruta asignada. Toca un día para ver su ruta.</p>
-            </div>
-            <div class="cal-nav">
-              <button type="button" class="btn btn-light btn-small" data-cal-nav="-1" title="Mes anterior">&#9664;</button>
-              <button type="button" class="btn btn-primary btn-small" data-cal-today>Hoy</button>
-              <span class="cal-month-label" id="route-cal-label">—</span>
-              <button type="button" class="btn btn-light btn-small" data-cal-nav="1" title="Mes siguiente">&#9654;</button>
-            </div>
-          </div>
-          <div id="route-calendar" class="cal-grid-wrap"><span class="muted small">Cargando calendario…</span></div>
-          <div class="cal-legend"><span><i class="cal-dot has-route"></i>Hay ruta</span><span><i class="cal-dot has-open"></i>Hay ruta abierta</span><span><i class="cal-dot is-today"></i>Hoy</span><span><i class="cal-dot is-selected"></i>Seleccionada</span></div>
         </div>
 
         <div class="filters card">
@@ -195,25 +179,10 @@
               <p class="muted small" style="margin:4px 0 0">Crea una ruta nueva o abre el detalle para editar pedidos, ordenar e imprimir.</p>
             </div>
             <div class="item-actions" style="margin-top:0">
+              <button id="btn-open-admin-calendar" class="btn btn-light" type="button" data-cal-open="adm">🗓 Ver calendario de rutas</button>
               <button id="btn-admin-new-ruta" class="btn btn-primary" type="button">+ Nueva ruta</button>
             </div>
           </div>
-        </div>
-        <div class="card cal-card" data-cal-scope="adm">
-          <div class="cal-head">
-            <div style="flex:1;min-width:200px">
-              <h3 style="margin:0">Calendario de rutas</h3>
-              <p class="muted small" style="margin:4px 0 0">Días marcados con rutas (todos los repartidores). Toca un día para cargar sus rutas.</p>
-            </div>
-            <div class="cal-nav">
-              <button type="button" class="btn btn-light btn-small" data-cal-nav="-1" title="Mes anterior">&#9664;</button>
-              <button type="button" class="btn btn-primary btn-small" data-cal-today>Hoy</button>
-              <span class="cal-month-label" id="admin-cal-label">—</span>
-              <button type="button" class="btn btn-light btn-small" data-cal-nav="1" title="Mes siguiente">&#9654;</button>
-            </div>
-          </div>
-          <div id="admin-calendar" class="cal-grid-wrap"><span class="muted small">Cargando calendario…</span></div>
-          <div class="cal-legend"><span><i class="cal-dot has-route"></i>Hay ruta</span><span><i class="cal-dot has-open"></i>Hay ruta abierta</span><span><i class="cal-dot is-today"></i>Hoy</span><span><i class="cal-dot is-selected"></i>Seleccionada</span></div>
         </div>
         <div class="card">
           <div class="detail-head">
@@ -293,7 +262,7 @@
 
   <footer class="app-footer">
     <div class="app-footer-brand">© 2027 <strong>TrujiTec Developers</strong> — Derechos Reservados</div>
-    <div class="app-footer-sub">Mundo Escolar <span id="app-version">v91</span> · Rutas y Cobranza</div>
+    <div class="app-footer-sub">Mundo Escolar <span id="app-version">v92</span> · Rutas y Cobranza</div>
   </footer>
 
   <!-- Detalle de ruta (admin) -->
@@ -658,6 +627,31 @@
             <div id="save-msg" class="msg"></div>
           </div>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Calendario de rutas (modal compacto) -->
+  <div id="cal-modal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-cal-close></div>
+    <div class="modal-panel modal-panel-cal" role="dialog" aria-modal="true" aria-labelledby="cal-modal-title">
+      <div class="modal-head">
+        <div class="modal-head-text">
+          <h3 id="cal-modal-title" class="modal-title">Calendario de rutas</h3>
+          <p id="cal-modal-sub" class="modal-subtitle"></p>
+        </div>
+        <button type="button" class="btn-back" data-cal-close aria-label="Cerrar">&times; Cerrar</button>
+      </div>
+      <div class="modal-body">
+        <div class="cal-nav" style="justify-content:center">
+          <button type="button" class="btn btn-primary btn-small" data-cal-today>Hoy</button>
+          <button type="button" class="btn btn-light btn-small" data-cal-nav="-1" title="Mes anterior">&#9664;</button>
+          <span class="cal-month-label" id="cal-modal-label">—</span>
+          <button type="button" class="btn btn-light btn-small" data-cal-nav="1" title="Mes siguiente">&#9654;</button>
+        </div>
+        <div id="cal-modal-grid" class="cal-grid-wrap"><span class="muted small">Cargando calendario…</span></div>
+        <div class="cal-legend" style="justify-content:center"><span><i class="cal-dot has-route"></i>Hay ruta</span><span><i class="cal-dot has-open"></i>Hay ruta abierta</span><span><i class="cal-dot is-today"></i>Hoy</span><span><i class="cal-dot is-selected"></i>Seleccionada</span></div>
+        <p class="muted small" style="text-align:center;margin:8px 0 0">Toca un día para ver sus rutas.</p>
       </div>
     </div>
   </div>
