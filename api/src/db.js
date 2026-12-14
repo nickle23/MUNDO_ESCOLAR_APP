@@ -58,7 +58,7 @@ export function getPool() {
       return pool;
     }).catch((err) => {
       poolPromise = null;
-      console.error('[db] error de conexi?n', err.message);
+      console.error('[db] error de conexión', err.message);
       throw err;
     });
   }

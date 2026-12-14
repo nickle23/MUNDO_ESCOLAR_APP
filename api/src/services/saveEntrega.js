@@ -101,11 +101,11 @@ export async function saveEntrega(payload) {
   const obsIn = String(payload.observacion || '').trim();
   const fechaReprog = estadoEntrada === 'REPROGRAMADO' ? toDateStr(payload.fechaReprogramacion || payload.reprogramarFecha || '') : '';
   if (estadoEntrada === 'REPROGRAMADO') {
-    if (!obsIn) throw new Error('Indica el motivo de la reprogramaci?n.');
-    if (!fechaReprog) throw new Error('Selecciona la fecha a la que se reprogramar? el pedido.');
-    if (fechaReprog < todayISO()) throw new Error('La fecha de reprogramaci?n no puede ser anterior a hoy.');
+    if (!obsIn) throw new Error('Indica el motivo de la reprogramación.');
+    if (!fechaReprog) throw new Error('Selecciona la fecha a la que se reprogramará el pedido.');
+    if (fechaReprog < todayISO()) throw new Error('La fecha de reprogramación no puede ser anterior a hoy.');
   }
-  if (estadoEntrada === 'RECHAZADO' && !obsIn) throw new Error('Indica el motivo por el que el cliente rechaz? el pedido.');
+  if (estadoEntrada === 'RECHAZADO' && !obsIn) throw new Error('Indica el motivo por el que el cliente rechazó el pedido.');
 
   const pago = payload.pagoHoy || {};
   const efectivo = esNoEntrega ? 0 : round2(toNum(pago.efectivo));
@@ -197,7 +197,7 @@ export async function saveEntrega(payload) {
         ULTIMA_EDICION=SYSDATETIME(), EDITADO_POR=@usr, ACTUALIZADO_EN=SYSDATETIME()
       WHERE ID_RUTA=@idRuta AND ID_ENTREGA=@idEntrega
     `);
-    // Si se edit? direcci?n/zona del pedido, persistir tambi?n en el cliente (sin pisar con vac?o)
+    // Si se editó dirección/zona del pedido, persistir tambión en el cliente (sin pisar con vacóo)
     if (idCliente && (String(entIn.direccion || '').trim() || String(entIn.zona || '').trim())) {
       const hasZonaCli = (await new sql.Request(tx).query("SELECT COL_LENGTH('dbo.CLIENTES','ZONA') AS c")).recordset[0]?.c != null;
       const rc = new sql.Request(tx)
@@ -225,7 +225,7 @@ export async function saveEntrega(payload) {
 async function nextId(pool, table, col, prefix, pad = 3) {
   const safeTable = ['INDICE_RUTAS','ENTREGAS'].includes(table) ? table : null;
   const safeCol = ['ID_RUTA','ID_ENTREGA'].includes(col) ? col : null;
-  if (!safeTable || !safeCol) throw new Error('Configuraci?n de ID inv?lida.');
+  if (!safeTable || !safeCol) throw new Error('Configuración de ID invílida.');
   const r = await pool.request().input('p', sql.NVarChar(30), prefix + '%').query(`SELECT ${safeCol} AS id FROM dbo.${safeTable} WHERE ${safeCol} LIKE @p`);
   let maxN = 0;
   for (const row of r.recordset) {
@@ -237,10 +237,10 @@ async function nextId(pool, table, col, prefix, pad = 3) {
 
 async function moverEntregaAFecha({ pool, ent, route, idRuta, idEntrega, fechaDestino, usuario, observacion }) {
   const fecha = toDateStr(fechaDestino);
-  if (!fecha) throw new Error('Fecha de reprogramaci?n inv?lida.');
+  if (!fecha) throw new Error('Fecha de reprogramación invílida.');
   if (fecha === toDateStr(route.FECHA)) return { moved: false, reason: 'MISMA_FECHA', fechaDestino: fecha, idRutaDestino: idRuta, idEntregaDestino: idEntrega };
 
-  // Evitar duplicados si ya se movi? antes a esa fecha/cliente
+  // Evitar duplicados si ya se movió antes a esa fecha/cliente
   const existing = await pool.request()
     .input('fecha', sql.Date, fecha)
     .input('idUsuario', sql.NVarChar(50), String(route.ID_USUARIO || '').trim())

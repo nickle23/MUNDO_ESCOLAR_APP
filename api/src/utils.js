@@ -35,7 +35,7 @@ export function parseAgregados(raw) {
   const obj = (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
   const itemsRaw = Array.isArray(obj.items) ? obj.items : (Array.isArray(v) ? v : []);
   const items = itemsRaw.map((it, i) => ({
-    desc: String(it?.desc ?? it?.descripcion ?? it?.concepto ?? Agregado ).trim().slice(0,120),
+    desc: String(it?.desc ?? it?.descripcion ?? it?.concepto ?? 'Agregado').trim().slice(0,120),
     bultos: round2(toNum(it?.bultos ?? it?.totB ?? 0)),
     monto: round2(toNum(it?.monto ?? it?.totMont ?? it?.valor ?? 0)),
   })).filter(it => it.desc || it.bultos > 0 || it.monto > 0);

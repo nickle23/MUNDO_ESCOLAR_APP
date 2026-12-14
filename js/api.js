@@ -87,6 +87,8 @@
     adminListClientes: (params) => request("adminListClientes", params),
     adminSaveCliente: (data) => request("adminSaveCliente", data),
     adminDeleteCliente: (data) => request("adminDeleteCliente", data),
+    adminDeleteRuta: (data) => request("adminDeleteRuta", data),
+    adminReopenRuta: (data) => request("adminReopenRuta", data),
     adminListVendedores: (params) => request("adminListVendedores", params),
     adminSaveVendedor: (data) => request("adminSaveVendedor", data),
     adminCreateRuta: (data) => request("adminCreateRuta", data),

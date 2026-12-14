@@ -319,7 +319,7 @@
             <div class="route-order-badge">${esc(orden)}</div>
             <div>
               <div class="item-name">${esc(e.cliente || "(Sin cliente)")}</div>
-              <div class="item-addr">${esc([e.direccion, e.zona ? ('Zona: ' + e.zona) : '', e.telefono ? ('Tel: ' + e.telefono) : ''].filter(Boolean).join(' ? ') || "Sin direcci?n")}</div>
+              <div class="item-addr">${esc([e.direccion, e.zona ? ('Zona: ' + e.zona) : '', e.telefono ? ('Tel: ' + e.telefono) : ''].filter(Boolean).join(' · ') || "Sin dirección")}</div>
             </div>
           </div>
           ${badgeEstado(e.estadoEntrega || "PENDIENTE")}
@@ -987,7 +987,7 @@
       msg.textContent = "Guardado y sincronizado correctamente."; msg.classList.add("ok");
       const repro = res?.reprogramacion;
       if (estadoEntrega === "REPROGRAMADO" && repro?.moved) {
-        toast(`Pedido reprogramado para ${repro.fechaDestino}. Se movi? a la ruta ${repro.idRutaDestino}.`, 4500);
+        toast(`Pedido reprogramado para ${repro.fechaDestino}. Se movió a la ruta ${repro.idRutaDestino}.`, 4500);
       } else if (estadoEntrega === "REPROGRAMADO" && repro?.duplicated) {
         toast(`Pedido ya estaba reprogramado para ${repro.fechaDestino} (ruta ${repro.idRutaDestino}).`, 4500);
       } else {
@@ -1154,7 +1154,7 @@
           <div class="item-head">
             <div><div class="item-name">${esc(r.conductor||r.idUsuario||"-")} · ${esc(r.hoja||r.idRuta)}</div>
             <div class="item-addr">${esc(r.fecha||"")} · ${esc(r.estado||"")} · ${esc(r.totalEntregas||0)} entregas</div></div>
-            <div class="item-actions"><button class="btn btn-light" data-admin-print-route="${esc(r.idRuta)}">🖨 Imprimir</button><button class="btn btn-light" data-admin-route="${esc(r.idRuta)}">Ver</button></div>
+            <div class="item-actions"><button class="btn btn-light btn-small" data-admin-print-route="${esc(r.idRuta)}">Imprimir</button><button class="btn btn-light btn-small" data-admin-route="${esc(r.idRuta)}">Ver</button><button class="btn btn-danger btn-small" data-admin-del-route="${esc(r.idRuta)}">Eliminar</button></div>
           </div>
           <div class="item-meta">
             <div><span class="label">Recaudado:</span> <strong>${money(r.recaudado)}</strong></div>
@@ -1167,6 +1167,19 @@
         try { showLoading(true); const res = await API.adminRouteDetail({ pin: state.session.pin, idRuta }); if (!res?.ok) throw new Error(res?.error||"No se pudo cargar ruta"); printRouteSheet(res.ruta, res.entregas); }
         catch(e){ toast(e.message||String(e), 3500); } finally { showLoading(false); }
       }));
+      qsa("[data-admin-del-route]", list).forEach(btn => btn.addEventListener("click", async () => {
+        const idRuta = btn.getAttribute("data-admin-del-route");
+        if (!idRuta) return;
+        if (!confirm("¿Eliminar la ruta " + idRuta + "?\n\nSolo se permite si no tiene pagos, deudas ni movimientos.")) return;
+        try {
+          showLoading(true);
+          const dr = await API.adminDeleteRuta({ pin: state.session.pin, idRuta });
+          if (!dr || !dr.ok) throw new Error(dr?.error || "No se pudo eliminar la ruta.");
+          toast("Ruta eliminada.", 2200);
+          await loadAdminDashboard();
+        } catch (e) { toast(e.message || String(e), 4500); }
+        finally { showLoading(false); }
+      }));
     }
   }
 
@@ -1176,7 +1189,7 @@
     if (!box) return;
     box.innerHTML = '<span class="muted small">Cargando detalle...</span>';
     try {
-      // asegurar cat?logo para mostrar/editar vendedores al agregar pedidos
+      // asegurar catálogo para mostrar/editar vendedores al agregar pedidos
       if (!Array.isArray(state.admin?.vendedores) || !state.admin.vendedores.length) {
         try { await loadAdminVendedores({silent:true}); } catch {}
       }
@@ -1188,7 +1201,7 @@
       const r = res.ruta || {}; const ents = Array.isArray(res.entregas) ? res.entregas : [];
       const finalizada = String(r.estado||'').toUpperCase() === 'FINALIZADA';
       box.innerHTML = `
-        <div class="item" style="margin-bottom:10px"><div class="item-head"><div><div class="item-name">${esc(r.conductor||"-")} ? ${esc(r.hoja||r.idRuta||"")}</div><div class="item-addr">${esc(r.fecha||"")} ? Estado: <strong>${esc(r.estado||"")}</strong> ? ${ents.length} entregas/clientes</div><div class="muted small" style="margin-top:4px">Organiza el orden real de visita arrastrando (?) o usando ??. Luego pulsa <strong>Guardar orden</strong>.</div></div><div class="item-actions"><button class="btn btn-primary" id="btn-admin-add-entrega">+ Agregar pedido</button><button class="btn ${finalizada?'btn-light':'btn-danger'}" id="btn-admin-finalizar-ruta" ${finalizada?'disabled':''}>${finalizada?'Ruta finalizada':'Finalizar ruta'}</button></div></div></div>
+        <div class="item" style="margin-bottom:10px"><div class="item-head"><div><div class="item-name">${esc(r.conductor||"-")} · ${esc(r.hoja||r.idRuta||"")}</div><div class="item-addr">${esc(r.fecha||"")} · Estado: <strong>${esc(r.estado||"")}</strong> · ${ents.length} entregas/clientes</div><div class="muted small" style="margin-top:4px">Organiza el orden de visita arrastrando la fila o usando las flechas. Luego pulsa <strong>Guardar orden</strong>.</div></div><div class="item-actions" style="justify-content:flex-end"><button class="btn btn-primary" id="btn-admin-add-entrega">+ Agregar pedido</button><button class="btn btn-light" id="btn-admin-print-ruta2">Imprimir</button>${finalizada ? '<button class="btn btn-light" id="btn-admin-reopen-ruta">Reabrir ruta</button>' : '<button class="btn btn-danger" id="btn-admin-finalizar-ruta">Finalizar ruta</button>'}<button class="btn btn-danger" id="btn-admin-delete-ruta">Eliminar ruta</button></div></div></div>
         <div id="admin-add-entrega-wrap" class="hidden card" style="margin:10px 0;padding:12px">
           <h4 style="margin-bottom:8px">Nuevo pedido / cliente en la ruta</h4>
           <div class="grid2">
@@ -1215,14 +1228,14 @@
             const baseM = Number(e.baseMonto ?? e.montoCobrar ?? e.totMont ?? 0);
             const agText = agItems.length ? agItems.map((a,i)=>`${esc(a.desc||`Agregado ${i+1}`)} (${esc(Number(a.bultos||0))} b / S/ ${Number(a.monto||0).toFixed(2)})`).join("<br>") : '<span class="muted small">Sin agregados</span>';
             const rid = esc(e.idEntrega);
-            const zonaTxt = e.zona ? ` ? Zona: ${esc(e.zona)}` : '';
+            const zonaTxt = e.zona ? `· Zona: ${esc(e.zona)}` : '';
             const vendTxt = e.vend ? esc(e.vend) : '<span class="muted">Sin vendedor</span>';
             const pagoDet = `Ef ${money(e.efectivo||0)} | Ya ${money(e.yape||0)} | Tr ${money(e.transferencia||0)}`;
             return `<tr class="adm-order-row" draggable="true" data-ent-id="${rid}">
             <td data-label="Orden"><div style="display:flex;align-items:center;gap:6px"><span class="adm-drag-handle" title="Arrastrar para ordenar" style="cursor:grab;font-size:18px;line-height:1;user-select:none;color:var(--brand)">&#9776;</span><strong class="adm-order-num" style="min-width:18px;text-align:center">${idx+1}</strong><div style="display:flex;flex-direction:column;gap:2px"><button type="button" class="btn btn-light btn-small adm-move-up" data-move-up="${rid}" title="Subir" style="padding:2px 7px;min-width:28px;line-height:1;font-size:13px;font-weight:700">&#9650;</button><button type="button" class="btn btn-light btn-small adm-move-down" data-move-down="${rid}" title="Bajar" style="padding:2px 7px;min-width:28px;line-height:1;font-size:13px;font-weight:700">&#9660;</button></div></div></td>
             <td data-label="Cliente / Zona"><div><strong>${esc(e.cliente||"-")}</strong></div><div class="muted small">ID: ${esc(e.idCliente||"-")}</div><div class="muted small">Dirección: ${esc(e.direccion||"-")}</div><div class="muted small">Zona: ${esc(e.zona||"-")}</div><div class="muted small">Tel: ${esc(e.telefono||"-")}</div>${e.observacion?`<div class="muted small">Obs: ${esc(e.observacion)}</div>`:""}</td>
             <td data-label="Vendedor">${vendTxt}</td>
-            <td data-label="Pedido"><div><strong>${esc(e.totB)} b</strong> ? ${money(e.montoCobrar)}</div><div class="muted small">Orig: ${esc(baseB)} b / S/ ${baseM.toFixed(2)}</div><div class="muted small">${agText}</div></td>
+            <td data-label="Pedido"><div><strong>${esc(e.totB)} b</strong> · ${money(e.montoCobrar)}</div><div class="muted small">Orig: ${esc(baseB)} b / S/ ${baseM.toFixed(2)}</div><div class="muted small">${agText}</div></td>
             <td data-label="Pago"><div><strong>${money(e.totalPagadoHoy)}</strong></div><div class="muted small">${pagoDet}</div></td>
             <td data-label="Estado">${esc(e.estadoEntrega||"")}</td>
             <td data-label="Acciones"><div class="item-actions"><button class="btn btn-light btn-small" data-admin-inline-ent="${rid}">Editar</button><button class="btn btn-light btn-small" data-admin-edit-ent="${rid}">Abrir</button><button class="btn btn-danger btn-small" data-admin-del-ent="${rid}">Eliminar</button></div></td>
@@ -1246,6 +1259,31 @@
           </td></tr>`; }).join("") || `<tr><td colspan="7">Sin pedidos</td></tr>`}
         </tbody></table></div>`;
       qs("#btn-admin-print-ruta")?.addEventListener("click", () => printRouteSheet(r, ents));
+      qs("#btn-admin-print-ruta2")?.addEventListener("click", () => printRouteSheet(r, ents));
+      qs("#btn-admin-delete-ruta")?.addEventListener("click", async () => {
+        if (!confirm("¿Eliminar la ruta " + r.idRuta + "?\n\nSolo se permite si no tiene pagos, deudas ni movimientos.")) return;
+        try {
+          showLoading(true);
+          const dr = await API.adminDeleteRuta({ pin: state.session.pin, idRuta: r.idRuta });
+          if (!dr || !dr.ok) throw new Error(dr?.error || "No se pudo eliminar la ruta.");
+          toast("Ruta eliminada.", 2200);
+          box.innerHTML = '<span class="muted small">Ruta eliminada. Selecciona otra ruta.</span>';
+          await loadAdminDashboard();
+        } catch (e) { toast(e.message || String(e), 4500); }
+        finally { showLoading(false); }
+      });
+      qs("#btn-admin-reopen-ruta")?.addEventListener("click", async () => {
+        if (!confirm("¿Reabrir la ruta " + r.idRuta + "? Volverá a estado ABIERTA.")) return;
+        try {
+          showLoading(true);
+          const rr2 = await API.adminReopenRuta({ pin: state.session.pin, idRuta: r.idRuta });
+          if (!rr2 || !rr2.ok) throw new Error(rr2?.error || "No se pudo reabrir la ruta.");
+          toast("Ruta reabierta.", 2200);
+          await loadAdminRouteDetail(r.idRuta);
+          await loadAdminDashboard();
+        } catch (e) { toast(e.message || String(e), 4500); }
+        finally { showLoading(false); }
+      });
 
       qsa("[data-admin-inline-ent]", box).forEach(btn => btn.addEventListener("click", () => {
         const id = btn.getAttribute("data-admin-inline-ent");
@@ -1327,7 +1365,7 @@
         const idEntrega = btn.getAttribute("data-admin-del-ent");
         const ent = ents.find(x => String(x.idEntrega) === String(idEntrega));
         if (!ent) return;
-        if (!confirm(`?Eliminar pedido de ${ent.cliente || idEntrega}? Solo se permite si no tiene pagos/deuda/procesamiento.`)) return;
+        if (!confirm(`¿Eliminar pedido de ${ent.cliente || idEntrega}? Solo se permite si no tiene pagos/deuda/procesamiento.`)) return;
         try {
           const dr = await API.adminDeleteEntrega({ pin: state.session.pin, idRuta: r.idRuta, idEntrega });
           if (!dr || !dr.ok) throw new Error(dr?.error || "No se pudo eliminar el pedido.");
@@ -1342,7 +1380,7 @@
 
       qs("#btn-admin-finalizar-ruta")?.addEventListener("click", async () => {
         if (String(r.estado||"").toUpperCase()==="FINALIZADA") return;
-        if (!confirm(`?Finalizar la ruta ${r.idRuta}?\n\nLuego el repartidor no podr? editarla (solo lectura).`)) return;
+        if (!confirm(`¿Finalizar la ruta ${r.idRuta}?\n\nLuego el repartidor no podrá editarla (solo lectura).`)) return;
         try { showLoading(true); const rr = await API.adminFinalizarRuta({ pin: state.session.pin, idRuta: r.idRuta }); if(!rr||!rr.ok) throw new Error(rr?.error||"No se pudo finalizar la ruta"); toast("Ruta finalizada"); await loadAdminRouteDetail(r.idRuta); await loadAdminDashboard({silent:true}); } catch(err){ toast(err.message||String(err),4000); } finally { showLoading(false); }
       });
       qs("#btn-admin-add-entrega")?.addEventListener("click", () => { wrapNe?.classList.toggle("hidden"); });
@@ -1374,7 +1412,7 @@
         const matches = adminClientesCache.filter(c => (`${c.nombre} ${c.idCliente} ${c.direccion||''} ${c.vendedorNombre||''}`).toLowerCase().includes(term)).slice(0,6);
         if(!neSug) return;
         if(!matches.length){ neSug.innerHTML='<div class="ar-sug-empty">Sin coincidencias</div>'; neSug.classList.remove('hidden'); return; }
-        neSug.innerHTML = matches.map(c=>`<button type="button" class="ar-sug-item" data-cid="${esc(c.idCliente)}"><strong>${esc(c.nombre)}</strong><span>${esc(c.idCliente)} ? ${esc(c.direccion||'-')}${c.vendedorNombre?` ? Vend: ${esc(c.vendedorNombre)}`:''}</span></button>`).join('');
+        neSug.innerHTML = matches.map(c=>`<button type="button" class="ar-sug-item" data-cid="${esc(c.idCliente)}"><strong>${esc(c.nombre)}</strong><span>${esc(c.idCliente)} · ${esc(c.direccion||'-')}${c.vendedorNombre?` ? Vend: ${esc(c.vendedorNombre)}`:''}</span></button>`).join('');
         neSug.classList.remove('hidden');
         qsa('.ar-sug-item', neSug).forEach(btn=>btn.addEventListener('click', ()=>{ const c=getAdminClienteById(btn.getAttribute('data-cid')); if(c){ qs('#adm-ne-idcliente').value=c.idCliente||''; qs('#adm-ne-cliente').value=c.nombre||''; qs('#adm-ne-dir').value=c.direccion||''; const z=qs('#adm-ne-zona'); if(z) z.value=c.zona||''; neSearch.value=c.nombre||''; const v=qs('#adm-ne-vend'); if(v && c.vendedorNombre){ let op=[...v.options].find(o=>o.value.toUpperCase()===String(c.vendedorNombre).toUpperCase()); if(!op){ op=document.createElement('option'); op.value=c.vendedorNombre; op.textContent=c.vendedorNombre+' (cliente)'; v.appendChild(op);} v.value=c.vendedorNombre; } } closeNeSug(); }));
       });
@@ -1468,7 +1506,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         const ids = qsa('.adm-order-row', tbody).map(tr => tr.getAttribute('data-ent-id')).filter(Boolean);
         const msg = qs('#adm-order-msg', box);
         if (!ids.length) { if (msg) msg.textContent = 'No hay pedidos para ordenar.'; return; }
-        if (!confirm('?Guardar este orden de ruta? El repartidor ver? los pedidos en este orden.')) return;
+        if (!confirm('¿Guardar este orden de ruta? El repartidor verá los pedidos en este orden.')) return;
         try {
           if (msg) { msg.textContent = 'Guardando orden...'; msg.className = 'muted small'; }
           showLoading(true);
@@ -1635,7 +1673,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       if (!q) adminClientesCache = clientes;
       clientes.forEach(c => { const i = adminClientesCache.findIndex(x=>String(x.idCliente)===String(c.idCliente)); if (i>=0) adminClientesCache[i]=c; else adminClientesCache.push(c); });
             if (box) box.innerHTML = clientes.map(c => `
-        <div class="item"><div class="item-head"><div><div class="item-name">${esc(c.nombre)} ${c.activo?"":'<span class="muted small">(INACTIVO)</span>'}</div><div class="item-addr">ID: ${esc(c.idCliente)}${c.zona ? ` ? ${esc(c.zona)}` : ""}${c.direccion ? ` ? ${esc(c.direccion)}` : ""}</div>${c.telefono?`<div class="muted small">Tel: ${esc(c.telefono)}</div>`:""}</div><div class="item-actions"><button class="btn btn-light" data-edit-cli="${esc(c.idCliente)}">Editar</button><button class="btn btn-primary" data-use-cli="${esc(c.idCliente)}">Usar en ruta</button><button class="btn btn-danger btn-small" data-del-cli="${esc(c.idCliente)}">Eliminar</button></div></div></div>`).join("") || '<div class="empty card" style="margin:0">Sin clientes.</div>';
+        <div class="item"><div class="item-head"><div><div class="item-name">${esc(c.nombre)} ${c.activo?"":'<span class="muted small">(INACTIVO)</span>'}</div><div class="item-addr">ID: ${esc(c.idCliente)}${c.zona ? `· ${esc(c.zona)}` : ""}${c.direccion ? `· ${esc(c.direccion)}` : ""}</div>${c.telefono?`<div class="muted small">Tel: ${esc(c.telefono)}</div>`:""}</div><div class="item-actions"><button class="btn btn-light" data-edit-cli="${esc(c.idCliente)}">Editar</button><button class="btn btn-primary" data-use-cli="${esc(c.idCliente)}">Usar en ruta</button><button class="btn btn-danger btn-small" data-del-cli="${esc(c.idCliente)}">Eliminar</button></div></div></div>`).join("") || '<div class="empty card" style="margin:0">Sin clientes.</div>';
       qsa("[data-edit-cli]", box || document).forEach(b => b.addEventListener("click", () => {
         const c = (clientes.find(x => String(x.idCliente) === String(b.getAttribute("data-edit-cli"))) || getAdminClienteById(b.getAttribute("data-edit-cli")));
         if (!c) return;
@@ -1657,7 +1695,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         const id = b.getAttribute("data-del-cli");
         const c = getAdminClienteById(id) || clientes.find(x=>String(x.idCliente)===String(id));
         const nombre = c?.nombre || id;
-        if (!confirm(`?Eliminar cliente "${nombre}" (${id})?\n\nSolo se eliminar? si no tiene rutas, deudas ni movimientos asociados. Si tiene historial, usa "Inactivo".`)) return;
+        if (!confirm(`¿Eliminar cliente "${nombre}" (${id})?\n\nSolo se eliminará si no tiene rutas, deudas ni movimientos asociados. Si tiene historial, usa "Inactivo".`)) return;
         try {
           showLoading(true);
           const r = await API.adminDeleteCliente({ pin: state.session.pin, idCliente: id });
@@ -1848,7 +1886,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       <div class="mt" style="border-top:1px dashed #e5e7eb;padding-top:8px">
         <div class="detail-head" style="margin-bottom:0"><span class="muted small"><strong>Agregados</strong> (opcionales)</span><button type="button" class="btn-back ar-add-ag">+ Agregado</button></div>
         <div class="ar-agregados-list"></div>
-        <div class="muted small mt">Total: <strong class="ar-total-bultos">0</strong> bultos ? <strong class="ar-total-monto">S/ 0.00</strong></div>
+        <div class="muted small mt">Total: <strong class="ar-total-bultos">0</strong> bultos · <strong class="ar-total-monto">S/ 0.00</strong></div>
       </div>
       <div class="item-actions"><button class="btn btn-light ar-remove">Quitar entrega</button></div>`;
 
@@ -2129,7 +2167,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
 
   function bind() {
     initTheme();
-    // Evitar que la rueda del mouse cambie montos/cantidades en inputs num?ricos al hacer scroll
+    // Evitar que la rueda del mouse cambie montos/cantidades en inputs numéricos al hacer scroll
     document.addEventListener('wheel', (e) => {
       const el = e.target;
       if (el && el.tagName === 'INPUT' && String(el.type || '').toLowerCase() === 'number' && el === document.activeElement) {

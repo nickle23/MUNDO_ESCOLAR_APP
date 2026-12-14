@@ -663,6 +663,58 @@ export async function adminDeleteEntrega(params) {
   return { ok: true, idRuta, idEntrega };
 }
 
+export async function adminReopenRuta(params) {
+  const user = await requireAuth(params);
+  requireAdmin(user);
+  const idRuta = cleanStr(params.idRuta, 100);
+  if (!idRuta) throw new Error('Falta idRuta.');
+  const pool = await getPool();
+  const rr = await pool.request().input('idRuta', sql.NVarChar(100), idRuta)
+    .query('SELECT TOP 1 ID_RUTA, ESTADO FROM dbo.INDICE_RUTAS WHERE ID_RUTA=@idRuta');
+  const route = rr.recordset[0];
+  if (!route) throw new Error('Ruta no encontrada.');
+  const estado = String(route.ESTADO || '').toUpperCase();
+  if (estado === 'ANULADA') throw new Error('La ruta está anulada.');
+  if (estado !== 'FINALIZADA' && estado !== 'CERRADA') return { ok: true, idRuta, estado: route.ESTADO || 'ABIERTA', yaAbierta: true };
+  await pool.request().input('idRuta', sql.NVarChar(100), idRuta)
+    .query("UPDATE dbo.INDICE_RUTAS SET ESTADO='ABIERTA', ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA=@idRuta");
+  return { ok: true, idRuta, estado: 'ABIERTA' };
+}
+
+export async function adminDeleteRuta(params) {
+  const user = await requireAuth(params);
+  requireAdmin(user);
+  const idRuta = cleanStr(params.idRuta, 100);
+  if (!idRuta) throw new Error('Falta idRuta.');
+  const pool = await getPool();
+  const rr = await pool.request().input('idRuta', sql.NVarChar(100), idRuta)
+    .query('SELECT TOP 1 ID_RUTA, FECHA, CONDUCTOR, ESTADO FROM dbo.INDICE_RUTAS WHERE ID_RUTA=@idRuta');
+  const route = rr.recordset[0];
+  if (!route) throw new Error('Ruta no encontrada.');
+
+  const checks = [
+    { q: "SELECT COUNT(*) c FROM dbo.ENTREGAS WHERE ID_RUTA=@id AND (ISNULL(TOTAL_PAGADO_HOY,0)<>0 OR ISNULL(COBRO_DEUDA_ANTERIOR,0)<>0 OR ISNULL(DEUDA_GENERADA_HOY,0)<>0)", msg: 'la ruta tiene pagos o deudas registradas' },
+    { q: "SELECT COUNT(*) c FROM dbo.MOVIMIENTOS WHERE ID_RUTA=@id", msg: 'la ruta tiene movimientos registrados' },
+    { q: "SELECT COUNT(*) c FROM dbo.DEUDAS WHERE ID_RUTA_ORIGEN=@id", msg: 'la ruta tiene deudas asociadas' },
+  ];
+  for (const c of checks) {
+    const qr = await pool.request().input('id', sql.NVarChar(100), idRuta).query(c.q);
+    if (Number(qr.recordset[0]?.c || 0) > 0) throw new Error(`No se puede eliminar: ${c.msg}. Puedes finalizarla o dejarla como historial.`);
+  }
+
+  const tx = new sql.Transaction(pool);
+  await tx.begin();
+  try {
+    await new sql.Request(tx).input('idRuta', sql.NVarChar(100), idRuta).query('DELETE FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta');
+    await new sql.Request(tx).input('idRuta', sql.NVarChar(100), idRuta).query('DELETE FROM dbo.INDICE_RUTAS WHERE ID_RUTA=@idRuta');
+    await tx.commit();
+  } catch (e) {
+    try { await tx.rollback(); } catch {}
+    throw e;
+  }
+  return { ok: true, idRuta, fecha: toDateStr(route.FECHA), conductor: route.CONDUCTOR || '' };
+}
+
 export async function adminDeleteCliente(params) {
   const user = await requireAuth(params);
   requireAdmin(user);
@@ -724,7 +776,7 @@ export async function adminFinalizarRuta(params) {
   const rr = await pool.request().input('idRuta', sql.NVarChar(100), idRuta).query('SELECT TOP 1 ID_RUTA, ESTADO, FECHA FROM dbo.INDICE_RUTAS WHERE ID_RUTA=@idRuta');
   const route = rr.recordset[0];
   if (!route) throw new Error('Ruta no encontrada.');
-  if (String(route.ESTADO || '').toUpperCase() === 'ANULADA') throw new Error('La ruta est? anulada.');
+  if (String(route.ESTADO || '').toUpperCase() === 'ANULADA') throw new Error('La ruta está anulada.');
   if (String(route.ESTADO || '').toUpperCase() === 'FINALIZADA') return { ok: true, ruta: { idRuta, estado: 'FINALIZADA', yaFinalizada: true } };
   await pool.request().input('idRuta', sql.NVarChar(100), idRuta).query("UPDATE dbo.INDICE_RUTAS SET ESTADO='FINALIZADA', ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA=@idRuta");
   return { ok: true, ruta: { idRuta, estado: 'FINALIZADA' } };

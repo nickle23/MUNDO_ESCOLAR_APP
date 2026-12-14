@@ -1,7 +1,7 @@
-﻿// Service worker PWA - auto-actualizaciÃ³n para repartidores (sin borrar datos manualmente)
+﻿// Service worker PWA - auto-actualización para repartidores (sin borrar datos manualmente)
 // Las llamadas al API no se cachean.
 
-const CACHE = "me-rutas-v72";
+const CACHE = "me-rutas-v73";
 const ASSETS = [
   "./",
   "./index.html",
@@ -36,7 +36,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Network-first para navegaciÃ³n y archivos de la app: trae la versiÃ³n nueva cuando hay internet
+  // Network-first para navegación y archivos de la app: trae la versión nueva cuando hay internet
   const isAppShell = req.mode === "navigate" ||
     ASSETS.some((a) => url.pathname.endsWith(a.replace("./", "/")) || url.pathname === "/" || url.pathname.endsWith("/index.html"));
 
@@ -56,7 +56,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Otros assets same-origin: cache-first con actualizaciÃ³n en segundo plano
+  // Otros assets same-origin: cache-first con actualización en segundo plano
   event.respondWith((async () => {
     const cached = await caches.match(req);
     const fetchPromise = fetch(req).then(async (res) => {
