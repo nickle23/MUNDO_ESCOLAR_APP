@@ -10,6 +10,9 @@ import { adminDashboard, adminListRutas, adminRouteDetail, adminDeudas, adminMov
 
 dotenv.config();
 
+// Debe coincidir con APP_VERSION en js/app.js y con CACHE en sw.js (subir los tres juntos en cada release)
+const APP_VERSION = 'v85';
+
 const app = express();
 app.set('trust proxy', 1);
 app.use(cors({ origin: process.env.CORS_ORIGIN || '*'}));
@@ -70,7 +73,7 @@ function registerAuthFailure(ip) {
 
 async function dispatch(action, params) {
   switch (String(action || '').trim()) {
-    case 'ping': return ok({ service: 'mundo-escolar-sql-api', time: new Date().toISOString() });
+    case 'ping': return ok({ service: 'mundo-escolar-sql-api', time: new Date().toISOString(), version: APP_VERSION });
     case 'login': return ok({ usuario: await requireAuth(params) });
     case 'getRouteToday': return await getRouteToday(params);
     case 'listRoutes': return await listRoutes(params);

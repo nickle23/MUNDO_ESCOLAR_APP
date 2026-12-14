@@ -1,7 +1,7 @@
 ﻿// Service worker PWA - auto-actualización para repartidores (sin borrar datos manualmente)
 // Las llamadas al API no se cachean.
 
-const CACHE = "me-rutas-v84";
+const CACHE = "me-rutas-v85";
 const ASSETS = [
   "./",
   "./index.html",
@@ -35,6 +35,8 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  // Nunca cachear la API (GETs de login/rutas/listados): siempre red directa
+  if (url.pathname.startsWith("/api")) return;
 
   // Network-first para navegación y archivos de la app: trae la versión nueva cuando hay internet
   const isAppShell = req.mode === "navigate" ||

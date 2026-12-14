@@ -1,6 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
+  const APP_VERSION = "v85"; // Debe coincidir con ping del API (api/src/index.js) y con CACHE en sw.js
 
   const state = {
     session: null,
@@ -2617,17 +2618,26 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     ["btn-add-agregado","btn-add-agregado-bottom"].forEach(id => { const b = qs("#"+id); if (b) b.addEventListener("click", () => { addAgregadoRow({}, (qsa(".ag-row").length+1), { focus: true }); updateAgregadosTotals(); }); });
     ["ag-base-bultos","ag-base-monto"].forEach(id => { const el=qs("#"+id); if (el) el.addEventListener("input", updateAgregadosTotals); });
 
+    const reloadOnce = () => {
+      try {
+        const last = Number(sessionStorage.getItem("me_sw_reload_ts") || 0);
+        if (Date.now() - last < 15000) return;
+        sessionStorage.setItem("me_sw_reload_ts", String(Date.now()));
+      } catch (e) {}
+      if (window.__meSwReloaded) return;
+      window.__meSwReloaded = true;
+      window.location.reload();
+    };
+    const checkAppVersion = async () => {
+      try {
+        const res = await API.ping();
+        if (res && res.ok && res.version && res.version !== APP_VERSION) reloadOnce();
+      } catch (e) {}
+    };
+    checkAppVersion();
+    setInterval(checkAppVersion, 60 * 1000);
+    window.addEventListener("focus", checkAppVersion);
     if ("serviceWorker" in navigator) {
-      const reloadOnce = () => {
-        try {
-          const last = Number(sessionStorage.getItem("me_sw_reload_ts") || 0);
-          if (Date.now() - last < 15000) return;
-          sessionStorage.setItem("me_sw_reload_ts", String(Date.now()));
-        } catch (e) {}
-        if (window.__meSwReloaded) return;
-        window.__meSwReloaded = true;
-        window.location.reload();
-      };
       navigator.serviceWorker.register("sw.js").then((reg) => {
         try { reg.update(); } catch (e) {}
         setInterval(() => { try { reg.update(); } catch (e) {} }, 60 * 1000);
