@@ -82,7 +82,7 @@ function calcTotales(entregas) {
 async function assertRouteAssigned(pool, route, user) {
   if (!route) throw new Error('Ruta no encontrada.');
   const estado = norm(route.ESTADO);
-  if (estado === 'ANULADA') throw new Error('Ruta anulada.');
+  if (estado === 'ANULADA') throw new Error('Esta ruta está anulada.');
   const userId = String(user.id || '').trim();
   const routeUserId = String(route.ID_USUARIO || '').trim();
   const userConductor = norm(user.conductorHoja || user.nombre);
@@ -231,11 +231,11 @@ export async function listRouteDates(params) {
 export async function getRouteById(params) {
   const user = await requireAuth(params);
   const idRuta = String(params.idRuta || params.ruta?.idRuta || '').trim();
-  if (!idRuta) throw new Error('Falta idRuta.');
+  if (!idRuta) throw new Error('Falta el identificador de la ruta.');
   const pool = await getPool();
   const rr = await pool.request().input('idRuta', sql.NVarChar(100), idRuta).query(`SELECT TOP 1 * FROM dbo.INDICE_RUTAS WHERE ID_RUTA=@idRuta`);
   const route = rr.recordset[0];
-  if (!route) throw new Error('Ruta no encontrada en INDICE_RUTAS.');
+  if (!route) throw new Error('Ruta no encontrada.');
   await assertRouteAssigned(pool, route, user);
   return getRoutePayloadByRow(pool, route, user);
 }

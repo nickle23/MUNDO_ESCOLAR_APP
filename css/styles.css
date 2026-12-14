@@ -516,3 +516,27 @@ body.dark .modal-subtitle { color: var(--muted); }
   .admin-date-actions { width: 100%; }
   .admin-date-field { flex: 1 1 160px; }
 }
+
+/* Modal de confirmación con contraseña */
+.modal-panel-pin { width: min(520px, 94vw); height: auto; max-height: 92vh; max-height: 92dvh; }
+#pin-confirm-input { font-size: 16px; }
+
+/* Compacto para celulares pequeños: todo encaja sin escrollear de más */
+@media (max-width: 640px) {
+  .admin-entrega-row .grid2 { grid-template-columns: 1fr 1fr; }
+  .adm-inline-panel .grid3 { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 480px) {
+  .topbar { flex-wrap: wrap; padding: 8px 10px; }
+  .brand .title { font-size: 15px; }
+  .brand .subtitle { font-size: 11px; }
+  .cal-day { min-height: 36px; font-size: 12px; }
+  .cal-month-label { min-width: 116px; font-size: 13px; }
+  .card { padding: 10px; }
+  .btn { padding: 8px 11px; font-size: 13px; }
+  input, select, textarea { min-height: 36px; }
+  #pin-confirm-input { font-size: 16px; min-height: 44px; }
+  .modal-panel-pin { width: calc(100vw - 16px); }
+  .item-name { font-size: 14px; }
+  .form-section { padding: 10px 10px; }
+}

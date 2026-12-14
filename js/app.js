@@ -1023,7 +1023,7 @@
       }
     } catch (err) {
       msg.textContent = err.message || String(err); msg.classList.add("err");
-      toast("Error al guardar", 3000);
+      toast(err.message || "Error al guardar", 4000);
     } finally {
       qs("#btn-save").disabled = (state.returnTo === "deudores") ? (!state.puedeCobrarDeudas || isViewingHistory()) : (routeIsFinalizada() || isViewingHistory());
       showLoading(false);
@@ -1332,13 +1332,39 @@
       loadAdminRouteDetail(state.adminRouteId);
     }
   }
+  let _pinResolve = null;
+  function openPinConfirm({ title = "Confirmar contraseña", text = "", sub = "Esta acción es definitiva.", okLabel = "Confirmar" } = {}) {
+    return new Promise(resolve => {
+      _pinResolve = resolve;
+      const t = qs("#pin-modal-title"); if (t) t.textContent = title;
+      const s = qs("#pin-modal-sub"); if (s) s.textContent = sub;
+      const tx = qs("#pin-modal-text"); if (tx) tx.textContent = text;
+      const ok = qs("#btn-pin-ok"); if (ok) ok.textContent = okLabel;
+      const inp = qs("#pin-confirm-input"); if (inp) inp.value = "";
+      const msg = qs("#pin-modal-msg"); if (msg) { msg.textContent = ""; msg.className = "msg"; }
+      showLayer("pin-modal");
+      setTimeout(() => { const i = qs("#pin-confirm-input"); if (!i) return; try { i.focus({ preventScroll: true }); } catch { i.focus(); } }, 80);
+    });
+  }
+  function closePinModal(result = null) {
+    hideLayer("pin-modal");
+    if (_pinResolve) { const r = _pinResolve; _pinResolve = null; r(result); }
+  }
+  function pinModalSubmit() {
+    const v = String(qs("#pin-confirm-input")?.value || "").trim();
+    const msg = qs("#pin-modal-msg");
+    if (!v) { if (msg) { msg.textContent = "Ingresa tu contraseña para continuar."; msg.className = "msg err"; } return; }
+    closePinModal(v);
+  }
   function closeTopModal() {
+    if (isLayerOpen("pin-modal")) return closePinModal(null);
     if (isLayerOpen("detail-modal")) return closeDetailModal();
     if (isLayerOpen("form-modal")) return closeFormModal();
     if (isLayerOpen("app-modal")) return closeModal();
   }
   function closeAllModals() {
     hideLayer("app-modal"); hideLayer("form-modal"); hideLayer("detail-modal");
+    closePinModal(null);
     const vd = qs("#view-detail"); if (vd) vd.classList.add("hidden");
   }
   function bindEnterToSave(scope, buttonSelector, opts = {}) {
@@ -1460,15 +1486,27 @@
       qs("#btn-admin-print-ruta", box)?.addEventListener("click", () => printRouteSheet(r, ents));
       qs("#btn-admin-print-ruta2", box)?.addEventListener("click", () => printRouteSheet(r, ents));
       qs("#btn-admin-delete-ruta")?.addEventListener("click", async () => {
-        if (!confirm("¿Eliminar la ruta " + r.idRuta + "?\n\nSolo se permite si no tiene pagos, deudas ni movimientos.")) return;
         try {
           showLoading(true);
-          const dr = await API.adminDeleteRuta({ pin: state.session.pin, idRuta: r.idRuta });
+          const vr = await API.adminDeleteRuta({ pin: state.session.pin, idRuta: r.idRuta, verificar: true });
+          if (!vr || !vr.ok) throw new Error(vr?.error || "No se pudo verificar la ruta.");
+        } catch (e) { toast(e.message || String(e), 5000); return; }
+        finally { showLoading(false); }
+        const pin = await openPinConfirm({
+          title: "Eliminar ruta definitivamente",
+          text: `Se eliminará la ruta ${r.idRuta}${r.hoja ? ` (${r.hoja})` : ""}${r.fecha ? ` del ${r.fecha}` : ""}. Esta acción no se puede deshacer. Ingresa tu contraseña para confirmar.`,
+          okLabel: "Sí, eliminar ruta"
+        });
+        if (!pin) return;
+        try {
+          showLoading(true);
+          const dr = await API.adminDeleteRuta({ pin: state.session.pin, idRuta: r.idRuta, confirmPin: pin });
           if (!dr || !dr.ok) throw new Error(dr?.error || "No se pudo eliminar la ruta.");
           toast("Ruta eliminada.", 2200);
           box.innerHTML = '<span class="muted small">Ruta eliminada. Selecciona otra ruta.</span>';
           closeModal();
           await loadAdminDashboard();
+          loadCalendar("adm");
         } catch (e) { toast(e.message || String(e), 4500); }
         finally { showLoading(false); }
       });
@@ -2461,6 +2499,9 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     qsa("[data-modal-close]").forEach(el => el.addEventListener("click", closeModal));
     qsa("[data-form-close]").forEach(el => el.addEventListener("click", closeFormModal));
     qsa("[data-detail-close]").forEach(el => el.addEventListener("click", () => closeDetailModal()));
+    qsa("[data-pin-close]").forEach(el => el.addEventListener("click", () => closePinModal(null)));
+    qs("#btn-pin-ok")?.addEventListener("click", pinModalSubmit);
+    qs("#pin-confirm-input")?.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); pinModalSubmit(); } });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && anyModalOpen()) { e.preventDefault(); closeTopModal(); } });
     qs("#btn-refresh").addEventListener("click", () => {
       if (state.isAdmin && qs("#view-admin") && !qs("#view-admin").classList.contains("hidden")) return loadAdminSection();

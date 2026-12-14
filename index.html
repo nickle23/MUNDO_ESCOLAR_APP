@@ -659,6 +659,30 @@
     </div>
   </div>
 
+  <!-- Confirmación con contraseña (acciones definitivas) -->
+  <div id="pin-modal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-pin-close></div>
+    <div class="modal-panel modal-panel-pin" role="dialog" aria-modal="true" aria-labelledby="pin-modal-title">
+      <div class="modal-head">
+        <div class="modal-head-text">
+          <h3 id="pin-modal-title" class="modal-title">Confirmar contraseña</h3>
+          <p id="pin-modal-sub" class="modal-subtitle">Esta acción es definitiva.</p>
+        </div>
+        <button type="button" class="btn-back" data-pin-close aria-label="Cerrar">&times; Cerrar</button>
+      </div>
+      <div class="modal-body">
+        <p id="pin-modal-text" class="small" style="margin-top:0"></p>
+        <label for="pin-confirm-input">Tu contraseña (PIN de administrador)</label>
+        <input id="pin-confirm-input" type="password" inputmode="numeric" autocomplete="off" placeholder="Ingresa tu PIN" />
+        <div id="pin-modal-msg" class="msg"></div>
+        <div class="form-actions">
+          <button class="btn btn-light" type="button" id="btn-pin-cancel" data-pin-close>Cancelar</button>
+          <button class="btn btn-danger" type="button" id="btn-pin-ok">Confirmar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden"></div>
   <div id="loading" class="loading hidden"><div class="spinner"></div><div>Cargando...</div></div>
 

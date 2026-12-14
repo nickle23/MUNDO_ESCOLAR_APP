@@ -36,7 +36,7 @@ export async function getDebtsForClients(pool, ids) {
 export async function getClientDebts(params) {
   await requireAuth(params);
   const idCliente = String(params.idCliente || '').trim();
-  if (!idCliente) throw new Error('idCliente requerido.');
+  if (!idCliente) throw new Error('Falta el identificador del cliente.');
   const pool = await getPool();
   const data = await getDebtsForClients(pool, [idCliente]);
   const entry = data[idCliente] || { saldoTotal: 0, items: [] };
@@ -86,7 +86,7 @@ export async function cobrarDeudas(payload) {
   const cobroEf = round2(toNum(met.efectivo)), cobroYa = round2(toNum(met.yape)), cobroTr = round2(toNum(met.transferencia));
   const totalMet = round2(cobroEf + cobroYa + cobroTr);
   const totalSel = round2(cobros.reduce((a,b)=>a+toNum(b.monto),0));
-  if (!idCliente) throw new Error('idCliente requerido.');
+  if (!idCliente) throw new Error('Falta el identificador del cliente.');
   if (totalSel <= 0) throw new Error('Selecciona al menos una deuda para abonar.');
   if (Math.abs(totalMet - totalSel) > 0.011) throw new Error('El desglose del cobro no coincide con el total a abonar.');
 

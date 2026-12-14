@@ -70,20 +70,20 @@ async function liquidarDeudaGeneradaTx(tx, idDeuda, { pagada = false, obs = '' }
 export async function saveEntrega(payload) {
   const user = await requireAuth(payload);
   const idRuta = String(payload.ruta?.idRuta || payload.idRuta || '').trim();
-  if (!idRuta) throw new Error('Falta ruta.idRuta.');
+  if (!idRuta) throw new Error('Falta el identificador de la ruta.');
   const pool = await getPool();
   const rr = await pool.request().input('idRuta', sql.NVarChar(100), idRuta).query(`SELECT TOP 1 * FROM dbo.INDICE_RUTAS WHERE ID_RUTA=@idRuta`);
   const route = rr.recordset[0];
-  if (!route) throw new Error('Ruta no encontrada en INDICE_RUTAS.');
+  if (!route) throw new Error('Ruta no encontrada.');
   ensureAssigned(route, user, { adminEdit: !!payload.adminEdit || String(user.rol||"").toUpperCase()==="ADMIN" });
 
   const entIn = payload.entrega || {};
   const idEntrega = String(entIn.idEntrega || '').trim();
-  if (!idEntrega) throw new Error('Falta entrega.idEntrega.');
+  if (!idEntrega) throw new Error('Falta el identificador del pedido.');
   const er = await pool.request().input('idRuta', sql.NVarChar(100), idRuta).input('idEntrega', sql.NVarChar(100), idEntrega)
     .query(`SELECT TOP 1 * FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta AND ID_ENTREGA=@idEntrega`);
   const ent = er.recordset[0];
-  if (!ent) throw new Error('No se encontró la entrega en la ruta.');
+  if (!ent) throw new Error('No se encontró el pedido en la ruta.');
 
   const idCliente = String(entIn.idCliente || ent.ID_CLIENTE || '').trim();
   const clienteNombre = String(entIn.cliente || ent.CLIENTE || '').trim();
@@ -345,11 +345,11 @@ async function moverEntregaAFecha({ pool, tx = null, ent, route, idRuta, idEntre
 export async function finalizarRuta(payload) {
   const user = await requireAuth(payload);
   const idRuta = String(payload.ruta?.idRuta || payload.idRuta || '').trim();
-  if (!idRuta) throw new Error('Falta idRuta.');
+  if (!idRuta) throw new Error('Falta el identificador de la ruta.');
   const pool = await getPool();
   const rr = await pool.request().input('idRuta', sql.NVarChar(100), idRuta).query(`SELECT TOP 1 * FROM dbo.INDICE_RUTAS WHERE ID_RUTA=@idRuta`);
   const route = rr.recordset[0];
-  if (!route) throw new Error('Ruta no encontrada en INDICE_RUTAS.');
+  if (!route) throw new Error('Ruta no encontrada.');
   ensureAssigned(route, user);
   await pool.request().input('idRuta', sql.NVarChar(100), idRuta).query(`UPDATE dbo.INDICE_RUTAS SET ESTADO='FINALIZADA', ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA=@idRuta`);
   return { ok: true, ruta: { idRuta, estado: 'FINALIZADA' } };

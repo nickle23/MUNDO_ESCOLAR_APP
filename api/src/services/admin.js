@@ -11,7 +11,7 @@ function cleanStr(v, max = 200) { return String(v ?? '').trim().slice(0, max); }
 async function nextId(pool, table, col, prefix, pad = 3) {
   const safeTable = ['USUARIOS','CLIENTES','INDICE_RUTAS','ENTREGAS','VENDEDORES'].includes(table) ? table : null;
   const safeCol = ['ID_USUARIO','ID_CLIENTE','ID_RUTA','ID_ENTREGA','ID_VENDEDOR'].includes(col) ? col : null;
-  if (!safeTable || !safeCol) throw new Error('Configuracion de ID invalida para ' + table + '.' + col);
+  if (!safeTable || !safeCol) throw new Error('Configuración de ID inválida para ' + table + '.' + col + '.');
   const r = await pool.request().input('p', sql.NVarChar(30), prefix + '%').query(`SELECT ${safeCol} AS id FROM dbo.${safeTable} WHERE ${safeCol} LIKE @p`);
   let maxN = 0;
   for (const row of r.recordset) {
@@ -107,7 +107,7 @@ export async function adminRouteDetail(params) {
   const user = await requireAuth(params);
   requireAdmin(user);
   const idRuta = String(params.idRuta || '').trim();
-  if (!idRuta) throw new Error('Falta idRuta.');
+  if (!idRuta) throw new Error('Falta el identificador de la ruta.');
   const pool = await getPool();
   const rr = await pool.request().input('idRuta', sql.NVarChar(100), idRuta).query(`SELECT TOP 1 * FROM dbo.INDICE_RUTAS WHERE ID_RUTA=@idRuta`);
   const route = rr.recordset[0];
@@ -329,7 +329,7 @@ export async function adminSaveVendedor(params) {
   requireAdmin(user);
   const pool = await getPool();
   const has = (await pool.request().query("SELECT OBJECT_ID('dbo.VENDEDORES','U') AS o")).recordset[0]?.o != null;
-  if (!has) throw new Error('Falta tabla VENDEDORES. Ejecuta sql/migration_vendedores.sql');
+  if (!has) throw new Error('No existe la tabla de vendedores. Ejecuta sql/migration_vendedores.sql en la base de datos.');
   const hasTel = (await pool.request().query("SELECT COL_LENGTH('dbo.VENDEDORES','TELEFONOS_JSON') AS c")).recordset[0]?.c != null;
   const hasDir = (await pool.request().query("SELECT COL_LENGTH('dbo.VENDEDORES','DIRECCION') AS c")).recordset[0]?.c != null;
   const hasDirs = (await pool.request().query("SELECT COL_LENGTH('dbo.VENDEDORES','DIRECCIONES_JSON') AS c")).recordset[0]?.c != null;
@@ -586,7 +586,7 @@ export async function adminAddEntrega(params) {
   requireAdmin(user);
   const pool = await getPool();
   const idRuta = cleanStr(params.idRuta, 100);
-  if (!idRuta) throw new Error('Falta idRuta.');
+  if (!idRuta) throw new Error('Falta el identificador de la ruta.');
   const rr = await pool.request().input('idRuta', sql.NVarChar(100), idRuta).query('SELECT TOP 1 * FROM dbo.INDICE_RUTAS WHERE ID_RUTA=@idRuta');
   const route = rr.recordset[0];
   if (!route) throw new Error('Ruta no encontrada.');
@@ -678,12 +678,12 @@ export async function adminDeleteEntrega(params) {
   const er = await pool.request().input('idRuta', sql.NVarChar(100), idRuta).input('idEntrega', sql.NVarChar(100), idEntrega)
     .query('SELECT TOP 1 ID_ENTREGA, TOTAL_PAGADO_HOY, COBRO_DEUDA_ANTERIOR, DEUDA_GENERADA_HOY, ESTADO_ENTREGA FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta AND ID_ENTREGA=@idEntrega');
   const ent = er.recordset[0];
-  if (!ent) throw new Error('Entrega no encontrada.');
+  if (!ent) throw new Error('Pedido no encontrado.');
   const paid = round2(toNum(ent.TOTAL_PAGADO_HOY) + toNum(ent.COBRO_DEUDA_ANTERIOR));
   const hasDebt = round2(toNum(ent.DEUDA_GENERADA_HOY)) > 0.009;
   const estado = String(ent.ESTADO_ENTREGA||'').toUpperCase();
   if (paid > 0.009 || hasDebt || ['PAGADO','PARCIAL','CREDITO','ENTREGADO'].includes(estado)) {
-    throw new Error('No se puede eliminar: la entrega ya tiene pagos/deuda o fue procesada. Edita la entrega en su lugar.');
+    throw new Error('No se puede eliminar: el pedido ya tiene pagos/deuda o fue procesado. Edítalo en su lugar.');
   }
   await pool.request().input('idRuta', sql.NVarChar(100), idRuta).input('idEntrega', sql.NVarChar(100), idEntrega)
     .query('DELETE FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta AND ID_ENTREGA=@idEntrega');
@@ -696,7 +696,7 @@ export async function adminReopenRuta(params) {
   const user = await requireAuth(params);
   requireAdmin(user);
   const idRuta = cleanStr(params.idRuta, 100);
-  if (!idRuta) throw new Error('Falta idRuta.');
+  if (!idRuta) throw new Error('Falta el identificador de la ruta.');
   const pool = await getPool();
   const rr = await pool.request().input('idRuta', sql.NVarChar(100), idRuta)
     .query('SELECT TOP 1 ID_RUTA, ESTADO FROM dbo.INDICE_RUTAS WHERE ID_RUTA=@idRuta');
@@ -714,7 +714,7 @@ export async function adminDeleteRuta(params) {
   const user = await requireAuth(params);
   requireAdmin(user);
   const idRuta = cleanStr(params.idRuta, 100);
-  if (!idRuta) throw new Error('Falta idRuta.');
+  if (!idRuta) throw new Error('Falta el identificador de la ruta.');
   const pool = await getPool();
   const rr = await pool.request().input('idRuta', sql.NVarChar(100), idRuta)
     .query('SELECT TOP 1 ID_RUTA, FECHA, CONDUCTOR, ESTADO FROM dbo.INDICE_RUTAS WHERE ID_RUTA=@idRuta');
@@ -730,6 +730,16 @@ export async function adminDeleteRuta(params) {
     const qr = await pool.request().input('id', sql.NVarChar(100), idRuta).query(c.q);
     if (Number(qr.recordset[0]?.c || 0) > 0) throw new Error(`No se puede eliminar: ${c.msg}. Puedes finalizarla o dejarla como historial.`);
   }
+
+  if (params.verificar === true || String(params.verificar) === '1' || String(params.verificar || '').toLowerCase() === 'true') {
+    return { ok: true, idRuta, puedeEliminar: true };
+  }
+
+  const confirmPin = cleanStr(params.confirmPin ?? params.password ?? params.contrasena, 50);
+  if (!confirmPin) throw new Error('Ingresa tu contraseña para eliminar definitivamente la ruta.');
+  const pr = await pool.request().input('id', sql.NVarChar(50), user.id).query('SELECT TOP 1 PIN FROM dbo.USUARIOS WHERE ID_USUARIO=@id AND ACTIVO=1');
+  const pinReal = cleanStr(pr.recordset[0]?.PIN, 50);
+  if (!pinReal || confirmPin !== pinReal) throw new Error('Contraseña incorrecta. La ruta no fue eliminada.');
 
   const tx = new sql.Transaction(pool);
   await tx.begin();
@@ -748,7 +758,7 @@ export async function adminDeleteCliente(params) {
   const user = await requireAuth(params);
   requireAdmin(user);
   const idCliente = cleanStr(params.idCliente, 50);
-  if (!idCliente) throw new Error('Falta idCliente.');
+  if (!idCliente) throw new Error('Falta el identificador del cliente.');
   const pool = await getPool();
   const cr = await pool.request().input('id', sql.NVarChar(50), idCliente).query('SELECT TOP 1 ID_CLIENTE, NOMBRE FROM dbo.CLIENTES WHERE ID_CLIENTE=@id');
   const cli = cr.recordset[0];
@@ -772,7 +782,7 @@ export async function adminReorderEntregas(params) {
   requireAdmin(user);
   const idRuta = cleanStr(params.idRuta, 100);
   const ids = Array.isArray(params.orden) ? params.orden.map(x => cleanStr(x, 100)).filter(Boolean) : [];
-  if (!idRuta) throw new Error('Falta idRuta.');
+  if (!idRuta) throw new Error('Falta el identificador de la ruta.');
   if (!ids.length) throw new Error('Falta el orden de entregas.');
   const pool = await getPool();
   const rr = await pool.request().input('idRuta', sql.NVarChar(100), idRuta).query('SELECT ID_ENTREGA FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta');
@@ -800,7 +810,7 @@ export async function adminFinalizarRuta(params) {
   const user = await requireAuth(params);
   requireAdmin(user);
   const idRuta = cleanStr(params.idRuta || params.ruta?.idRuta, 100);
-  if (!idRuta) throw new Error('Falta idRuta.');
+  if (!idRuta) throw new Error('Falta el identificador de la ruta.');
   const pool = await getPool();
   const rr = await pool.request().input('idRuta', sql.NVarChar(100), idRuta).query('SELECT TOP 1 ID_RUTA, ESTADO, FECHA FROM dbo.INDICE_RUTAS WHERE ID_RUTA=@idRuta');
   const route = rr.recordset[0];
