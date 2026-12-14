@@ -2,7 +2,7 @@
 import cors from 'cors';
 import dotenv from 'dotenv';
 import { ok, fail } from './utils.js';
-import { requireAuth, loginUser, reportarUbicacion } from './services/auth.js';
+import { requireAuth, loginUser, logoutUser, reportarUbicacion } from './services/auth.js';
 import { getRouteToday, listRoutes, listRouteDates, getRouteById } from './services/routes.js';
 import { saveEntrega, finalizarRuta } from './services/saveEntrega.js';
 import { getClientDebts, listDeudores, cobrarDeudas } from './services/debts.js';
@@ -12,7 +12,7 @@ dotenv.config();
 if (!process.env.TZ) process.env.TZ = 'America/Lima';
 
 // Debe coincidir con APP_VERSION en js/app.js y con CACHE en sw.js (subir los tres juntos en cada release)
-const APP_VERSION = 'v95';
+const APP_VERSION = 'v96';
 
 const app = express();
 app.set('trust proxy', 1);
@@ -49,7 +49,7 @@ function mergeParams(req) {
 // Límite simple de intentos con PIN por IP (evita fuerza bruta con PINs de 4 dígitos)
 const authFailures = new Map();
 const FAIL_WINDOW_MS = 10 * 60 * 1000;
-const FAIL_MAX = 20;
+const FAIL_MAX = 10;
 const BLOCK_MS = 10 * 60 * 1000;
 
 function clientIp(req) {
@@ -82,6 +82,7 @@ async function dispatch(action, params) {
   switch (String(action || '').trim()) {
     case 'ping': return ok({ service: 'mundo-escolar-sql-api', time: new Date().toISOString(), version: APP_VERSION });
     case 'login': return ok({ usuario: await loginUser(params) });
+    case 'logout': return await logoutUser(params);
     case 'reportarUbicacion': return await reportarUbicacion(params);
     case 'getRouteToday': return await getRouteToday(params);
     case 'listRoutes': return await listRoutes(params);

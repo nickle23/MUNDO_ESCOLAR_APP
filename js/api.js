@@ -45,7 +45,8 @@
     } catch (e) {}
 
     // Prefer GET for simple actions or when forced, to reduce CORS/preflight issues in some deployments
-    const preferGet = method === "GET" || mode === "get" || (mode === "auto" && ["ping", "login", "getRouteToday", "getClientDebts", "listDeudores", "listRoutes", "listRouteDates", "getRouteById", "adminDashboard", "adminListRutas", "adminRouteDetail", "adminDeudas", "adminMovimientos", "adminListUsuarios", "adminListClientes", "adminListVendedores"].includes(action));
+    // Seguridad: las credenciales (PIN/token) nunca viajan en la URL; todo va por POST (solo ping es GET)
+    const preferGet = method === "GET" || mode === "get";
 
     if (preferGet) {
       const qs = toQuery({ action, ...payload });
@@ -84,6 +85,7 @@
   const api = {
     ping: () => request("ping", {}, "GET"),
     login: (pin, dispositivo) => request("login", { pin, dispositivo: dispositivo || "" }),
+    logout: (data) => request("logout", data),
     reportarUbicacion: (data) => request("reportarUbicacion", data),
     getRouteToday: (params) => request("getRouteToday", params),
     listRoutes: (params) => request("listRoutes", params),

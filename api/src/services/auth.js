@@ -71,13 +71,39 @@ export async function reportarUbicacion(params = {}) {
   return { ok: true };
 }
 
+export async function logoutUser(params = {}) {
+  try {
+    const user = await requireAuth(params);
+    if (user.idSesion) {
+      const pool = await getPool();
+      await pool.request().input('sid', sql.NVarChar(64), String(user.idSesion))
+        .query('UPDATE dbo.SESIONES_USUARIO SET ACTIVA=0 WHERE ID_SESION=@sid');
+    }
+  } catch (e) {}
+  return { ok: true };
+}
+
 export async function loginUser(params = {}) {
   const user = await verifyPin(params);
   const pool = await getPool();
-  const token = crypto.randomBytes(24).toString('hex');
-  const idSesion = 'SES_' + Date.now().toString(36).toUpperCase() + '_' + crypto.randomBytes(6).toString('hex').toUpperCase();
   const dispositivo = String(params.dispositivo || params.device || '').trim().slice(0, 300) || null;
   const ip = String(params._ip || params.ip || '').trim().slice(0, 100) || null;
+  // Un solo dispositivo a la vez: si ya hay una sesion reciente en OTRO dispositivo, se bloquea el nuevo ingreso
+  let prev = null;
+  try {
+    const pr = await pool.request().input('id', sql.NVarChar(50), user.id)
+      .query('SELECT TOP 1 ID_SESION, DISPOSITIVO, CASE WHEN ULTIMA_VEZ >= DATEADD(minute,-15,SYSDATETIME()) THEN 1 ELSE 0 END AS RECIENTE FROM dbo.SESIONES_USUARIO WHERE ID_USUARIO=@id AND ACTIVA=1 ORDER BY CONECTADO_EN DESC');
+    prev = pr.recordset[0] || null;
+  } catch (e) { prev = null; }
+  if (prev && Number(prev.RECIENTE || 0) === 1) {
+    const mismoDispositivo = !!dispositivo && String(prev.DISPOSITIVO || '') === dispositivo;
+    if (!mismoDispositivo) {
+      const dispTxt = String(prev.DISPOSITIVO || 'otro dispositivo');
+      throw new Error(`Este usuario ya se encuentra conectado en: ${dispTxt}. Cierre sesión en ese dispositivo antes de volver a ingresar, o pida al administrador que lo desconecte.`);
+    }
+  }
+  const token = crypto.randomBytes(24).toString('hex');
+  const idSesion = 'SES_' + Date.now().toString(36).toUpperCase() + '_' + crypto.randomBytes(6).toString('hex').toUpperCase();
   await pool.request().input('id', sql.NVarChar(50), user.id)
     .query('UPDATE dbo.SESIONES_USUARIO SET ACTIVA=0 WHERE ID_USUARIO=@id AND ACTIVA=1');
   await pool.request()
