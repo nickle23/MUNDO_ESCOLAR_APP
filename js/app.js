@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v96"; // Debe coincidir con ping del API (api/src/index.js) y con CACHE en sw.js
+  const APP_VERSION = "v97"; // Debe coincidir con ping del API (api/src/index.js) y con CACHE en sw.js
 
   const state = {
     session: null,
@@ -158,7 +158,12 @@
   }
 
   function logout() {
-    try { if (state.session && state.session.pin) API.logout({ pin: state.session.pin }).catch(() => {}); } catch (e) {}
+    try {
+      if (state.session && state.session.pin) {
+        const pinSal = state.session.pin;
+        API.logout({ pin: pinSal }).then(res => { if (res && res.ok) toast("Sesión cerrada en este dispositivo. Ya puedes ingresar desde otro equipo.", 3200); }).catch(() => {});
+      }
+    } catch (e) {}
     detenerSeguimiento();
     state.session = null; state.route = null; state.entregas = []; state.current = null; state.debtsByClient = {}; state.deudores = []; state.puedeCobrarDeudas = false; state.returnTo = "route"; state.debtBackTo = "deudores"; state.routeHistory = []; state.viewingHistory = false; state.activeRouteId = null; state.routeTotals = null; state.rutasHoy = [];
     state.isAdmin = false; state.admin = { fecha: "", dashboard: null, deudas: [], movimientos: [], section: "dashboard", usuarios: [], vendedores: [], clientes: [] };

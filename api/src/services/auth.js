@@ -34,12 +34,16 @@ export async function requireAuth(params = {}) {
   let rows = [];
   try {
     const r = await pool.request().input('id', sql.NVarChar(50), user.id)
-      .query('SELECT TOP 1 ID_SESION, TOKEN_HASH FROM dbo.SESIONES_USUARIO WHERE ID_USUARIO=@id AND ACTIVA=1 ORDER BY CONECTADO_EN DESC');
+      .query('SELECT TOP 1 ID_SESION, TOKEN_HASH, DATEDIFF(day, CONECTADO_EN, SYSDATETIME()) AS DIAS FROM dbo.SESIONES_USUARIO WHERE ID_USUARIO=@id AND ACTIVA=1 ORDER BY CONECTADO_EN DESC');
     rows = r.recordset || [];
   } catch (e) { return user; }
   if (!rows.length) {
     if (token) throw new Error(SESION_CERRADA);
     return user;
+  }
+  if (Number(rows[0].DIAS || 0) > 7) {
+    try { await pool.request().input('sid', sql.NVarChar(64), String(rows[0].ID_SESION)).query('UPDATE dbo.SESIONES_USUARIO SET ACTIVA=0 WHERE ID_SESION=@sid'); } catch (e) {}
+    throw new Error(SESION_CERRADA);
   }
   if (!token || hashToken(token) !== String(rows[0].TOKEN_HASH || '')) throw new Error(SESION_CERRADA);
   try {
