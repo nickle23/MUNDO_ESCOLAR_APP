@@ -439,8 +439,13 @@ export async function adminSaveCliente(params) {
   const hasCumple = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','FECHA_CUMPLEANOS') AS c")).recordset[0]?.c != null;
   const hasZona = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','ZONA') AS c")).recordset[0]?.c != null;
   let idCliente = cleanStr(params.idCliente, 50);
-  if (!idCliente) idCliente = await nextId(pool, 'CLIENTES', 'ID_CLIENTE', 'CLI', 4);
   const nombre = cleanStr(params.nombre, 200);
+  if (!idCliente && nombre) {
+    const dup = await pool.request().input('nombre', sql.NVarChar(200), nombre)
+      .query('SELECT TOP 1 ID_CLIENTE, NOMBRE FROM dbo.CLIENTES WHERE UPPER(LTRIM(RTRIM(NOMBRE))) = UPPER(LTRIM(RTRIM(@nombre)))');
+    if (dup.recordset[0]) return { ok: true, idCliente: dup.recordset[0].ID_CLIENTE, duplicado: true, nombreExistente: dup.recordset[0].NOMBRE || nombre };
+  }
+  if (!idCliente) idCliente = await nextId(pool, 'CLIENTES', 'ID_CLIENTE', 'CLI', 4);
   const direcciones = parseAddresses(params.direcciones ?? params.direccion, params.direccion);
   const direccion = addressPrimary(direcciones, params.direccion);
   const zona = cleanStr(params.zona, 150);

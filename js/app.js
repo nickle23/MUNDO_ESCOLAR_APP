@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v92"; // Debe coincidir con ping del API (api/src/index.js) y con CACHE en sw.js
+  const APP_VERSION = "v93"; // Debe coincidir con ping del API (api/src/index.js) y con CACHE en sw.js
 
   const state = {
     session: null,
@@ -2097,7 +2097,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         setAdminSection("rutas");
         ensureAdminRouteForm();
         pruneEmptyAdminEntregaRows();
-        addAdminEntregaRow({ cliente: c.nombre, idCliente: c.idCliente, direccion: c.direccion, zona: c.zona });
+        addOrFillAdminEntregaRow({ cliente: c.nombre, idCliente: c.idCliente, direccion: c.direccion, zona: c.zona });
         openFormModal("ruta", { subtitle: "Cliente agregado al borrador. Completa los datos y crea la ruta." });
       }));
 
@@ -2137,6 +2137,35 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const box = qs("#admin-ruta-entregas"); if (!box) return;
     qsa(".admin-entrega-row", box).forEach(row => { if (!adminEntregaRowHasData(row)) row.remove(); });
   }
+  function addOrFillAdminEntregaRow(data = {}, opts = {}) {
+    const box = qs("#admin-ruta-entregas"); if (!box) return null;
+    const rows = qsa(".admin-entrega-row", box);
+    const last = rows[rows.length - 1];
+    const sinAgregados = !Array.isArray(data.agregados) || !data.agregados.length;
+    if (last && !adminEntregaRowHasData(last)) {
+      if (!Object.keys(data).length) {
+        last.scrollIntoView({ behavior: "smooth", block: "center" });
+        setTimeout(() => { last.querySelector(".ar-search")?.focus({ preventScroll: true }); }, 250);
+        return last;
+      }
+      if (sinAgregados) {
+        if (data.idCliente) { const c = getAdminClienteById(data.idCliente); if (c) fillEntregaRowFromCliente(last, c); }
+        if (data.cliente != null) last.querySelector(".ar-cliente").value = data.cliente || "";
+        if (data.direccion != null) last.querySelector(".ar-dir").value = data.direccion || "";
+        if (data.zona != null) last.querySelector(".ar-zona").value = data.zona || "";
+        if (data.idCliente) { last.querySelector(".ar-idcliente").value = data.idCliente || ""; last.dataset.clientId = data.idCliente || ""; }
+        if (data.observacion != null) last.querySelector(".ar-obs").value = data.observacion || "";
+        if (data.baseBultos != null) last.querySelector(".ar-base-bultos").value = data.baseBultos;
+        if (data.baseMonto != null) last.querySelector(".ar-base-monto").value = data.baseMonto;
+        ["ar-base-bultos", "ar-base-monto"].forEach(cn => last.querySelector("." + cn)?.dispatchEvent(new Event("input", { bubbles: true })));
+        renumberAdminEntregaRows();
+        last.scrollIntoView({ behavior: "smooth", block: "center" });
+        return last;
+      }
+    }
+    addAdminEntregaRow(data, opts);
+    return qsa(".admin-entrega-row", box).pop() || null;
+  }
   async function openNewRutaForm() {
     if (!(state.admin.usuarios || []).length) {
       try { await loadAdminUsuarios({ silent: true }); } catch (e) {}
@@ -2167,6 +2196,11 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         notas: qs("#adm-c-notas").value.trim()
       });
       if (!res || !res.ok) throw new Error(res?.error || "No se pudo guardar cliente.");
+      if (res.duplicado) {
+        if (msg) { msg.textContent = `Ya existe un cliente con ese nombre (${res.idCliente}). No se creó un duplicado: búscalo en la lista de Clientes para editarlo.`; msg.className = "msg err"; }
+        toast("Ya existe un cliente con ese nombre", 4000);
+        return;
+      }
       if (msg) { msg.textContent = "Cliente guardado: " + res.idCliente; msg.className = "msg ok"; }
       resetClienteForm();
       closeFormModal();
@@ -2379,6 +2413,10 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const msg=qs("#admin-ruta-msg"); if(msg){msg.textContent=""; msg.className="msg";}
   }
 
+  let qcClienteExistente = null;
+  let qcSugerencias = [];
+  let _qcTimer = null;
+
   async function saveQuickClienteAndAddToRuta() {
     const msg = qs("#admin-quick-client-msg"); if (msg) { msg.textContent = "Guardando cliente..."; msg.className = "msg muted"; }
     try {
@@ -2387,18 +2425,32 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       const zona = qs("#adm-qc-zona").value.trim();
       const telefono = qs("#adm-qc-tel").value.trim();
       if (!nombre) throw new Error("Nombre de cliente es requerido.");
-      const res = await API.adminSaveCliente({ pin: state.session.pin, nombre, direccion, zona, telefono, telefonos: telefono ? [{tipo:"movil", numero: telefono}] : [], direcciones: direccion ? [{tipo:"entrega", direccion}] : [], activo: true, notas: "Creado desde Crear Ruta" });
-      if (!res || !res.ok) throw new Error(res?.error || "No se pudo guardar cliente.");
-      const cliente = { idCliente: res.idCliente, nombre, direccion, zona, telefono, activo: true };
-      adminClientesCache.push(cliente);
+      let clienteObj, creado = false;
+      if (qcClienteExistente) {
+        clienteObj = { idCliente: qcClienteExistente.idCliente, nombre: qcClienteExistente.nombre || nombre, direccion: qcClienteExistente.direccion || direccion, zona: qcClienteExistente.zona || zona, telefono: qcClienteExistente.telefono || telefono, activo: true };
+      } else {
+        const res = await API.adminSaveCliente({ pin: state.session.pin, nombre, direccion, zona, telefono, telefonos: telefono ? [{tipo:"movil", numero: telefono}] : [], direcciones: direccion ? [{tipo:"entrega", direccion}] : [], activo: true, notas: "Creado desde Crear Ruta" });
+        if (!res || !res.ok) throw new Error(res?.error || "No se pudo guardar cliente.");
+        creado = !res.duplicado;
+        clienteObj = { idCliente: res.idCliente, nombre, direccion, zona, telefono, activo: true };
+        if (res.duplicado) {
+          const ex = getAdminClienteById(res.idCliente) || qcSugerencias.find(x => String(x.idCliente) === String(res.idCliente));
+          if (ex) clienteObj = { ...ex, direccion: ex.direccion || direccion, zona: ex.zona || zona };
+        }
+      }
+      adminClientesCache.push(clienteObj);
       ensureAdminRouteForm();
-      addAdminEntregaRow({ cliente: nombre, idCliente: res.idCliente, direccion, zona });
+      addOrFillAdminEntregaRow({ cliente: clienteObj.nombre, idCliente: clienteObj.idCliente, direccion: clienteObj.direccion || direccion, zona: clienteObj.zona || zona });
       ["adm-qc-nombre","adm-qc-dir","adm-qc-zona","adm-qc-tel"].forEach(id=>{ const el=qs("#"+id); if(el) el.value=""; });
-      if (msg) { msg.textContent = "Cliente creado y agregado: " + res.idCliente; msg.className = "msg ok"; }
+      qcClienteExistente = null;
+      const bqc = qs("#btn-admin-quick-save-client"); if (bqc) bqc.textContent = "Guardar y agregar a ruta";
+      const sug2 = qs("#adm-qc-suggestions"); if (sug2) { sug2.classList.add("hidden"); sug2.innerHTML = ""; }
+      if (msg) { msg.textContent = creado ? "Cliente creado y agregado: " + clienteObj.idCliente : "Cliente existente agregado a la ruta (sin duplicar): " + clienteObj.idCliente; msg.className = "msg ok"; }
       toast("Cliente agregado a la ruta");
       qs("#admin-quick-client-body")?.classList.add("hidden");
       const lastRow = qsa("#admin-ruta-entregas .admin-entrega-row").pop();
-      lastRow?.querySelector(".ar-base-monto")?.focus({ preventScroll: true });
+      lastRow?.scrollIntoView({ behavior: "smooth", block: "center" });
+      setTimeout(() => lastRow?.querySelector(".ar-base-monto")?.focus({ preventScroll: true }), 250);
       loadAdminClientes({ silent:true });
     } catch (e) { if (msg) { msg.textContent = e.message || String(e); msg.className = "msg err"; } }
   }
@@ -2413,6 +2465,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       if (!fecha) throw new Error("Selecciona la fecha de la ruta.");
       const uSel = (state.admin.usuarios||state.adminUsuarios||[]).find(u=>String(u.idUsuario)===String(idUsuario));
       const conductor = sel?.selectedOptions?.[0]?.getAttribute("data-nombre") || uSel?.conductorHoja || uSel?.nombre || "";
+      pruneEmptyAdminEntregaRows();
       const entregas = qsa(".admin-entrega-row").map(r => {
         const agregados = qsa(".ar-ag-row", r).map(ar => ({
           desc: ar.querySelector(".ar-ag-desc")?.value.trim() || "",
@@ -2684,13 +2737,43 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     ensurePhoneRows("adm-v-tels",[]); ensurePhoneRows("adm-c-tels",[]); ensurePhoneRows("adm-u-tels",[]);
     ensureAddressRows("adm-v-dirs",[]); ensureAddressRows("adm-c-dirs",[]); ensureAddressRows("adm-u-dirs",[]);
     const btnPrintDeudores = qs("#btn-print-deudores"); if (btnPrintDeudores) btnPrintDeudores.addEventListener("click", () => { const d = state.admin?.deudas || []; if (!d.length) { toast("No hay deudas cargadas para imprimir. Abre Deudas/Mov. y espera que carguen.", 3500); return; } printDeudoresReport(d); });
-    ["btn-admin-add-entrega","btn-admin-add-entrega-b"].forEach(id => { const b = qs("#"+id); if (b) b.addEventListener("click", () => addAdminEntregaRow({}, { focus: true })); });
+    ["btn-admin-add-entrega","btn-admin-add-entrega-b"].forEach(id => { const b = qs("#"+id); if (b) b.addEventListener("click", () => addOrFillAdminEntregaRow({}, { focus: true })); });
     const adminCreateRutaBtn = qs("#btn-admin-create-ruta"); if (adminCreateRutaBtn) adminCreateRutaBtn.addEventListener("click", createAdminRuta);
     const adminClearRuta = qs("#btn-admin-clear-ruta"); if (adminClearRuta) adminClearRuta.addEventListener("click", clearAdminRutaForm);
     const showQuickClient = () => { const b = qs("#admin-quick-client-body"); if (!b) return; b.classList.remove("hidden"); b.scrollIntoView({ behavior: "smooth", block: "center" }); setTimeout(() => qs("#adm-qc-nombre")?.focus({ preventScroll: true }), 280); };
     ["btn-admin-show-quick-client","btn-admin-show-quick-client-b"].forEach(id => { const b = qs("#"+id); if (b) b.addEventListener("click", showQuickClient); });
-    const quickHide = qs("#btn-admin-hide-quick-client"); if (quickHide) quickHide.addEventListener("click", () => qs("#admin-quick-client-body")?.classList.add("hidden"));
+    const quickHide = qs("#btn-admin-hide-quick-client"); if (quickHide) quickHide.addEventListener("click", () => { qs("#admin-quick-client-body")?.classList.add("hidden"); qcClienteExistente = null; const b = qs("#btn-admin-quick-save-client"); if (b) b.textContent = "Guardar y agregar a ruta"; const s0 = qs("#adm-qc-suggestions"); if (s0) { s0.classList.add("hidden"); s0.innerHTML = ""; } });
     const quickSave = qs("#btn-admin-quick-save-client"); if (quickSave) quickSave.addEventListener("click", saveQuickClienteAndAddToRuta);
+    const qcNombre = qs("#adm-qc-nombre");
+    if (qcNombre) qcNombre.addEventListener("input", () => {
+      if (qcClienteExistente && qcNombre.value.trim() !== qcClienteExistente.nombre) { qcClienteExistente = null; const b = qs("#btn-admin-quick-save-client"); if (b) b.textContent = "Guardar y agregar a ruta"; }
+      clearTimeout(_qcTimer);
+      const term = qcNombre.value.trim();
+      const sug = qs("#adm-qc-suggestions");
+      if (!sug) return;
+      if (term.length < 2) { sug.classList.add("hidden"); sug.innerHTML = ""; return; }
+      _qcTimer = setTimeout(async () => {
+        try {
+          const res = await API.adminListClientes({ pin: state.session.pin, q: term });
+          qcSugerencias = (res && res.ok && Array.isArray(res.clientes)) ? res.clientes : [];
+          if (!qcSugerencias.length) { sug.innerHTML = `<div class="ar-sug-empty">Sin coincidencias. Se creará un cliente nuevo.</div>`; sug.classList.remove("hidden"); return; }
+          sug.innerHTML = qcSugerencias.slice(0, 6).map(c => `<button type="button" class="ar-sug-item" data-qcid="${esc(c.idCliente)}"><strong>${esc(c.nombre)}</strong><span>${esc(c.idCliente)} · ${esc(c.direccion || "-")}${c.zona ? ` · ${esc(c.zona)}` : ""}</span></button>`).join("");
+          sug.classList.remove("hidden");
+          qsa("[data-qcid]", sug).forEach(btn => btn.addEventListener("click", () => {
+            const c = qcSugerencias.find(x => String(x.idCliente) === String(btn.getAttribute("data-qcid")));
+            if (!c) return;
+            qcClienteExistente = c;
+            qcNombre.value = c.nombre || "";
+            const tel = qs("#adm-qc-tel"); if (tel) tel.value = c.telefono || "";
+            const dir = qs("#adm-qc-dir"); if (dir) dir.value = c.direccion || "";
+            const zn = qs("#adm-qc-zona"); if (zn) zn.value = c.zona || "";
+            const b = qs("#btn-admin-quick-save-client"); if (b) b.textContent = "Usar este cliente y agregar a ruta";
+            sug.classList.add("hidden"); sug.innerHTML = "";
+            const msg = qs("#admin-quick-client-msg"); if (msg) { msg.textContent = `Cliente existente seleccionado: ${c.nombre} (${c.idCliente}). No se creará duplicado.`; msg.className = "msg ok"; }
+          }));
+        } catch (e) { sug.classList.add("hidden"); }
+      }, 300);
+    });
     qs("#btn-deudores").addEventListener("click", loadDeudores);
     qs("#btn-back-deudores").addEventListener("click", () => setView("route"));
     const finBtn = qs("#btn-finalizar-ruta"); if (finBtn) finBtn.addEventListener("click", finalizarRutaActual);
