@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v86"; // Debe coincidir con ping del API (api/src/index.js) y con CACHE en sw.js
+  const APP_VERSION = "v87"; // Debe coincidir con ping del API (api/src/index.js) y con CACHE en sw.js
 
   const state = {
     session: null,
@@ -1245,15 +1245,8 @@
       qsa("[data-admin-del-route]", list).forEach(btn => btn.addEventListener("click", async () => {
         const idRuta = btn.getAttribute("data-admin-del-route");
         if (!idRuta) return;
-        if (!confirm("¿Eliminar la ruta " + idRuta + "?\n\nSolo se permite si no tiene pagos, deudas ni movimientos.")) return;
-        try {
-          showLoading(true);
-          const dr = await API.adminDeleteRuta({ pin: state.session.pin, idRuta });
-          if (!dr || !dr.ok) throw new Error(dr?.error || "No se pudo eliminar la ruta.");
-          toast("Ruta eliminada.", 2200);
-          await refreshAdminRoutes();
-        } catch (e) { toast(e.message || String(e), 4500); }
-        finally { showLoading(false); }
+        const ok = await eliminarRutaConConfirmacion(idRuta, {});
+        if (ok) await refreshAdminRoutes();
       }));
     };
     renderRutaList(qs("#admin-rutas"));
@@ -1359,6 +1352,7 @@
           closePinModal(v && String(v).trim() ? String(v).trim() : null);
           return;
         }
+        try { i.scrollIntoView({ block: "center" }); } catch (e) {}
         try { i.focus({ preventScroll: true }); } catch { i.focus(); }
       }, 300);
     });
@@ -1372,6 +1366,29 @@
     const msg = qs("#pin-modal-msg");
     if (!v) { if (msg) { msg.textContent = "Ingresa tu contraseña para continuar."; msg.className = "msg err"; } return; }
     closePinModal(v);
+  }
+  async function eliminarRutaConConfirmacion(idRuta, meta = {}) {
+    let vr = null;
+    try {
+      showLoading(true);
+      vr = await API.adminDeleteRuta({ pin: state.session.pin, idRuta, verificar: true });
+      if (!vr || !vr.ok) throw new Error(vr?.error || "No se pudo verificar la ruta.");
+    } catch (e) { toast(e.message || String(e), 5000); return false; }
+    finally { showLoading(false); }
+    const adv = Array.isArray(vr?.advertencias) ? vr.advertencias : [];
+    const textoPin = adv.length
+      ? `${adv.join("\n")}\n\nSi aun así deseas eliminarla, ingresa tu contraseña: se borrará definitivamente (pedidos, pagos, deudas y movimientos de esta ruta).`
+      : `Se eliminará la ruta ${idRuta}${meta.hoja ? ` (${meta.hoja})` : ""}${meta.fecha ? ` del ${meta.fecha}` : ""}. Esta acción no se puede deshacer. Ingresa tu contraseña para confirmar.`;
+    const pin = await openPinConfirm({ title: "Eliminar ruta definitivamente", text: textoPin, okLabel: "Sí, eliminar ruta" });
+    if (!pin) return false;
+    try {
+      showLoading(true);
+      const dr = await API.adminDeleteRuta({ pin: state.session.pin, idRuta, confirmPin: pin });
+      if (!dr || !dr.ok) throw new Error(dr?.error || "No se pudo eliminar la ruta.");
+      toast("Ruta eliminada.", 2200);
+      return true;
+    } catch (e) { toast(e.message || String(e), 4500); return false; }
+    finally { showLoading(false); }
   }
   function closeTopModal() {
     if (isLayerOpen("pin-modal")) return closePinModal(null);
@@ -1503,34 +1520,12 @@
       qs("#btn-admin-print-ruta", box)?.addEventListener("click", () => printRouteSheet(r, ents));
       qs("#btn-admin-print-ruta2", box)?.addEventListener("click", () => printRouteSheet(r, ents));
       qs("#btn-admin-delete-ruta")?.addEventListener("click", async () => {
-        let vr = null;
-        try {
-          showLoading(true);
-          vr = await API.adminDeleteRuta({ pin: state.session.pin, idRuta: r.idRuta, verificar: true });
-          if (!vr || !vr.ok) throw new Error(vr?.error || "No se pudo verificar la ruta.");
-        } catch (e) { toast(e.message || String(e), 5000); return; }
-        finally { showLoading(false); }
-        const adv = Array.isArray(vr?.advertencias) ? vr.advertencias : [];
-        const textoPin = adv.length
-          ? `${adv.join("\n")}\n\nSi aun así deseas eliminarla, ingresa tu contraseña: se borrará definitivamente (pedidos, pagos, deudas y movimientos de esta ruta).`
-          : `Se eliminará la ruta ${r.idRuta}${r.hoja ? ` (${r.hoja})` : ""}${r.fecha ? ` del ${r.fecha}` : ""}. Esta acción no se puede deshacer. Ingresa tu contraseña para confirmar.`;
-        const pin = await openPinConfirm({
-          title: "Eliminar ruta definitivamente",
-          text: textoPin,
-          okLabel: "Sí, eliminar ruta"
-        });
-        if (!pin) return;
-        try {
-          showLoading(true);
-          const dr = await API.adminDeleteRuta({ pin: state.session.pin, idRuta: r.idRuta, confirmPin: pin });
-          if (!dr || !dr.ok) throw new Error(dr?.error || "No se pudo eliminar la ruta.");
-          toast("Ruta eliminada.", 2200);
-          box.innerHTML = '<span class="muted small">Ruta eliminada. Selecciona otra ruta.</span>';
-          closeModal();
-          await loadAdminDashboard();
-          loadCalendar("adm");
-        } catch (e) { toast(e.message || String(e), 4500); }
-        finally { showLoading(false); }
+        const ok = await eliminarRutaConConfirmacion(r.idRuta, { hoja: r.hoja, fecha: r.fecha });
+        if (!ok) return;
+        box.innerHTML = '<span class="muted small">Ruta eliminada. Selecciona otra ruta.</span>';
+        closeModal();
+        await loadAdminDashboard();
+        loadCalendar("adm");
       });
       qs("#btn-admin-reopen-ruta")?.addEventListener("click", async () => {
         if (!confirm("¿Reabrir la ruta " + r.idRuta + "? Volverá a estado ABIERTA.")) return;
@@ -2669,6 +2664,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   }
 
   function init() {
+    console.info("[ME] Mundo Escolar", APP_VERSION);
     bind();
     loadSession();
     if (state.session && state.session.pin) {
