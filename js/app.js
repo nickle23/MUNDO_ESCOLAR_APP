@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v85"; // Debe coincidir con ping del API (api/src/index.js) y con CACHE en sw.js
+  const APP_VERSION = "v86"; // Debe coincidir con ping del API (api/src/index.js) y con CACHE en sw.js
 
   const state = {
     session: null,
@@ -2637,6 +2637,17 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     checkAppVersion();
     setInterval(checkAppVersion, 60 * 1000);
     window.addEventListener("focus", checkAppVersion);
+    const verEl = qs("#app-version"); if (verEl) verEl.textContent = APP_VERSION;
+    qs("#btn-force-update")?.addEventListener("click", async () => {
+      try {
+        if ("serviceWorker" in navigator) {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          for (const r of regs) { try { await r.unregister(); } catch (e) {} }
+        }
+        if (window.caches) { const keys = await caches.keys(); for (const k of keys) { try { await caches.delete(k); } catch (e) {} } }
+      } catch (e) {}
+      window.location.replace(window.location.pathname + "?v=" + Date.now() + window.location.hash);
+    });
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("sw.js").then((reg) => {
         try { reg.update(); } catch (e) {}
