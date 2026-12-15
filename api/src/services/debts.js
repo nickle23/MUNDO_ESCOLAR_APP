@@ -2,6 +2,20 @@ import { getPool, sql } from '../db.js';
 import { requireAuth } from './auth.js';
 import { toNum, round2, toDateStr } from '../utils.js';
 
+export async function clienteEsDelRepartidor(pool, user, idCliente) {
+  if (!idCliente) return false;
+  const r = await pool.request()
+    .input('idCliente', sql.NVarChar(50), idCliente)
+    .input('idUsuario', sql.NVarChar(50), user.id)
+    .input('conductor', sql.NVarChar(150), user.conductorHoja || user.nombre || '')
+    .query(`SELECT TOP 1 1 AS ok FROM dbo.ENTREGAS e JOIN dbo.INDICE_RUTAS r ON r.ID_RUTA = e.ID_RUTA
+            WHERE e.ID_CLIENTE=@idCliente AND (
+              (r.ID_USUARIO IS NOT NULL AND LTRIM(RTRIM(r.ID_USUARIO)) <> '' AND r.ID_USUARIO=@idUsuario)
+              OR ((r.ID_USUARIO IS NULL OR LTRIM(RTRIM(r.ID_USUARIO))='') AND UPPER(LTRIM(RTRIM(r.CONDUCTOR)))=UPPER(LTRIM(RTRIM(@conductor))))
+            )`);
+  return r.recordset.length > 0;
+}
+
 export async function getDebtsForClients(pool, ids) {
   const result = {};
   ids.forEach(id => { result[id] = { saldoTotal: 0, items: [] }; });
@@ -39,6 +53,9 @@ export async function getClientDebts(params) {
   if (user.puedeVerDeudas === false) return { ok: true, idCliente, saldoTotal: 0, deudas: [], sinPermiso: true };
   if (!idCliente) throw new Error('Falta el identificador del cliente.');
   const pool = await getPool();
+  if (String(user.rol || '').toUpperCase() !== 'ADMIN' && !(await clienteEsDelRepartidor(pool, user, idCliente))) {
+    throw new Error('Este cliente no está asignado a tus rutas.');
+  }
   const data = await getDebtsForClients(pool, [idCliente]);
   const entry = data[idCliente] || { saldoTotal: 0, items: [] };
   return { ok: true, idCliente, saldoTotal: entry.saldoTotal, deudas: entry.items };
@@ -48,10 +65,23 @@ export async function listDeudores(params) {
   const user = await requireAuth(params);
   if (user.puedeVerDeudas === false) return { ok: true, puedeCobrarDeudas: false, deudores: [], sinPermisoDeudas: true };
   const pool = await getPool();
-  const q = await pool.query(`
+  const reqL = pool.request();
+  let whereExtra = '';
+  if (String(user.rol || '').toUpperCase() !== 'ADMIN') {
+    reqL.input('idUsuario', sql.NVarChar(50), user.id)
+        .input('conductorF', sql.NVarChar(150), user.conductorHoja || user.nombre || '');
+    whereExtra = `WHERE d.ID_CLIENTE IN (
+      SELECT DISTINCT e2.ID_CLIENTE FROM dbo.ENTREGAS e2 JOIN dbo.INDICE_RUTAS r2 ON r2.ID_RUTA = e2.ID_RUTA
+      WHERE e2.ID_CLIENTE IS NOT NULL AND (
+        (r2.ID_USUARIO IS NOT NULL AND LTRIM(RTRIM(r2.ID_USUARIO)) <> '' AND r2.ID_USUARIO=@idUsuario)
+        OR ((r2.ID_USUARIO IS NULL OR LTRIM(RTRIM(r2.ID_USUARIO))='') AND UPPER(LTRIM(RTRIM(r2.CONDUCTOR)))=UPPER(LTRIM(RTRIM(@conductorF))))
+      ))`;
+  }
+  const q = await reqL.query(`
     SELECT d.ID_CLIENTE, MAX(d.CLIENTE_NOMBRE) AS CLIENTE_NOMBRE,
            SUM(CASE WHEN UPPER(d.ESTADO) <> 'ANULADA' AND d.SALDO_PENDIENTE > 0.009 THEN d.SALDO_PENDIENTE ELSE 0 END) AS SALDO_TOTAL
     FROM dbo.DEUDAS d
+    ${whereExtra}
     GROUP BY d.ID_CLIENTE
     HAVING SUM(CASE WHEN UPPER(d.ESTADO) <> 'ANULADA' AND d.SALDO_PENDIENTE > 0.009 THEN d.SALDO_PENDIENTE ELSE 0 END) > 0.009
     ORDER BY SALDO_TOTAL DESC
@@ -93,6 +123,9 @@ export async function cobrarDeudas(payload) {
   if (Math.abs(totalMet - totalSel) > 0.011) throw new Error('El desglose del cobro no coincide con el total a abonar.');
 
   const pool = await getPool();
+  if (String(user.rol || '').toUpperCase() !== 'ADMIN' && !(await clienteEsDelRepartidor(pool, user, idCliente))) {
+    throw new Error('Este cliente no está asignado a tus rutas.');
+  }
   const tx = new sql.Transaction(pool);
   await tx.begin();
   try {

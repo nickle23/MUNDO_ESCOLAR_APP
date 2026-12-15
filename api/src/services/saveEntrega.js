@@ -85,8 +85,9 @@ export async function saveEntrega(payload) {
   const ent = er.recordset[0];
   if (!ent) throw new Error('No se encontró el pedido en la ruta.');
 
-  const idCliente = String(entIn.idCliente || ent.ID_CLIENTE || '').trim();
-  const clienteNombre = String(entIn.cliente || ent.CLIENTE || '').trim();
+  const esAdminUser = String(user.rol || '').toUpperCase() === 'ADMIN';
+  const idCliente = esAdminUser ? String(entIn.idCliente || ent.ID_CLIENTE || '').trim() : String(ent.ID_CLIENTE || '').trim();
+  const clienteNombre = esAdminUser ? String(entIn.cliente || ent.CLIENTE || '').trim() : String(ent.CLIENTE || '').trim();
   const vend = String(entIn.vend ?? ent.VEND ?? '').trim().slice(0,100);
   const agIn = entIn.agregados ?? entIn.AGREGADOS_JSON ?? payload.agregados;
   const agParsed = parseAgregados(agIn ?? ent.AGREGADOS_JSON);
