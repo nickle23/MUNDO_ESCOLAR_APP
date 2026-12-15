@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v108"; // Debe coincidir con ping del API (api/src/index.js) y con CACHE en sw.js
+  const APP_VERSION = "v109"; // Debe coincidir con ping del API (api/src/index.js) y con CACHE en sw.js
 
   const state = {
     session: null,
@@ -171,7 +171,7 @@
     state.isAdmin = false; state.admin = { fecha: "", dashboard: null, deudas: [], movimientos: [], section: "dashboard", usuarios: [], vendedores: [], clientes: [] };
     state.cal = { rep: { cursor: todayISO().slice(0, 7), map: {} }, adm: { cursor: todayISO().slice(0, 7), map: {} } };
     closeAllModals();
-    try { saveSession(); sessionStorage.removeItem(ROUTE_CACHE_KEY); } catch (e) {}
+    try { saveSession(); sessionStorage.removeItem(ROUTE_CACHE_KEY); localStorage.removeItem("me_route_date"); localStorage.removeItem("me_admin_fecha"); } catch (e) {}
     const pin = qs("#pin"); if (pin) pin.value = "";
     const hist = qs("#history-panel"); if (hist) hist.classList.add("hidden");
     const search = qs("#search"); if (search) search.value = ""; const fq=qs("#f-q"); if(fq) fq.value=""; const fe=qs("#f-estado"); if(fe) fe.value="";
@@ -191,7 +191,7 @@
     state.activeRouteId = state.route ? state.route.idRuta : null;
     state.sinPermisoRuta = res.sinPermiso || null;
     const fRes = res.ruta?.fecha || res.fecha || null;
-    if (fRes) { state.routeDate = fRes; const de=qs("#route-date"); if(de) de.value = fRes; }
+    if (fRes) { state.routeDate = fRes; const de=qs("#route-date"); if(de) de.value = fRes; try { localStorage.setItem("me_route_date", fRes); } catch (e) {} }
     else if (state.route?.fecha) { state.routeDate = state.route.fecha; const de=qs("#route-date"); if(de) de.value = state.route.fecha; }
     state.viewingHistory = String(state.routeDate || state.route?.fecha || todayISO()) !== String(todayISO());
     renderRoute();
@@ -200,12 +200,18 @@
     if (silent) toast("Ruta actualizada");
   }
 
+  function savedRouteDateLS() {
+    try { const v = localStorage.getItem("me_route_date") || ""; return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : ""; } catch (e) { return ""; }
+  }
+
   async function loadRoute(opts = {}) {
     if (!state.session) return setView("login");
     const silent = !!opts.silent;
     const dateEl = qs("#route-date");
-    const fecha = opts.fecha || (dateEl && dateEl.value) || state.routeDate || ((window.APP_CONFIG.DEFAULT_DATE === "today" || !window.APP_CONFIG.DEFAULT_DATE) ? todayISO() : window.APP_CONFIG.DEFAULT_DATE);
+    const fechaGuardada = savedRouteDateLS();
+    const fecha = opts.fecha || (dateEl && dateEl.value) || state.routeDate || fechaGuardada || ((window.APP_CONFIG.DEFAULT_DATE === "today" || !window.APP_CONFIG.DEFAULT_DATE) ? todayISO() : window.APP_CONFIG.DEFAULT_DATE);
     state.routeDate = fecha;
+    try { if (/^\d{4}-\d{2}-\d{2}$/.test(fecha)) localStorage.setItem("me_route_date", fecha); } catch (e) {}
     if (dateEl && !dateEl.value) dateEl.value = fecha;
 
     // Carga rápida: muestra cache de sesión mientras llega la red (solo si es de la misma fecha pedida)
@@ -1257,9 +1263,12 @@
   // ===== ADMIN =====
   function adminFecha() {
     const el = qs("#admin-fecha");
-    const v = el && el.value ? el.value : (state.admin.fecha || todayISO());
+    let guardada = "";
+    try { const gv = localStorage.getItem("me_admin_fecha") || ""; if (/^\d{4}-\d{2}-\d{2}$/.test(gv)) guardada = gv; } catch (e) {}
+    const v = el && el.value ? el.value : (state.admin.fecha || guardada || todayISO());
     if (el && !el.value) el.value = v;
     state.admin.fecha = v;
+    try { if (/^\d{4}-\d{2}-\d{2}$/.test(v)) localStorage.setItem("me_admin_fecha", v); } catch (e) {}
     return v;
   }
 
@@ -3013,7 +3022,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       else { const af = qs("#admin-fecha"); if (af) af.value = day; state.admin.fecha = day; loadAdminSection(state.admin.section === "dashboard" ? "dashboard" : "rutas"); }
     });
     const routePicker = qs("#route-picker"); if (routePicker) routePicker.addEventListener("change", async () => { const idRuta = routePicker.value; if (idRuta) await loadRoute({ idRuta, fecha: qs("#route-date")?.value || state.routeDate || todayISO() }); });
-    const routeDate = qs("#route-date"); if (routeDate) { routeDate.value = state.routeDate || todayISO(); routeDate.addEventListener("change", async () => { state.routeDate = routeDate.value || todayISO(); await loadRoute({ fecha: state.routeDate, idRuta: null, forceToday: false }); }); }
+    const routeDate = qs("#route-date"); if (routeDate) { routeDate.value = state.routeDate || savedRouteDateLS() || todayISO(); routeDate.addEventListener("change", async () => { state.routeDate = routeDate.value || todayISO(); await loadRoute({ fecha: state.routeDate, idRuta: null, forceToday: false }); }); }
     const btnRouteToday = qs("#btn-route-today"); if (btnRouteToday) btnRouteToday.addEventListener("click", async () => { const t=todayISO(); const de=qs("#route-date"); if(de) de.value=t; state.routeDate=t; await loadRoute({ fecha:t, idRuta:null, forceToday:true }); });
     const btnRouteLoadDate = qs("#btn-route-load-date"); if (btnRouteLoadDate) btnRouteLoadDate.addEventListener("click", async () => { const d=qs("#route-date")?.value || todayISO(); state.routeDate=d; await loadRoute({ fecha:d, idRuta:null }); });
     const sd=qs("#search-deudores"); if(sd) sd.addEventListener("input", renderDeudores); const fd=qs("#f-deudor-q"); if(fd) fd.addEventListener("input", renderDeudores);
