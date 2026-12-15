@@ -34,8 +34,9 @@ export async function getDebtsForClients(pool, ids) {
 }
 
 export async function getClientDebts(params) {
-  await requireAuth(params);
+  const user = await requireAuth(params);
   const idCliente = String(params.idCliente || '').trim();
+  if (user.puedeVerDeudas === false) return { ok: true, idCliente, saldoTotal: 0, deudas: [], sinPermiso: true };
   if (!idCliente) throw new Error('Falta el identificador del cliente.');
   const pool = await getPool();
   const data = await getDebtsForClients(pool, [idCliente]);
@@ -45,6 +46,7 @@ export async function getClientDebts(params) {
 
 export async function listDeudores(params) {
   const user = await requireAuth(params);
+  if (user.puedeVerDeudas === false) return { ok: true, puedeCobrarDeudas: false, deudores: [], sinPermisoDeudas: true };
   const pool = await getPool();
   const q = await pool.query(`
     SELECT d.ID_CLIENTE, MAX(d.CLIENTE_NOMBRE) AS CLIENTE_NOMBRE,

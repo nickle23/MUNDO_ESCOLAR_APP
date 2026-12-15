@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v97"; // Debe coincidir con ping del API (api/src/index.js) y con CACHE en sw.js
+  const APP_VERSION = "v98"; // Debe coincidir con ping del API (api/src/index.js) y con CACHE en sw.js
 
   const state = {
     session: null,
@@ -31,7 +31,7 @@
     const adminBtn = qs("#btn-admin");
     if (adminBtn) adminBtn.classList.toggle("hidden", !logged || !admin);
     qs("#btn-refresh").classList.toggle("hidden", !logged || name === "login");
-    qs("#btn-deudores").classList.toggle("hidden", !logged || name === "login" || admin);
+    qs("#btn-deudores").classList.toggle("hidden", !logged || name === "login" || admin || state.puedeVerDeudas === false);
     qs("#btn-logout").classList.toggle("hidden", !logged);
   }
 
@@ -60,6 +60,7 @@
   function loadSession() {
     try { state.session = JSON.parse(localStorage.getItem("me_session") || "null"); } catch { state.session = null; }
     state.puedeCobrarDeudas = !!(state.session && state.session.usuario && state.session.usuario.puedeCobrarDeudas);
+    state.puedeVerDeudas = !(state.session && state.session.usuario && state.session.usuario.puedeVerDeudas === false);
     state.isAdmin = !!(state.session && state.session.usuario && String(state.session.usuario.rol || "").toUpperCase() === "ADMIN");
   }
   function saveRouteCache(res) {
@@ -145,6 +146,7 @@
       if (!res || !res.ok) throw new Error(res && res.error || "PIN incorrecto o usuario inactivo.");
       state.session = { usuario: res.usuario, pin }; // PIN kept locally for simple auth; for mayor seguridad usar token emitido por backend
       state.puedeCobrarDeudas = !!(res.usuario && res.usuario.puedeCobrarDeudas);
+      state.puedeVerDeudas = res.usuario?.puedeVerDeudas !== false;
       state.isAdmin = String(res.usuario?.rol || "").toUpperCase() === "ADMIN";
       saveSession();
       iniciarSeguimientoTiempoReal();
@@ -165,7 +167,7 @@
       }
     } catch (e) {}
     detenerSeguimiento();
-    state.session = null; state.route = null; state.entregas = []; state.current = null; state.debtsByClient = {}; state.deudores = []; state.puedeCobrarDeudas = false; state.returnTo = "route"; state.debtBackTo = "deudores"; state.routeHistory = []; state.viewingHistory = false; state.activeRouteId = null; state.routeTotals = null; state.rutasHoy = [];
+    state.session = null; state.route = null; state.entregas = []; state.current = null; state.debtsByClient = {}; state.deudores = []; state.puedeCobrarDeudas = false; state.puedeVerDeudas = true; state.sinPermisoDeudas = false; state.sinPermisoRuta = null; state.returnTo = "route"; state.debtBackTo = "deudores"; state.routeHistory = []; state.viewingHistory = false; state.activeRouteId = null; state.routeTotals = null; state.rutasHoy = [];
     state.isAdmin = false; state.admin = { fecha: "", dashboard: null, deudas: [], movimientos: [], section: "dashboard", usuarios: [], vendedores: [], clientes: [] };
     state.cal = { rep: { cursor: todayISO().slice(0, 7), map: {} }, adm: { cursor: todayISO().slice(0, 7), map: {} } };
     closeAllModals();
@@ -187,6 +189,7 @@
     else if (res.ruta) state.rutasHoy = [{ idRuta: res.ruta.idRuta, fecha: res.ruta.fecha, conductor: res.ruta.conductor, hoja: res.ruta.hoja, estado: res.ruta.estado, totalEntregas: state.entregas.length }];
     if (res.deudasPorCliente) state.debtsByClient = { ...state.debtsByClient, ...res.deudasPorCliente };
     state.activeRouteId = state.route ? state.route.idRuta : null;
+    state.sinPermisoRuta = res.sinPermiso || null;
     if (state.route?.fecha) { state.routeDate = state.route.fecha; const de=qs("#route-date"); if(de) de.value = state.route.fecha; }
     state.viewingHistory = String(state.routeDate || state.route?.fecha || todayISO()) !== String(todayISO());
     renderRoute();
@@ -323,7 +326,7 @@
 
     setText("route-conductor", r ? (r.conductor || state.session.usuario.nombre || "-") : (state.session.usuario.nombre || "-"));
     setText("route-fecha", r ? (r.fecha || state.routeDate || todayISO()) : (state.routeDate || todayISO()));
-    setText("route-hoja", r ? `${r.hoja || ""} (${r.idRuta || ""})` : "No tienes una ruta asignada para esta fecha. Si crees que es un error, contacta a oficina.");
+    setText("route-hoja", r ? `${r.hoja || ""} (${r.idRuta || ""})` : (state.sinPermisoRuta === "ANTIGUAS" ? "No tienes permiso para ver rutas antiguas. Contacta a oficina." : state.sinPermisoRuta === "FUTURAS" ? "No tienes permiso para ver rutas futuras. Contacta a oficina." : "No tienes una ruta asignada para esta fecha. Si crees que es un error, contacta a oficina."));
 
     const finalizada = routeIsFinalizada();
     const viewingHistory = isViewingHistory();
@@ -405,7 +408,7 @@
           ${badgeEstado(e.estadoEntrega || "PENDIENTE")}
         </div>
         <div class="item-meta">
-          <div><span class="label">Cobrar:</span> <strong>${money(monto)}</strong></div>
+          ${e.esSoloCobro ? `<div><span class="label">Tipo:</span> <strong>SOLO COBRO</strong></div>` : `<div><span class="label">Cobrar:</span> <strong>${money(monto)}</strong></div>`}
           ${bultos !== null ? `<div><span class="label">Bultos:</span> <strong>${esc(bultos)}</strong></div>` : ""}
           <div><span class="label">Pagado hoy:</span> <strong>${money(pagado)}</strong></div>
           ${saldoCliente > 0 ? `<div><span class="label">Deuda cliente:</span> <strong>${money(saldoCliente)}</strong></div>` : ""}
@@ -436,8 +439,8 @@
     const setDis = (id, dis) => { const el = qs("#"+id); if (el) el.disabled = !!dis; };
     const setTxt = (id, txt) => { const el = qs("#"+id); if (el) el.textContent = txt; };
 
-    tog("pago-card", isDebtMode);
-    tog("credito-card", isDebtMode || noEntrega);
+    tog("pago-card", isDebtMode || !!state.current?.esSoloCobro);
+    tog("credito-card", isDebtMode || noEntrega || !!state.current?.esSoloCobro);
     tog("obs-card", isDebtMode);
     tog("debts-card", isDebtMode);
     tog("detail-monto-wrap", isDebtMode);
@@ -454,13 +457,14 @@
     const pagoDis = locked || isDebtMode || noEntrega;
     setDis("p-efectivo", pagoDis); setDis("p-yape", pagoDis); setDis("p-transferencia", pagoDis); setDis("p-recibido", pagoDis);
     setDis("genera-deuda", locked || isDebtMode || noEntrega); setDis("vence-deuda", locked || isDebtMode || noEntrega);
-    setDis("estado-entrega", locked || isDebtMode); setDis("observacion", locked || isDebtMode); setDis("fecha-reprogramacion", locked || isDebtMode);
+    setDis("estado-entrega", locked || isDebtMode || !!state.current?.esSoloCobro); setDis("observacion", locked || isDebtMode); setDis("fecha-reprogramacion", locked || isDebtMode);
 
     // Botón guardar
     const btn = qs("#btn-save");
     if (btn) {
-      btn.disabled = isDebtMode ? (!canDebt || routeReadOnly) : locked;
-      btn.textContent = isDebtMode ? (canDebt ? "Registrar abono de deuda" : "Sin permiso para cobrar deudas") : (locked ? "Ruta bloqueada" : "Guardar y sincronizar");
+      const soloCobro = !!state.current?.esSoloCobro && !isDebtMode;
+      btn.disabled = soloCobro ? (locked || !canDebt) : (isDebtMode ? (!canDebt || routeReadOnly) : locked);
+      btn.textContent = soloCobro ? (canDebt ? "Registrar cobro de deuda" : "Sin permiso para cobrar deudas") : (isDebtMode ? (canDebt ? "Registrar abono de deuda" : "Sin permiso para cobrar deudas") : (locked ? "Ruta bloqueada" : "Guardar y sincronizar"));
     }
 
     // Mensaje informativo
@@ -504,6 +508,7 @@
     const dc=qs("#detail-cliente"); if(dc) dc.textContent = e.cliente || "(Sin cliente)";
     const dm=qs("#detail-meta"); if(dm) {
       const parts = [e.direccion || "", e.zona ? `Zona: ${e.zona}` : "", e.telefono ? `Tel: ${e.telefono}` : "", e.vend ? `Vend: ${e.vend}` : "", `ID Cliente: ${e.idCliente || "-"}`].filter(Boolean);
+      if (e.esSoloCobro) parts.push(`SOLO COBRO${e.idDeudaCobro ? ": " + e.idDeudaCobro : ""}`);
       dm.textContent = parts.join(" · ");
     }
     const monto = e.montoCobrar != null ? e.montoCobrar : e.totMont;
@@ -519,7 +524,7 @@
     const pt=qs("#p-transferencia"); if(pt) pt.value = e.transferencia != null ? e.transferencia : "";
     const pr=qs("#p-recibido"); if(pr) pr.value = "";
     const ob=qs("#observacion"); if(ob) ob.value = e.observacion || "";
-    const ee=qs("#estado-entrega"); if(ee) ee.value = (e.estadoEntrega || "PENDIENTE").toUpperCase();
+    const ee=qs("#estado-entrega"); if(ee) ee.value = e.esSoloCobro ? "SOLO_COBRO" : (e.estadoEntrega || "PENDIENTE").toUpperCase();
     const vd=qs("#vence-deuda"); if(vd) vd.value = e.venceDeuda || "";
     const frp=qs("#fecha-reprogramacion"); if(frp){ const d=new Date(); d.setDate(d.getDate()+1); frp.value = (e.fechaReprogramacion || d.toISOString().slice(0,10)); }
     const gd=qs("#genera-deuda"); if(gd) gd.checked = !!String(e.idDeudaGenerada || "").trim() || !!(e.deudaGeneradaHoy && Number(e.deudaGeneradaHoy) > 0) || (e.estadoEntrega || "").toUpperCase() === "CREDITO";
@@ -566,6 +571,8 @@
       if (!res || !res.ok) throw new Error(res && res.error || "No se pudieron cargar los deudores.");
       state.deudores = Array.isArray(res.deudores) ? res.deudores : [];
       state.puedeCobrarDeudas = !!res.puedeCobrarDeudas;
+      state.sinPermisoDeudas = !!res.sinPermisoDeudas;
+      if (res.sinPermisoDeudas) state.puedeVerDeudas = false;
       renderDeudores();
     } catch (e) {
       msg.textContent = e.message || String(e); msg.className = "msg err";
@@ -578,7 +585,7 @@
     const items = state.deudores.filter(d => !q || `${d.clienteNombre||""} ${d.idCliente||""} ${d.direccion||""}`.toLowerCase().includes(q));
     qs("#deudores-empty").classList.toggle("hidden", items.length !== 0);
     const can = state.puedeCobrarDeudas;
-    qs("#deudores-status").textContent = can ? "Autorizado para cobrar deudas." : "Solo consulta: no tienes autorización para cobrar deudas.";
+    qs("#deudores-status").textContent = state.sinPermisoDeudas ? "No tienes permiso para ver deudas. Contacta al administrador." : (can ? "Autorizado para cobrar deudas." : "Solo consulta: no tienes autorización para cobrar deudas.");
     qs("#deudores-status").className = "msg " + (can ? "ok" : "err");
     qs("#deudores-list").innerHTML = items.map(d => `
       <div class="item">
@@ -634,7 +641,7 @@
     {const cdl=qs("#cobro-deudas-list"); if(cdl) cdl.textContent="Cargando...";}
     try {
       const res = await API.getClientDebts({ pin: state.session.pin, idCliente: e.idCliente });
-      data = (res && res.ok) ? { saldoTotal: res.saldoTotal || 0, items: res.deudas || [] } : { saldoTotal: 0, items: [] };
+      data = (res && res.ok) ? { saldoTotal: res.saldoTotal || 0, items: res.deudas || [], sinPermiso: !!res.sinPermiso } : { saldoTotal: 0, items: [] };
       state.debtsByClient[e.idCliente] = data;
       renderDebts(data);
     } catch (err) {
@@ -688,6 +695,13 @@
     const debtStatus = qs("#debt-status-msg");
     const saldoTotal = roundMoney(items.reduce((a,b)=>a + num(b.saldoPendiente), 0));
 
+    if (data && data.sinPermiso) {
+      if (debtStatus) { debtStatus.className = "debt-alert err"; debtStatus.innerHTML = `SIN PERMISO PARA VER DEUDAS<span class="sub">Contacta al administrador.</span>`; }
+      qs("#debts-list").innerHTML = `<span class="muted">No tienes permiso para ver deudas.</span>`;
+      qs("#cobro-deudas-list").innerHTML = `<span class="muted">Sin permiso para ver deudas.</span>`;
+      if (debtBody) debtBody.classList.add("hidden");
+      return;
+    }
     if (!items.length) {
       if (debtStatus) {
         debtStatus.className = "debt-alert ok";
@@ -1543,7 +1557,7 @@
       const r = res.ruta || {}; const ents = Array.isArray(res.entregas) ? res.entregas : [];
       const finalizada = String(r.estado||'').toUpperCase() === 'FINALIZADA';
       box.innerHTML = `
-        <div class="item" style="margin-bottom:10px"><div class="item-head"><div><div class="item-name">${esc(r.conductor||"-")} · ${esc(r.hoja||r.idRuta||"")}</div><div class="item-addr">${esc(r.fecha||"")} · Estado: <strong>${esc(r.estado||"")}</strong> · ${ents.length} entregas/clientes</div><div class="muted small" style="margin-top:4px">Organiza el orden de visita arrastrando la fila o usando las flechas. Luego pulsa <strong>Guardar orden</strong>.</div></div><div class="item-actions" style="justify-content:flex-end"><button class="btn btn-primary" id="btn-admin-add-entrega-detail">+ Agregar pedido</button><button class="btn btn-light" id="btn-admin-print-ruta2">Imprimir</button>${finalizada ? '<button class="btn btn-light" id="btn-admin-reopen-ruta">Reabrir ruta</button>' : '<button class="btn btn-danger" id="btn-admin-finalizar-ruta">Finalizar ruta</button>'}<button class="btn btn-danger" id="btn-admin-delete-ruta">Eliminar ruta</button></div></div></div>
+        <div class="item" style="margin-bottom:10px"><div class="item-head"><div><div class="item-name">${esc(r.conductor||"-")} · ${esc(r.hoja||r.idRuta||"")}</div><div class="item-addr">${esc(r.fecha||"")} · Estado: <strong>${esc(r.estado||"")}</strong> · ${ents.length} entregas/clientes</div><div class="muted small" style="margin-top:4px">Organiza el orden de visita arrastrando la fila o usando las flechas. Luego pulsa <strong>Guardar orden</strong>.</div></div><div class="item-actions" style="justify-content:flex-end"><button class="btn btn-primary" id="btn-admin-add-entrega-detail">+ Agregar pedido</button><button class="btn btn-light" id="btn-admin-add-cobro-detail">+ Pedido solo cobro</button><button class="btn btn-light" id="btn-admin-print-ruta2">Imprimir</button>${finalizada ? '<button class="btn btn-light" id="btn-admin-reopen-ruta">Reabrir ruta</button>' : '<button class="btn btn-danger" id="btn-admin-finalizar-ruta">Finalizar ruta</button>'}<button class="btn btn-danger" id="btn-admin-delete-ruta">Eliminar ruta</button></div></div></div>
         <div id="admin-add-entrega-wrap" class="hidden card" style="margin:10px 0;padding:12px">
           <h4 style="margin-bottom:8px">Nuevo pedido / cliente en la ruta</h4>
           <div class="grid2">
@@ -1561,6 +1575,17 @@
           <div class="item-actions mt"><button class="btn btn-primary" id="adm-ne-save">Guardar pedido</button><button class="btn btn-light" id="adm-ne-cancel">Cancelar</button></div>
           <div id="adm-ne-msg" class="msg"></div>
         </div>
+        <div id="admin-add-cobro-wrap" class="hidden card" style="margin:10px 0;padding:12px">
+          <h4 style="margin-bottom:8px">Pedido solo cobro (visita al cliente únicamente para cobrar su deuda)</h4>
+          <div class="grid2">
+            <div class="ar-search-wrap"><label>Buscar cliente con deuda</label><input id="ac-search" placeholder="Nombre/ID cliente" autocomplete="off"><div id="ac-suggestions" class="ar-suggestions hidden"></div></div>
+            <div><label>ID Cliente</label><input id="ac-idcliente" readonly></div>
+            <div><label>Cliente</label><input id="ac-cliente" readonly></div>
+            <div><label>Deuda a cobrar (opcional)</label><select id="ac-deuda"><option value="">Todas las deudas del cliente</option></select></div>
+          </div>
+          <div class="item-actions mt"><button class="btn btn-primary" id="ac-save">Agregar pedido solo cobro</button><button class="btn btn-light" id="ac-cancel">Cancelar</button></div>
+          <div id="ac-msg" class="msg"></div>
+        </div>
         <div class="muted small" style="margin:8px 0 6px">Arrastra las filas o usa las flechas para ordenar. Al terminar pulsa <strong>Guardar orden</strong>.</div>
         <div class="order-bar"><div class="actions-left"><button class="btn btn-primary btn-small" id="btn-admin-add-entrega-detail-2">+ Agregar pedido</button></div><button class="btn btn-primary btn-small" id="btn-admin-save-order">Guardar orden</button><span id="adm-order-msg" class="muted small"></span></div>
         <div class="admin-table-wrap"><table class="admin-table admin-route-table-compact" id="admin-route-table"><thead><tr><th style="width:84px">Orden</th><th>Cliente / Zona</th><th>Vendedor</th><th>Pedido</th><th>Pago</th><th>Estado</th><th>Acciones</th></tr></thead><tbody id="admin-route-tbody">
@@ -1577,7 +1602,7 @@
             <td data-label="Orden"><div style="display:flex;align-items:center;gap:6px"><span class="adm-drag-handle" title="Arrastrar para ordenar" style="cursor:grab;font-size:18px;line-height:1;user-select:none;color:var(--primary)">&#9776;</span><strong class="adm-order-num" style="min-width:18px;text-align:center">${idx+1}</strong><div style="display:flex;flex-direction:row;gap:4px"><button type="button" class="btn btn-light btn-small adm-move-up" data-move-up="${rid}" title="Subir" style="padding:2px 7px;min-width:28px;line-height:1;font-size:13px;font-weight:700">&#9650;</button><button type="button" class="btn btn-light btn-small adm-move-down" data-move-down="${rid}" title="Bajar" style="padding:2px 7px;min-width:28px;line-height:1;font-size:13px;font-weight:700">&#9660;</button></div></div></td>
             <td data-label="Cliente / Zona"><div><strong>${esc(e.cliente||"-")}</strong></div><div class="muted small">ID: ${esc(e.idCliente||"-")}</div><div class="muted small">Dirección: ${esc(e.direccion||"-")}</div><div class="muted small">Zona: ${esc(e.zona||"-")}</div><div class="muted small">Tel: ${esc(e.telefono||"-")}</div>${e.observacion?`<div class="muted small">Obs: ${esc(e.observacion)}</div>`:""}</td>
             <td data-label="Vendedor">${vendTxt}</td>
-            <td data-label="Pedido"><div><strong>${esc(e.totB)} b</strong> · ${money(e.montoCobrar)}</div><div class="muted small">Orig: ${esc(baseB)} b / S/ ${baseM.toFixed(2)}</div><div class="muted small">${agText}</div></td>
+            <td data-label="Pedido">${e.esSoloCobro ? `<div><span class="badge st-SOLO_COBRO">SOLO COBRO</span></div><div class="muted small">Visita solo para cobrar deuda${e.idDeudaCobro ? ` · ${esc(e.idDeudaCobro)}` : ""}</div>` : `<div><strong>${esc(e.totB)} b</strong> · ${money(e.montoCobrar)}</div><div class="muted small">Orig: ${esc(baseB)} b / S/ ${baseM.toFixed(2)}</div><div class="muted small">${agText}</div>`}</td>
             <td data-label="Pago"><div><strong>${money(e.totalPagadoHoy)}</strong></div><div class="muted small">${pagoDet}</div></td>
             <td data-label="Estado"><div>${badgeEstado(e.estadoEntrega || "PENDIENTE")}</div></td>
             <td data-label="Acciones"><div class="item-actions"><button class="btn btn-light btn-small" data-admin-inline-ent="${rid}">Editar</button><button class="btn btn-light btn-small" data-admin-edit-ent="${rid}">Abrir</button><button class="btn btn-danger btn-small" data-admin-del-ent="${rid}">Eliminar</button></div></td>
@@ -1726,6 +1751,54 @@
       const toggleNe = () => { if (!wrapNe) return; const opening = wrapNe.classList.contains("hidden"); wrapNe.classList.toggle("hidden"); if (opening) { wrapNe.scrollIntoView({ behavior: "smooth", block: "start" }); setTimeout(() => qs("#adm-ne-search")?.focus({ preventScroll: true }), 200); } };
       qs("#btn-admin-add-entrega-detail", box)?.addEventListener("click", toggleNe);
       qs("#btn-admin-add-entrega-detail-2", box)?.addEventListener("click", toggleNe);
+      // ===== Pedido solo cobro =====
+      const wrapAc = qs("#admin-add-cobro-wrap");
+      let acCliente = null;
+      qs("#btn-admin-add-cobro-detail", box)?.addEventListener("click", () => { if (!wrapAc) return; const opening = wrapAc.classList.contains("hidden"); wrapAc.classList.toggle("hidden"); if (opening) { wrapAc.scrollIntoView({ behavior: "smooth", block: "start" }); setTimeout(() => qs("#ac-search")?.focus({ preventScroll: true }), 200); } });
+      qs("#ac-cancel", box)?.addEventListener("click", () => { wrapAc?.classList.add("hidden"); });
+      const acSearch = qs("#ac-search"), acSug = qs("#ac-suggestions");
+      const closeAcSug = () => { if (acSug) { acSug.classList.add("hidden"); acSug.innerHTML = ""; } };
+      acSearch?.addEventListener("input", () => {
+        const term = (acSearch.value || "").toLowerCase().trim();
+        if (!term) { closeAcSug(); return; }
+        if (!acSug) return;
+        const matches = (adminClientesCache || []).filter(c => `${c.nombre} ${c.idCliente} ${c.direccion || ""}`.toLowerCase().includes(term)).slice(0, 6);
+        if (!matches.length) { acSug.innerHTML = `<div class="ar-sug-empty">Sin coincidencias. Busca en Clientes y crea/asigna ese cliente primero.</div>`; acSug.classList.remove("hidden"); return; }
+        acSug.innerHTML = matches.map(c => `<button type="button" class="ar-sug-item" data-acid="${esc(c.idCliente)}"><strong>${esc(c.nombre)}</strong><span>${esc(c.idCliente)} · ${esc(c.direccion || "-")}</span></button>`).join("");
+        acSug.classList.remove("hidden");
+        qsa("[data-acid]", acSug).forEach(btn => btn.addEventListener("click", async () => {
+          const c = (adminClientesCache || []).find(x => String(x.idCliente) === String(btn.getAttribute("data-acid")));
+          if (!c) return;
+          acCliente = c;
+          qs("#ac-idcliente").value = c.idCliente || "";
+          qs("#ac-cliente").value = c.nombre || "";
+          acSearch.value = c.nombre || "";
+          closeAcSug();
+          const selD = qs("#ac-deuda"); if (selD) selD.innerHTML = '<option value="">Todas las deudas del cliente</option>';
+          try {
+            const dr = await API.getClientDebts({ pin: state.session.pin, idCliente: c.idCliente });
+            const deudas = (dr && dr.ok && Array.isArray(dr.deudas)) ? dr.deudas.filter(d => Number(d.saldoPendiente || 0) > 0) : [];
+            if (selD && deudas.length) selD.innerHTML = '<option value="">Todas las deudas del cliente</option>' + deudas.map(d => `<option value="${esc(d.idDeuda)}">${esc(d.idDeuda)} · S/ ${Number(d.saldoPendiente || 0).toFixed(2)}${d.fechaVencimiento ? ` · vence ${esc(d.fechaVencimiento)}` : ""}</option>`).join("");
+          } catch (e) {}
+        }));
+      });
+      qs("#ac-save", box)?.addEventListener("click", async () => {
+        const msg = qs("#ac-msg");
+        const idCliente = qs("#ac-idcliente")?.value || "";
+        const cliente = qs("#ac-cliente")?.value || "";
+        const idDeuda = qs("#ac-deuda")?.value || "";
+        if (!idCliente || !cliente) { if (msg) { msg.textContent = "Busca y selecciona primero un cliente con deuda."; msg.className = "msg err"; } return; }
+        try {
+          if (msg) { msg.textContent = "Agregando pedido solo cobro..."; msg.className = "msg muted"; }
+          showLoading(true);
+          const rr = await API.adminAddEntrega({ pin: state.session.pin, idRuta: r.idRuta, entrega: { cliente, idCliente, direccion: acCliente?.direccion || "", zona: acCliente?.zona || "", vend: "", baseBultos: 0, baseMonto: 0, agregados: [], observacion: idDeuda ? `SOLO COBRO · Deuda ${idDeuda}` : "SOLO COBRO · Cobrar deudas del cliente", esSoloCobro: true, idDeudaCobro: idDeuda } });
+          if (!rr || !rr.ok) throw new Error(rr?.error || "No se pudo agregar el pedido solo cobro");
+          toast("Pedido solo cobro agregado a la ruta");
+          await loadAdminRouteDetail(r.idRuta);
+          await loadAdminDashboard({ silent: true });
+        } catch (err) { if (msg) { msg.textContent = err.message || String(err); msg.className = "msg err"; } else toast(err.message || String(err), 4000); }
+        finally { showLoading(false); }
+      });
       qs("#adm-ne-cancel")?.addEventListener("click", () => { wrapNe?.classList.add("hidden"); ["adm-ne-search","adm-ne-idcliente","adm-ne-cliente","adm-ne-dir","adm-ne-zona","adm-ne-obs","adm-ne-bb","adm-ne-bm"].forEach(id=>{ const el=qs('#'+id); if(el) el.value=''; }); const m=qs('#adm-ne-msg'); if(m){m.textContent=''; m.className='msg';} });
       // vendedores select
       const neVend = qs('#adm-ne-vend');
@@ -1900,6 +1973,9 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         qs("#adm-u-pin").value=u.pin||""; qs("#adm-u-rol").value=u.rol||"REPARTIDOR"; qs("#adm-u-activo").value=u.activo?"1":"0";
         const uc=qs("#adm-u-cumple"); if(uc) uc.value=u.fechaCumpleanos||"";
         qs("#adm-u-pcd").checked=!!u.puedeCobrarDeudas; qs("#adm-u-notas").value=u.notas||"";
+        const pvaEl=qs("#adm-u-pva"); if(pvaEl) pvaEl.checked=u.puedeVerRutasAntiguas!==false;
+        const pvfEl=qs("#adm-u-pvf"); if(pvfEl) pvfEl.checked=u.puedeVerRutasFuturas!==false;
+        const pvdEl=qs("#adm-u-pvd"); if(pvdEl) pvdEl.checked=u.puedeVerDeudas!==false;
         ensurePhoneRows("adm-u-tels", Array.isArray(u.telefonos)&&u.telefonos.length?u.telefonos:(u.telefono?[{tipo:"movil",numero:u.telefono}]:[]));
         ensureAddressRows("adm-u-dirs", Array.isArray(u.direcciones)&&u.direcciones.length?u.direcciones:(u.direccion?[{tipo:"casa",direccion:u.direccion}]:[]));
         openFormModal("usuario", { title: "Editar usuario", subtitle: `${u.nombre || u.idUsuario} · ID ${u.idUsuario}` });
@@ -1924,7 +2000,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         if (!confirm(nuevoActivo ? `¿Activar a ${u.nombre || id}?` : `¿Desactivar a ${u.nombre || id}?\n\nNo podrá ingresar y su sesión se cerrará de inmediato.`)) return;
         try {
           showLoading(true);
-          const tr = await API.adminSaveUsuario({ pin: state.session.pin, idUsuario: u.idUsuario, nombre: u.nombre || "", conductorHoja: u.conductorHoja || u.nombre || "", userPin: u.pin || "", rol: u.rol || "REPARTIDOR", activo: nuevoActivo, puedeCobrarDeudas: !!u.puedeCobrarDeudas, telefonos: Array.isArray(u.telefonos) ? u.telefonos : [], telefono: u.telefono || "", direcciones: Array.isArray(u.direcciones) ? u.direcciones : [], direccion: u.direccion || "", fechaCumpleanos: u.fechaCumpleanos || "", notas: u.notas || "" });
+          const tr = await API.adminSaveUsuario({ pin: state.session.pin, idUsuario: u.idUsuario, nombre: u.nombre || "", conductorHoja: u.conductorHoja || u.nombre || "", userPin: u.pin || "", rol: u.rol || "REPARTIDOR", activo: nuevoActivo, puedeCobrarDeudas: !!u.puedeCobrarDeudas, puedeVerRutasAntiguas: u.puedeVerRutasAntiguas !== false, puedeVerRutasFuturas: u.puedeVerRutasFuturas !== false, puedeVerDeudas: u.puedeVerDeudas !== false, telefonos: Array.isArray(u.telefonos) ? u.telefonos : [], telefono: u.telefono || "", direcciones: Array.isArray(u.direcciones) ? u.direcciones : [], direccion: u.direccion || "", fechaCumpleanos: u.fechaCumpleanos || "", notas: u.notas || "" });
           if (!tr || !tr.ok) throw new Error(tr?.error || "No se pudo actualizar el usuario.");
           toast(nuevoActivo ? "Usuario activado" : "Usuario desactivado y desconectado");
           await loadAdminUsuarios({ silent: true });
@@ -1948,6 +2024,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const rol=qs("#adm-u-rol"); if(rol) rol.value="REPARTIDOR";
     const act=qs("#adm-u-activo"); if(act) act.value="1";
     const pcd=qs("#adm-u-pcd"); if(pcd) pcd.checked=false;
+    ["adm-u-pva","adm-u-pvf","adm-u-pvd"].forEach(id=>{ const el=qs("#"+id); if(el) el.checked=true; });
     ensurePhoneRows("adm-u-tels",[]); ensureAddressRows("adm-u-dirs",[]);
   }
 
@@ -1974,6 +2051,9 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         telefonos,
         telefono: telefonos[0]?.numero||"",
         puedeCobrarDeudas: !!qs("#adm-u-pcd").checked,
+        puedeVerRutasAntiguas: !!qs("#adm-u-pva")?.checked,
+        puedeVerRutasFuturas: !!qs("#adm-u-pvf")?.checked,
+        puedeVerDeudas: !!qs("#adm-u-pvd")?.checked,
         notas: qs("#adm-u-notas").value.trim()
       });
       if (!res || !res.ok) throw new Error(res?.error || "No se pudo guardar usuario.");
@@ -2629,7 +2709,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       const hasPay = (ef+ya+trf) > 0;
       return `<tr>
         <td class="c">${i+1}</td>
-        <td><div><strong>${esc(e.cliente||"-")}</strong></div><div class="sm">${esc(e.direccion||"-")}${zona}${tel}</div>${vend}<div class="sm">ID: ${esc(e.idCliente||"-")} ${e.observacion?`| Obs: ${esc(e.observacion)}`:""}</div></td>
+        <td><div><strong>${esc(e.cliente||"-")}</strong>${e.esSoloCobro ? ' <strong>· SOLO COBRO</strong>' : ''}</div><div class="sm">${esc(e.direccion||"-")}${zona}${tel}</div>${vend}<div class="sm">ID: ${esc(e.idCliente||"-")} ${e.observacion?`| Obs: ${esc(e.observacion)}`:""}</div></td>
         <td>${detalle}</td>
         <td class="c">${esc(totalB)}</td>
         <td class="r">S/ ${totalM.toFixed(2)}</td>
@@ -2743,6 +2823,43 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     ensurePhoneRows("adm-v-tels",[]); ensurePhoneRows("adm-c-tels",[]); ensurePhoneRows("adm-u-tels",[]);
     ensureAddressRows("adm-v-dirs",[]); ensureAddressRows("adm-c-dirs",[]); ensureAddressRows("adm-u-dirs",[]);
     const btnPrintDeudores = qs("#btn-print-deudores"); if (btnPrintDeudores) btnPrintDeudores.addEventListener("click", () => { const d = state.admin?.deudas || []; if (!d.length) { toast("No hay deudas cargadas para imprimir. Abre Deudas/Mov. y espera que carguen.", 3500); return; } printDeudoresReport(d); });
+    qs("#btn-admin-backup")?.addEventListener("click", async () => {
+      const msg = qs("#admin-backup-msg");
+      try {
+        if (msg) { msg.textContent = "Generando respaldo..."; msg.className = "msg muted"; }
+        showLoading(true);
+        const res = await API.adminBackup({ pin: state.session.pin });
+        if (!res || !res.ok) throw new Error(res?.error || "No se pudo generar el respaldo.");
+        const blob = new Blob([JSON.stringify(res.backup)], { type: "application/json" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = `mundo-escolar-respaldo-${todayISO()}.json`;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+        if (msg) { msg.textContent = "Respaldo descargado correctamente."; msg.className = "msg ok"; }
+      } catch (e) { if (msg) { msg.textContent = e.message || String(e); msg.className = "msg err"; } }
+      finally { showLoading(false); }
+    });
+    qs("#btn-admin-restore")?.addEventListener("click", () => qs("#backup-file-input")?.click());
+    qs("#backup-file-input")?.addEventListener("change", async (ev) => {
+      const file = ev.target.files && ev.target.files[0];
+      ev.target.value = "";
+      if (!file) return;
+      const msg = qs("#admin-backup-msg");
+      let backup = null;
+      try { backup = JSON.parse(await file.text()); } catch (e) { if (msg) { msg.textContent = "El archivo no es un respaldo válido."; msg.className = "msg err"; } return; }
+      const pin = await openPinConfirm({ title: "Restaurar respaldo", text: "Esto REEMPLAZA TODOS los datos actuales (usuarios, clientes, rutas, pedidos, deudas y movimientos) por los del archivo seleccionado.\n\nEsta acción no se puede deshacer. Se recomienda descargar un respaldo actual antes de restaurar. Ingresa tu contraseña para continuar.", okLabel: "Sí, restaurar todo" });
+      if (!pin) return;
+      try {
+        if (msg) { msg.textContent = "Restaurando..."; msg.className = "msg muted"; }
+        showLoading(true);
+        const res = await API.adminRestore({ pin: state.session.pin, confirmPin: pin, backup });
+        if (!res || !res.ok) throw new Error(res?.error || "No se pudo restaurar el respaldo.");
+        toast("Respaldo restaurado. Inicia sesión nuevamente.", 3500);
+        setTimeout(() => logout(), 900);
+      } catch (e) { if (msg) { msg.textContent = e.message || String(e); msg.className = "msg err"; } }
+      finally { showLoading(false); }
+    });
     ["btn-admin-add-entrega","btn-admin-add-entrega-b"].forEach(id => { const b = qs("#"+id); if (b) b.addEventListener("click", () => addOrFillAdminEntregaRow({}, { focus: true })); });
     const adminCreateRutaBtn = qs("#btn-admin-create-ruta"); if (adminCreateRutaBtn) adminCreateRutaBtn.addEventListener("click", createAdminRuta);
     const adminClearRuta = qs("#btn-admin-clear-ruta"); if (adminClearRuta) adminClearRuta.addEventListener("click", clearAdminRutaForm);

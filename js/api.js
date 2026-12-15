@@ -104,6 +104,8 @@
     adminListUsuarios: (params) => request("adminListUsuarios", params),
     adminSaveUsuario: (data) => request("adminSaveUsuario", data),
     adminKickUsuario: (data) => request("adminKickUsuario", data),
+    adminBackup: (data) => request("adminBackup", data),
+    adminRestore: (data) => request("adminRestore", data),
     adminListClientes: (params) => request("adminListClientes", params),
     adminSaveCliente: (data) => request("adminSaveCliente", data),
     adminDeleteCliente: (data) => request("adminDeleteCliente", data),

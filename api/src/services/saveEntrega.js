@@ -107,6 +107,9 @@ export async function saveEntrega(payload) {
     if (fechaReprog < todayISO()) throw new Error('La fecha de reprogramación no puede ser anterior a hoy.');
   }
   if (estadoEntrada === 'RECHAZADO' && !obsIn) throw new Error('Indica el motivo por el que el cliente rechazó el pedido.');
+  if (ent.ES_SOLO_COBRO && (estadoEntrada === 'REPROGRAMADO' || estadoEntrada === 'RECHAZADO')) {
+    throw new Error('Un pedido solo de cobro no se puede reprogramar ni rechazar; registra el cobro o déjalo pendiente.');
+  }
 
   const pago = payload.pagoHoy || {};
   const efectivo = esNoEntrega ? 0 : round2(toNum(pago.efectivo));
@@ -178,6 +181,11 @@ export async function saveEntrega(payload) {
 
     let estadoEntrega = estadoEntrada;
     if (esNoEntrega) estadoEntrega = estadoEntrada;
+    else if (ent.ES_SOLO_COBRO) {
+      const idEsp = String(ent.ID_DEUDA_COBRO || '').trim();
+      const saldada = detalleCobro.length > 0 && (idEsp ? detalleCobro.some(d => String(d.idDeuda) === idEsp && d.saldoRestante <= 0.009) : detalleCobro.every(d => d.saldoRestante <= 0.009));
+      estadoEntrega = saldada ? 'PAGADO' : 'SOLO_COBRO';
+    }
     else if (generaDeuda) {
       estadoEntrega = totalPagadoHoy > 0.009 ? 'PARCIAL' : 'CREDITO';
     } else if (!estadoEntrega || estadoEntrega === 'PENDIENTE') {

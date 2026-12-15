@@ -7,13 +7,25 @@ async function verifyPin(params = {}) {
   const pin = String(params.pin || '').trim();
   if (!pin) throw new Error('PIN requerido.');
   const pool = await getPool();
-  const r = await pool.request()
-    .input('pin', sql.NVarChar(50), pin)
-    .query(`
-      SELECT TOP 1 ID_USUARIO, NOMBRE, CONDUCTOR_HOJA, ROL, PUEDE_COBRAR_DEUDAS, ACTIVO
-      FROM dbo.USUARIOS
-      WHERE PIN = @pin AND ACTIVO = 1
-    `);
+  let r;
+  try {
+    r = await pool.request()
+      .input('pin', sql.NVarChar(50), pin)
+      .query(`
+        SELECT TOP 1 ID_USUARIO, NOMBRE, CONDUCTOR_HOJA, ROL, PUEDE_COBRAR_DEUDAS, ACTIVO,
+               PUEDE_VER_RUTAS_ANTIGUAS, PUEDE_VER_RUTAS_FUTURAS, PUEDE_VER_DEUDAS
+        FROM dbo.USUARIOS
+        WHERE PIN = @pin AND ACTIVO = 1
+      `);
+  } catch (e) {
+    r = await pool.request()
+      .input('pin', sql.NVarChar(50), pin)
+      .query(`
+        SELECT TOP 1 ID_USUARIO, NOMBRE, CONDUCTOR_HOJA, ROL, PUEDE_COBRAR_DEUDAS, ACTIVO
+        FROM dbo.USUARIOS
+        WHERE PIN = @pin AND ACTIVO = 1
+      `);
+  }
   const row = r.recordset[0];
   if (!row) throw new Error('PIN inválido o usuario inactivo.');
   return {
@@ -22,6 +34,9 @@ async function verifyPin(params = {}) {
     conductorHoja: String(row.CONDUCTOR_HOJA || ''),
     rol: String(row.ROL || 'REPARTIDOR'),
     puedeCobrarDeudas: !!row.PUEDE_COBRAR_DEUDAS,
+    puedeVerRutasAntiguas: row.PUEDE_VER_RUTAS_ANTIGUAS == null ? true : !!row.PUEDE_VER_RUTAS_ANTIGUAS,
+    puedeVerRutasFuturas: row.PUEDE_VER_RUTAS_FUTURAS == null ? true : !!row.PUEDE_VER_RUTAS_FUTURAS,
+    puedeVerDeudas: row.PUEDE_VER_DEUDAS == null ? true : !!row.PUEDE_VER_DEUDAS,
   };
 }
 

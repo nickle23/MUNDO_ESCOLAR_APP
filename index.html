@@ -166,6 +166,16 @@
       </div>
 
       <div id="admin-sec-dashboard" class="admin-section">
+        <div class="card">
+          <h3 style="margin:0">Respaldos</h3>
+          <p class="muted small" style="margin:6px 0 10px">Respaldo automático diario (3:00 a. m.) conservado en el servidor, y descarga inmediata cuando lo necesites. Restaurar reemplaza TODOS los datos actuales por los del archivo.</p>
+          <div class="item-actions" style="margin-top:0">
+            <button id="btn-admin-backup" class="btn btn-light" type="button">⬇ Descargar respaldo</button>
+            <button id="btn-admin-restore" class="btn btn-danger" type="button">Restaurar respaldo…</button>
+          </div>
+          <input type="file" id="backup-file-input" accept=".json,application/json" class="hidden" />
+          <div id="admin-backup-msg" class="msg"></div>
+        </div>
         <div class="card"><h3>Resumen</h3><div id="admin-summary" class="summary"></div></div>
         <div id="admin-totals" class="card hidden"></div>
         <div class="card"><h3>Rutas del día</h3><div id="admin-rutas" class="list"></div></div>
@@ -262,7 +272,7 @@
 
   <footer class="app-footer">
     <div class="app-footer-brand">© 2027 <strong>TrujiTec Developers</strong> — Derechos Reservados</div>
-    <div class="app-footer-sub">Mundo Escolar <span id="app-version">v97</span> · Rutas y Cobranza</div>
+    <div class="app-footer-sub">Mundo Escolar <span id="app-version">v98</span> · Rutas y Cobranza</div>
   </footer>
 
   <!-- Detalle de ruta (admin) -->
@@ -347,6 +357,9 @@
               <div><label for="adm-u-id">ID (opcional)</label><input id="adm-u-id" placeholder="Automático" /></div>
               <div class="span2"><label for="adm-u-notas">Notas</label><input id="adm-u-notas" placeholder="Opcional" /></div>
               <div class="span-full"><label class="check check-field"><input id="adm-u-pcd" type="checkbox" /> <span>Puede cobrar deudas anteriores</span></label></div>
+              <div class="span-full"><label class="check check-field"><input id="adm-u-pva" type="checkbox" checked /> <span>Puede visualizar rutas antiguas</span></label></div>
+              <div class="span-full"><label class="check check-field"><input id="adm-u-pvf" type="checkbox" checked /> <span>Puede visualizar rutas futuras</span></label></div>
+              <div class="span-full"><label class="check check-field"><input id="adm-u-pvd" type="checkbox" checked /> <span>Puede ver deudas</span></label></div>
             </div>
           </div>
           <div class="form-section">
@@ -578,6 +591,7 @@
                   <option value="PAGADO">Pagado</option>
                   <option value="PARCIAL">Pago parcial</option>
                   <option value="CREDITO">Crédito / Deuda</option>
+                  <option value="SOLO_COBRO">Solo cobro</option>
                   <option value="NO_ENTREGADO">No entregado</option>
                   <option value="REPROGRAMADO">Reprogramado (otro día / cliente ausente)</option>
                   <option value="RECHAZADO">Rechazó pedido (ya no quiere)</option>

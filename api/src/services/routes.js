@@ -57,6 +57,7 @@ function mapEntrega(r) {
     cobroDeudaTransferencia: toNum(r.COBRO_DEUDA_TRANSFERENCIA),
     detalleCobroDeuda: r.DETALLE_COBRO_DEUDA || '',
     estadoEntrega: String(r.ESTADO_ENTREGA || 'PENDIENTE').toUpperCase(),
+    esSoloCobro: !!r.ES_SOLO_COBRO, idDeudaCobro: String(r.ID_DEUDA_COBRO || ''),
     idDeudaGenerada: String(r.ID_DEUDA_GENERADA || ''),
     ultimaEdicion: r.ULTIMA_EDICION,
     editadoPor: r.EDITADO_POR || '',
@@ -115,7 +116,7 @@ async function getRoutePayloadByRow(pool, routeRow, user) {
     return m;
   });
   const ids = [...new Set(entregas.map(e => e.idCliente).filter(Boolean))];
-  const deudasPorCliente = ids.length ? await getDebtsForClients(pool, ids) : {};
+  const deudasPorCliente = (ids.length && user.puedeVerDeudas !== false) ? await getDebtsForClients(pool, ids) : {};
   return {
     ok: true,
     usuario: user,
@@ -133,6 +134,13 @@ async function getRoutePayloadByRow(pool, routeRow, user) {
 export async function getRouteToday(params) {
   const user = await requireAuth(params);
   const fecha = toDateStr(params.fecha) || todayISO();
+  const hoyB = todayISO();
+  if (fecha && fecha < hoyB && user.puedeVerRutasAntiguas === false) {
+    return { ok: true, usuario: user, ruta: null, entregas: [], deudasPorCliente: {}, totales: null, rutasHoy: [], sinRuta: true, sinPermiso: 'ANTIGUAS', fecha };
+  }
+  if (fecha && fecha > hoyB && user.puedeVerRutasFuturas === false) {
+    return { ok: true, usuario: user, ruta: null, entregas: [], deudasPorCliente: {}, totales: null, rutasHoy: [], sinRuta: true, sinPermiso: 'FUTURAS', fecha };
+  }
   const requestedId = String(params.idRuta || params.ruta?.idRuta || '').trim();
   const pool = await getPool();
   const rr = await pool.request()
@@ -177,10 +185,13 @@ export async function listRoutes(params) {
     .input('idUsuario', sql.NVarChar(50), user.id)
     .input('conductor', sql.NVarChar(150), user.conductorHoja || user.nombre || '')
     .input('limit', sql.Int, limit)
+    .input('hoy', sql.Date, todayISO())
+    .input('verAnt', sql.Bit, user.puedeVerRutasAntiguas === false ? 0 : 1)
+    .input('verFut', sql.Bit, user.puedeVerRutasFuturas === false ? 0 : 1)
     .query(`
       SELECT TOP (@limit) ID_RUTA, FECHA, CONDUCTOR, ID_USUARIO, HOJA, ESTADO
       FROM dbo.INDICE_RUTAS
-      WHERE UPPER(ESTADO) <> 'ANULADA' AND (
+      WHERE UPPER(ESTADO) <> 'ANULADA' AND (@verAnt=1 OR FECHA >= @hoy) AND (@verFut=1 OR FECHA <= @hoy) AND (
         (ID_USUARIO IS NOT NULL AND LTRIM(RTRIM(ID_USUARIO)) <> '' AND ID_USUARIO=@idUsuario)
         OR ((ID_USUARIO IS NULL OR LTRIM(RTRIM(ID_USUARIO))='') AND UPPER(LTRIM(RTRIM(CONDUCTOR)))=UPPER(LTRIM(RTRIM(@conductor))))
       )
@@ -203,12 +214,15 @@ export async function listRouteDates(params) {
   const isAdmin = String(user.rol || '').toUpperCase() === 'ADMIN';
   const req = pool.request()
     .input('desde', sql.Date, desde)
-    .input('hasta', sql.Date, hasta);
+    .input('hasta', sql.Date, hasta)
+    .input('hoy', sql.Date, hoy);
   let ownFilter = '';
   if (!isAdmin) {
     req.input('idUsuario', sql.NVarChar(50), user.id)
-       .input('conductor', sql.NVarChar(150), user.conductorHoja || user.nombre || '');
-    ownFilter = `AND (
+       .input('conductor', sql.NVarChar(150), user.conductorHoja || user.nombre || '')
+       .input('verAnt', sql.Bit, user.puedeVerRutasAntiguas === false ? 0 : 1)
+       .input('verFut', sql.Bit, user.puedeVerRutasFuturas === false ? 0 : 1);
+    ownFilter = `AND (@verAnt=1 OR FECHA >= @hoy) AND (@verFut=1 OR FECHA <= @hoy) AND (
       (ID_USUARIO IS NOT NULL AND LTRIM(RTRIM(ID_USUARIO)) <> '' AND ID_USUARIO=@idUsuario)
       OR ((ID_USUARIO IS NULL OR LTRIM(RTRIM(ID_USUARIO))='') AND UPPER(LTRIM(RTRIM(CONDUCTOR)))=UPPER(LTRIM(RTRIM(@conductor))))
     )`;
@@ -236,6 +250,10 @@ export async function getRouteById(params) {
   const rr = await pool.request().input('idRuta', sql.NVarChar(100), idRuta).query(`SELECT TOP 1 * FROM dbo.INDICE_RUTAS WHERE ID_RUTA=@idRuta`);
   const route = rr.recordset[0];
   if (!route) throw new Error('Ruta no encontrada.');
+  const hoyB = todayISO();
+  const fRuta = toDateStr(route.FECHA);
+  if (fRuta && fRuta < hoyB && user.puedeVerRutasAntiguas === false) throw new Error('No tienes permiso para ver rutas antiguas.');
+  if (fRuta && fRuta > hoyB && user.puedeVerRutasFuturas === false) throw new Error('No tienes permiso para ver rutas futuras.');
   await assertRouteAssigned(pool, route, user);
   return getRoutePayloadByRow(pool, route, user);
 }

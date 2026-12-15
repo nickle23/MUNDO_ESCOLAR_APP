@@ -6,13 +6,13 @@ import { requireAuth, loginUser, logoutUser, reportarUbicacion } from './service
 import { getRouteToday, listRoutes, listRouteDates, getRouteById } from './services/routes.js';
 import { saveEntrega, finalizarRuta } from './services/saveEntrega.js';
 import { getClientDebts, listDeudores, cobrarDeudas } from './services/debts.js';
-import { adminDashboard, adminListRutas, adminRouteDetail, adminDeudas, adminMovimientos, adminListUsuarios, adminSaveUsuario, adminKickUsuario, adminListClientes, adminSaveCliente, adminDeleteCliente, adminDeleteRuta, adminReopenRuta, adminCreateRuta, adminAddEntrega, adminDeleteEntrega, adminReorderEntregas, adminFinalizarRuta, adminListVendedores, adminSaveVendedor } from './services/admin.js';
+import { adminDashboard, adminListRutas, adminRouteDetail, adminDeudas, adminMovimientos, adminListUsuarios, adminSaveUsuario, adminKickUsuario, adminListClientes, adminSaveCliente, adminDeleteCliente, adminDeleteRuta, adminReopenRuta, adminCreateRuta, adminAddEntrega, adminDeleteEntrega, adminReorderEntregas, adminFinalizarRuta, adminListVendedores, adminSaveVendedor, adminBackup, adminRestore } from './services/admin.js';
 
 dotenv.config();
 if (!process.env.TZ) process.env.TZ = 'America/Lima';
 
 // Debe coincidir con APP_VERSION en js/app.js y con CACHE en sw.js (subir los tres juntos en cada release)
-const APP_VERSION = 'v97';
+const APP_VERSION = 'v98';
 
 const app = express();
 app.set('trust proxy', 1);
@@ -24,7 +24,7 @@ app.use((req, res, next) => {
   next();
 });
 // Acepta JSON aunque venga como text/plain (el frontend lo envía así para evitar preflight)
-app.use(express.json({ limit: '2mb', type: ['application/json', 'text/plain'] }));
+app.use(express.json({ limit: '25mb', type: ['application/json', 'text/plain'] }));
 app.use(express.urlencoded({ extended: true }));
 
 function tryParseJson(v) {
@@ -113,6 +113,8 @@ async function dispatch(action, params) {
     case 'adminFinalizarRuta': return await adminFinalizarRuta(params);
     case 'adminListVendedores': return await adminListVendedores(params);
     case 'adminSaveVendedor': return await adminSaveVendedor(params);
+    case 'adminBackup': return await adminBackup(params);
+    case 'adminRestore': return await adminRestore(params);
     default: throw new Error('Acción no soportada: ' + action);
   }
 }

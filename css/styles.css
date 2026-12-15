@@ -523,6 +523,8 @@ body.dark .modal-subtitle { color: var(--muted); }
 #pin-modal { z-index: 90; }
 .modal-panel-cal { width: min(560px, 94vw); height: auto; max-height: 92vh; max-height: 92dvh; }
 #cal-modal { z-index: 80; }
+.st-SOLO_COBRO { background: #fdf0d5; color: #7a4d00; border: 1px solid #e3b341; }
+body.dark .st-SOLO_COBRO { background: #4a3f22; color: #ffe3a3; border-color: #a68a43; }
 #pin-confirm-input { font-size: 16px; }
 
 /* Compacto para celulares pequeños: todo encaja sin escrollear de más */
