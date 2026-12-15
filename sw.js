@@ -1,7 +1,7 @@
 ﻿// Service worker PWA - auto-actualización para repartidores (sin borrar datos manualmente)
 // Las llamadas al API no se cachean.
 
-const CACHE = "me-rutas-v107";
+const CACHE = "me-rutas-v108";
 const ASSETS = [
   "./",
   "./index.html",
@@ -10,7 +10,10 @@ const ASSETS = [
   "./js/api.js",
   "./js/ui.js",
   "./js/app.js",
-  "./manifest.json"
+  "./manifest.json",
+  "./icons/icon-192.png",
+  "./icons/icon-512.png",
+  "./icons/apple-touch-icon.png"
 ];
 
 self.addEventListener("install", (event) => {
