@@ -118,6 +118,7 @@
             </div>
             <button id="btn-history-close" class="btn-back">Ir a ruta de hoy</button>
           </div>
+          <input id="hist-q" type="search" placeholder="🔎 Buscar ruta por fecha, repartidor, hoja o estado…" style="margin-bottom:10px" />
           <div id="history-list" class="history-list"></div>
         </div>
       </div>
@@ -178,7 +179,7 @@
         </div>
         <div class="card"><h3>Resumen</h3><div id="admin-summary" class="summary"></div></div>
         <div id="admin-totals" class="card hidden"></div>
-        <div class="card"><h3>Rutas del día</h3><div id="admin-rutas" class="list"></div></div>
+        <div class="card"><h3>Rutas del día</h3><input id="adm-rutas-q" type="search" placeholder="🔎 Filtrar rutas por repartidor, hoja, ID o estado…" style="margin-bottom:10px" /><div id="admin-rutas" class="list"></div></div>
       </div>
 
       <div id="admin-sec-rutas" class="admin-section hidden">
@@ -202,6 +203,7 @@
             </div>
             <button id="btn-admin-reload-rutas" class="btn btn-light" type="button">Actualizar</button>
           </div>
+          <input id="adm-rutas-q2" type="search" placeholder="🔎 Filtrar rutas por repartidor, hoja, ID o estado…" />
           <div id="admin-rutas-sec" class="list mt"></div>
         </div>
       </div>
@@ -238,6 +240,7 @@
             </div>
           </div>
           <div id="admin-users-msg" class="msg"></div>
+          <input id="adm-u-q" type="search" placeholder="🔎 Buscar usuario por nombre, ID, rol o dispositivo…" style="margin-bottom:10px" />
           <div id="admin-users-list" class="list mt"></div>
         </div>
       </div>
@@ -245,9 +248,10 @@
       <div id="admin-sec-deudas" class="admin-section hidden">
         <div class="card">
           <div class="detail-head"><div><h3 style="margin:0">Deudas pendientes</h3><p class="muted small" style="margin:4px 0 0">Cliente, vendedor, dirección y saldo pendiente.</p></div><button class="btn btn-light" id="btn-print-deudores" type="button">Imprimir deudores</button></div>
+          <input id="adm-deudas-q" type="search" placeholder="🔎 Buscar deudor por cliente, ID, vendedor o zona…" />
           <div id="admin-deudas" class="list mt"></div>
         </div>
-        <div class="card"><h3>Movimientos recientes</h3><div id="admin-movs" class="list"></div></div>
+        <div class="card"><h3>Movimientos recientes</h3><input id="adm-movs-q" type="search" placeholder="🔎 Buscar movimiento por cliente, tipo, usuario o ruta…" style="margin-bottom:10px" /><div id="admin-movs" class="list"></div></div>
       </div>
 
       <div id="admin-sec-vendedores" class="admin-section hidden">
@@ -263,6 +267,7 @@
             </div>
           </div>
           <div id="admin-vendedores-msg" class="msg"></div>
+          <input id="adm-v-q" type="search" placeholder="🔎 Buscar vendedor por nombre o ID…" style="margin-bottom:10px" />
           <div id="admin-vendedores-list" class="list mt"></div>
         </div>
       </div>
@@ -272,7 +277,7 @@
 
   <footer class="app-footer">
     <div class="app-footer-brand">© 2027 <strong>TrujiTec Developers</strong> — Derechos Reservados</div>
-    <div class="app-footer-sub">Mundo Escolar <span id="app-version">v100</span> · Rutas y Cobranza</div>
+    <div class="app-footer-sub">Mundo Escolar <span id="app-version">v101</span> · Rutas y Cobranza</div>
   </footer>
 
   <!-- Detalle de ruta (admin) -->

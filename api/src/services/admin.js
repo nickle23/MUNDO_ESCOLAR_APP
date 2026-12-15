@@ -767,6 +767,10 @@ export async function adminDeleteEntrega(params) {
   }
   await pool.request().input('idRuta', sql.NVarChar(100), idRuta).input('idEntrega', sql.NVarChar(100), idEntrega)
     .query('DELETE FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta AND ID_ENTREGA=@idEntrega');
+  // Renumerar pedidos sin saltos (1..n segun el orden actual)
+  await pool.request().input('idRuta', sql.NVarChar(100), idRuta)
+    .query(`WITH t AS (SELECT ID_ENTREGA, ROW_NUMBER() OVER (ORDER BY ISNULL(ROW_NUM,999999), ID_ENTREGA) AS rn FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta)
+            UPDATE e SET ROW_NUM=t.rn FROM dbo.ENTREGAS e JOIN t ON t.ID_ENTREGA=e.ID_ENTREGA WHERE e.ID_RUTA=@idRuta`);
   await pool.request().input('idRuta', sql.NVarChar(100), idRuta)
     .query('UPDATE dbo.INDICE_RUTAS SET TOTAL_ENTREGAS=(SELECT COUNT(*) FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta), ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA=@idRuta');
   return { ok: true, idRuta, idEntrega };
