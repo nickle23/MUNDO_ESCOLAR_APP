@@ -166,7 +166,7 @@ export async function adminRouteDetail(params) {
       agregadosJson: r.AGREGADOS_JSON || null
     };
   });
-  return { ok: true, ruta: { idRuta: route.ID_RUTA, fecha: toDateStr(route.FECHA), conductor: route.CONDUCTOR, estado: route.ESTADO, hoja: route.HOJA }, entregas };
+  return { ok: true, ruta: { idRuta: route.ID_RUTA, fecha: toDateStr(route.FECHA), conductor: route.CONDUCTOR, idUsuario: route.ID_USUARIO || null, estado: route.ESTADO, hoja: route.HOJA }, entregas };
 }
 
 export async function adminDeudas(params) {
@@ -661,6 +661,48 @@ export async function adminCreateRuta(params) {
     try { await tx.rollback(); } catch {}
     throw err;
   }
+}
+
+// ===== ADMIN: EDITAR RUTA YA CREADA (fecha / repartidor / hoja) =====
+// Solo cambia la cabecera en INDICE_RUTAS: los pedidos, pagos y deudas vinculadas a la ruta no se alteran.
+export async function adminUpdateRuta(params) {
+  const user = await requireAuth(params);
+  requireAdmin(user);
+  const pool = await getPool();
+  const idRuta = cleanStr(params.idRuta, 100);
+  if (!idRuta) throw new Error('Falta el identificador de la ruta.');
+  const rr = await pool.request().input('idRuta', sql.NVarChar(100), idRuta).query('SELECT TOP 1 * FROM dbo.INDICE_RUTAS WHERE ID_RUTA=@idRuta');
+  const cur = rr.recordset[0];
+  if (!cur) throw new Error('Ruta no encontrada.');
+
+  const fechaNueva = toDateStr(params.fecha) || toDateStr(cur.FECHA) || todayISO();
+  const idUsuarioIn = cleanStr(params.idUsuario, 50);
+  let conductorFinal = cleanStr(params.conductor, 150);
+  let idUsuarioFinal = idUsuarioIn || null;
+  if (idUsuarioIn) {
+    const ur = await pool.request().input('id', sql.NVarChar(50), idUsuarioIn).query('SELECT TOP 1 ID_USUARIO,NOMBRE,CONDUCTOR_HOJA FROM dbo.USUARIOS WHERE ID_USUARIO=@id');
+    const urow = ur.recordset[0];
+    if (!urow) throw new Error('El repartidor seleccionado no existe.');
+    idUsuarioFinal = urow.ID_USUARIO;
+    if (!conductorFinal) conductorFinal = cleanStr(urow.CONDUCTOR_HOJA || urow.NOMBRE, 150);
+  }
+  if (!conductorFinal) conductorFinal = cleanStr(cur.CONDUCTOR, 150);
+  // Salvaguarda: si no viene usuario y el conductor es el actual, se conserva el repartidor asignado (nunca desasignar por accidente)
+  if (!idUsuarioFinal && conductorFinal && conductorFinal === cleanStr(cur.CONDUCTOR, 150)) idUsuarioFinal = cur.ID_USUARIO || null;
+  const hojaNueva = (params.hoja !== undefined && params.hoja !== null) ? (cleanStr(params.hoja, 150) || `RUTA ${fechaNueva}`) : cleanStr(cur.HOJA, 150);
+
+  const dupR = await pool.request().input('idRuta', sql.NVarChar(100), idRuta).input('fecha', sql.Date, fechaNueva).input('idUsuario', sql.NVarChar(50), idUsuarioFinal || '').input('conductor', sql.NVarChar(150), conductorFinal)
+    .query(`SELECT COUNT(*) AS c FROM dbo.INDICE_RUTAS WHERE ID_RUTA<>@idRuta AND FECHA=@fecha AND UPPER(ESTADO)<>'ANULADA' AND ((@idUsuario<>'' AND ID_USUARIO=@idUsuario) OR (@idUsuario='' AND UPPER(LTRIM(RTRIM(CONDUCTOR)))=UPPER(LTRIM(RTRIM(@conductor)))))`);
+  const warning = (dupR.recordset[0]?.c || 0) > 0 ? 'Este repartidor ya tiene otra ruta en esta fecha. Igual se guardaron los cambios.' : null;
+
+  await pool.request()
+    .input('idRuta', sql.NVarChar(100), idRuta)
+    .input('fecha', sql.Date, fechaNueva)
+    .input('conductor', sql.NVarChar(150), conductorFinal)
+    .input('idUsuario', sql.NVarChar(50), idUsuarioFinal)
+    .input('hoja', sql.NVarChar(150), hojaNueva)
+    .query(`UPDATE dbo.INDICE_RUTAS SET FECHA=@fecha, ID_USUARIO=@idUsuario, CONDUCTOR=@conductor, HOJA=@hoja, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA=@idRuta`);
+  return { ok: true, idRuta, fecha: fechaNueva, idUsuario: idUsuarioFinal, conductor: conductorFinal, hoja: hojaNueva, warning };
 }
 
 

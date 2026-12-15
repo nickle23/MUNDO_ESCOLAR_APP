@@ -114,6 +114,7 @@
     adminListVendedores: (params) => request("adminListVendedores", params),
     adminSaveVendedor: (data) => request("adminSaveVendedor", data),
     adminCreateRuta: (data) => request("adminCreateRuta", data),
+    adminUpdateRuta: (data) => request("adminUpdateRuta", data),
     adminAddEntrega: (data) => request("adminAddEntrega", data),
     adminDeleteEntrega: (data) => request("adminDeleteEntrega", data),
     adminReorderEntregas: (data) => request("adminReorderEntregas", data),

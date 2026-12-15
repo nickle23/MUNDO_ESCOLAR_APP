@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v116"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v117"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -24,7 +24,10 @@
     cal: { rep: { cursor: todayISO().slice(0, 7), map: {} }, adm: { cursor: todayISO().slice(0, 7), map: {} } },
   };
 
+  function hideSplash() { const s = qs("#app-splash"); if (s) s.style.display = "none"; }
+
   function setView(name) {
+    hideSplash();
     ["login", "route", "deudores", "admin"].forEach(v => { const el = qs(`#view-${v}`); if (el) el.classList.toggle("hidden", v !== name); });
     const logged = !!state.session;
     const admin = !!state.isAdmin;
@@ -206,7 +209,9 @@
     state.viewingHistory = String(state.routeDate || state.route?.fecha || todayISO()) !== String(todayISO());
     renderRoute();
     setView("route");
-    loadCalendar("rep");
+    // Calendar en segundo plano: no bloquea la primera vista de la ruta (carga rapida)
+    if (window.requestIdleCallback) window.requestIdleCallback(() => loadCalendar("rep"), { timeout: 2500 });
+    else setTimeout(() => loadCalendar("rep"), 350);
     if (silent) toast("Ruta actualizada");
   }
 
@@ -453,6 +458,16 @@
   }
 
 
+  // Pago: al tocar un campo en 0 se limpia para escribir comodo; si queda vacio al salir, vuelve el 0
+  function bindZeroClear(el) {
+    if (!el || el.dataset.zeroBound) return;
+    el.dataset.zeroBound = "1";
+    const onFocusZero = () => { const v = String(el.value || "").trim(); if (v === "0" || v === "0.0" || v === "0.00") el.value = ""; };
+    el.addEventListener("focus", onFocusZero);
+    el.addEventListener("focusin", onFocusZero);
+    el.addEventListener("blur", () => { if (!String(el.value || "").trim()) el.value = "0"; });
+  }
+
   function applyDetailMode() {
     const isDebtMode = state.returnTo === "deudores";
     const isAdminEdit = state.returnTo === "admin" && !!state.isAdmin;
@@ -484,6 +499,7 @@
     // Deshabilitar/habilitar campos
     const pagoDis = locked || isDebtMode || noEntrega;
     setDis("p-efectivo", pagoDis); setDis("p-yape", pagoDis); setDis("p-transferencia", pagoDis); setDis("p-recibido", pagoDis);
+    ["p-efectivo", "p-yape", "p-transferencia"].forEach(id => bindZeroClear(qs("#" + id)));
     setDis("genera-deuda", locked || isDebtMode || noEntrega); setDis("vence-deuda", locked || isDebtMode || noEntrega);
     setDis("estado-entrega", locked || isDebtMode || !!state.current?.esSoloCobro); setDis("observacion", locked || isDebtMode); setDis("fecha-reprogramacion", locked || isDebtMode);
     // Observacion con texto: negrita + acento lateral para que resalte en el detalle
@@ -699,7 +715,7 @@
         let v = roundMoney(num(inp.value));
         if (v > max) v = max;
         if (v < 0) v = 0;
-        inp.value = v > 0 ? v.toFixed(2) : "";
+        // OJO: no reescribir inp.value aqui (se ejecuta en cada tecla y rompia la escritura manual, ej. "10." -> "10.00"); el formato se normaliza al salir del campo (blur)
         const ch = qs(`.cd-sel[data-id="${inp.getAttribute("data-id")}"]`);
         if (ch) ch.checked = v > 0;
         manualSum = roundMoney(manualSum + v);
@@ -786,16 +802,24 @@
       if (!e.target.checked) inp.value = "";
       updateCalcs();
     }));
-    qsa(".cd-monto").forEach(inp => inp.addEventListener("input", (e) => {
-      const id = e.target.getAttribute("data-id");
-      const ch = qs(`.cd-sel[data-id="${id}"]`);
-      const max = num(e.target.getAttribute("data-max"));
-      let v = num(e.target.value);
-      if (v > max) { v = max; e.target.value = max; }
-      if (ch) ch.checked = v > 0;
-      e.target.dataset.manual = "1"; // edición manual: se respeta en el autorreparto
-      updateCalcs();
-    }));
+    qsa(".cd-monto").forEach(inp => {
+      inp.addEventListener("input", (e) => {
+        const id = e.target.getAttribute("data-id");
+        const ch = qs(`.cd-sel[data-id="${id}"]`);
+        const v = num(e.target.value);
+        if (ch) ch.checked = v > 0;
+        e.target.dataset.manual = "1"; // edición manual: se respeta en el autorreparto (sin reescribir el texto mientras se teclea)
+        updateCalcs();
+      });
+      inp.addEventListener("blur", (e) => {
+        const max = num(e.target.getAttribute("data-max"));
+        let v = roundMoney(num(e.target.value));
+        if (v > max) v = max;
+        if (v < 0) v = 0;
+        e.target.value = v > 0 ? v.toFixed(2) : "";
+        updateCalcs();
+      });
+    });
     updateCalcs();
   }
 
@@ -954,7 +978,7 @@
     cdMontoInputs.forEach(inp => {
       const id = inp.getAttribute("data-id");
       const max = num(inp.getAttribute("data-max"));
-      const v = roundMoney(num(inp.value));
+      const v = Math.min(roundMoney(num(inp.value)), max); // tope logico al saldo (el texto tecleado no se toca)
       selTotal = roundMoney(selTotal + v);
       const restante = Math.max(0, roundMoney(max - v));
       const abonandoEl = qs(`#cd-abonando-${id}`);
@@ -1585,6 +1609,10 @@
     box.innerHTML = '<span class="muted small">Cargando detalle...</span>';
     openModal("Detalle de ruta", "Cargando pedidos de la ruta...");
     try {
+      // asegurar usuarios para el selector de repartidor al editar la ruta
+      if (!Array.isArray(state.admin?.usuarios) || !state.admin.usuarios.length) {
+        try { await loadAdminUsuarios({silent:true}); } catch {}
+      }
       // asegurar catálogo para mostrar/editar vendedores al agregar pedidos
       if (!Array.isArray(state.admin?.vendedores) || !state.admin.vendedores.length) {
         try { await loadAdminVendedores({silent:true}); } catch {}
@@ -1597,7 +1625,18 @@
       const r = res.ruta || {}; const ents = Array.isArray(res.entregas) ? res.entregas : [];
       const finalizada = String(r.estado||'').toUpperCase() === 'FINALIZADA';
       box.innerHTML = `
-        <div class="item" style="margin-bottom:10px"><div class="item-head"><div><div class="item-name">${esc(r.conductor||"-")} · ${esc(r.hoja||r.idRuta||"")}</div><div class="item-addr">${esc(fmtFechaCorta(r.fecha))} · Estado: <strong>${esc(r.estado||"")}</strong> · ${ents.length} entregas/clientes</div><div class="muted small" style="margin-top:4px">Organiza el orden de visita arrastrando la fila o usando las flechas. Luego pulsa <strong>Guardar orden</strong>.</div></div><div class="item-actions" style="justify-content:flex-end"><button class="btn btn-primary" id="btn-admin-add-entrega-detail">+ Agregar pedido</button><button class="btn btn-light" id="btn-admin-add-cobro-detail">+ Pedido solo cobro</button><button class="btn btn-light" id="btn-admin-print-ruta2">Imprimir</button>${finalizada ? '<button class="btn btn-light" id="btn-admin-reopen-ruta">Reabrir ruta</button>' : '<button class="btn btn-danger" id="btn-admin-finalizar-ruta">Finalizar ruta</button>'}<button class="btn btn-danger" id="btn-admin-delete-ruta">Eliminar ruta</button></div></div></div>
+        <div class="item" style="margin-bottom:10px"><div class="item-head"><div><div class="item-name">${esc(r.conductor||"-")} · ${esc(r.hoja||r.idRuta||"")}</div><div class="item-addr">${esc(fmtFechaCorta(r.fecha))} · Estado: <strong>${esc(r.estado||"")}</strong> · ${ents.length} entregas/clientes</div><div class="muted small" style="margin-top:4px">Organiza el orden de visita arrastrando la fila o usando las flechas. Luego pulsa <strong>Guardar orden</strong>.</div></div><div class="item-actions" style="justify-content:flex-end"><button class="btn btn-primary" id="btn-admin-add-entrega-detail">+ Agregar pedido</button><button class="btn btn-light" id="btn-admin-add-cobro-detail">+ Pedido solo cobro</button><button class="btn btn-light" id="btn-admin-edit-ruta">✎ Editar ruta</button><button class="btn btn-light" id="btn-admin-print-ruta2">Imprimir</button>${finalizada ? '<button class="btn btn-light" id="btn-admin-reopen-ruta">Reabrir ruta</button>' : '<button class="btn btn-danger" id="btn-admin-finalizar-ruta">Finalizar ruta</button>'}<button class="btn btn-danger" id="btn-admin-delete-ruta">Eliminar ruta</button></div></div></div>
+        <div id="admin-edit-ruta-wrap" class="hidden card" style="margin:10px 0;padding:12px">
+          <h4 style="margin-bottom:8px">Editar ruta ${esc(r.idRuta||"")} <span class="muted small">(fecha, repartidor y hoja se pueden cambiar; los pedidos no se mueven)</span></h4>
+          <div class="grid3">
+            <div><label>Nueva fecha</label><input id="adm-er-fecha" type="date" value="${esc(r.fecha||"")}"></div>
+            <div><label>Repartidor</label><select id="adm-er-usuario"></select></div>
+            <div><label>Hoja</label><input id="adm-er-hoja" value="${esc(r.hoja||"")}"></div>
+          </div>
+          <div class="muted small mt">Estado actual: <strong>${esc(r.estado||"-")}</strong> · ${ents.length} pedido(s). Cambiar la fecha o el repartidor no altera pagos, deudas ni el orden de visita.</div>
+          <div class="item-actions mt"><button class="btn btn-primary" id="adm-er-save">Guardar cambios de ruta</button><button class="btn btn-light" id="adm-er-cancel">Cancelar</button></div>
+          <div id="adm-er-msg" class="msg"></div>
+        </div>
         <div id="admin-add-entrega-wrap" class="hidden card" style="margin:10px 0;padding:12px">
           <h4 style="margin-bottom:8px">Nuevo pedido / cliente en la ruta</h4>
           <div class="grid2">
@@ -1671,6 +1710,41 @@
       openModal(`Ruta ${r.hoja || r.idRuta || ""} · ${r.fecha || ""}`, `${r.conductor || "Sin repartidor"} · ${ents.length} pedidos · ${finalizada ? "Finalizada (solo lectura al editar pedidos)" : "Editable"}`);
       qs("#btn-admin-print-ruta", box)?.addEventListener("click", () => printRouteSheet(r, ents));
       qs("#btn-admin-print-ruta2", box)?.addEventListener("click", () => printRouteSheet(r, ents));
+      // Editar cabecera de la ruta ya creada (fecha / repartidor / hoja)
+      const erSel = qs("#adm-er-usuario", box);
+      if (erSel) {
+        const usersAll = Array.isArray(state.admin?.usuarios) ? state.admin.usuarios : [];
+        const reps = usersAll.filter(u => u.activo && String(u.rol).toUpperCase() === 'REPARTIDOR');
+        let erOpts = reps.map(u => `<option value="${esc(u.idUsuario)}" data-nombre="${esc(u.conductorHoja||u.nombre)}">${esc(u.nombre)} (${esc(u.idUsuario)})</option>`).join("");
+        const curId = String(r.idUsuario || "");
+        if (curId && !reps.some(u => String(u.idUsuario) === curId)) erOpts += `<option value="${esc(curId)}" data-nombre="${esc(r.conductor||"")}">${esc(r.conductor||"Repartidor actual")} (${esc(curId)})</option>`;
+        if (!curId) erOpts = `<option value="" data-nombre="${esc(r.conductor||"")}">${esc(r.conductor||"Sin repartidor asignado")} (sin usuario)</option>` + erOpts;
+        erSel.innerHTML = erOpts;
+        erSel.value = curId;
+      }
+      qs("#btn-admin-edit-ruta")?.addEventListener("click", () => { qs("#admin-edit-ruta-wrap", box)?.classList.toggle("hidden"); });
+      qs("#adm-er-cancel")?.addEventListener("click", () => qs("#admin-edit-ruta-wrap", box)?.classList.add("hidden"));
+      qs("#adm-er-save")?.addEventListener("click", async () => {
+        const msgE = qs("#adm-er-msg", box);
+        const fechaE = qs("#adm-er-fecha", box)?.value || "";
+        const selE = qs("#adm-er-usuario", box);
+        const idUsuarioE = selE?.value || "";
+        const conductorE = selE?.selectedOptions?.[0]?.dataset?.nombre || r.conductor || "";
+        const hojaE = (qs("#adm-er-hoja", box)?.value || "").trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaE)) { if (msgE) { msgE.textContent = "Selecciona una fecha válida."; msgE.className = "msg err"; } return; }
+        if (!idUsuarioE && !conductorE) { if (msgE) { msgE.textContent = "Selecciona un repartidor."; msgE.className = "msg err"; } return; }
+        if (!confirm(`Guardar cambios en la ruta ${r.idRuta}?\n\nFecha: ${fmtFechaCorta(fechaE)}\nRepartidor: ${conductorE}\nHoja: ${hojaE || r.hoja || "-"}`)) return;
+        try {
+          showLoading(true);
+          const rr3 = await API.adminUpdateRuta({ pin: state.session.pin, idRuta: r.idRuta, fecha: fechaE, idUsuario: idUsuarioE, conductor: conductorE, hoja: hojaE });
+          if (!rr3 || !rr3.ok) throw new Error(rr3?.error || "No se pudo guardar la ruta.");
+          toast("Ruta actualizada." + (rr3.warning ? " " + rr3.warning : ""), 4200);
+          await loadAdminRouteDetail(r.idRuta);
+          await loadAdminDashboard({ silent: true });
+          loadCalendar("adm", { force: true });
+        } catch (err) { if (msgE) { msgE.textContent = err.message || String(err); msgE.className = "msg err"; } toast(err.message || String(err), 4500); }
+        finally { showLoading(false); }
+      });
       qs("#btn-admin-delete-ruta")?.addEventListener("click", async () => {
         const ok = await eliminarRutaConConfirmacion(r.idRuta, { hoja: r.hoja, fecha: r.fecha });
         if (!ok) return;
@@ -3142,6 +3216,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   }
 
   function init() {
+    window.__meStarted = true;
     console.info("[ME] Mundo Escolar", APP_VERSION);
     bind();
     loadSession();

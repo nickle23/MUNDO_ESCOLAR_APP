@@ -6,13 +6,13 @@ import { requireAuth, loginUser, logoutUser, reportarUbicacion } from './service
 import { getRouteToday, listRoutes, listRouteDates, getRouteById } from './services/routes.js';
 import { saveEntrega, finalizarRuta } from './services/saveEntrega.js';
 import { getClientDebts, listDeudores, cobrarDeudas } from './services/debts.js';
-import { adminDashboard, adminListRutas, adminRouteDetail, adminDeudas, adminMovimientos, adminListUsuarios, adminSaveUsuario, adminKickUsuario, adminListClientes, adminSaveCliente, adminDeleteCliente, adminDeleteRuta, adminReopenRuta, adminCreateRuta, adminAddEntrega, adminDeleteEntrega, adminReorderEntregas, adminFinalizarRuta, adminListVendedores, adminSaveVendedor, adminBackup, adminRestore } from './services/admin.js';
+import { adminDashboard, adminListRutas, adminRouteDetail, adminDeudas, adminMovimientos, adminListUsuarios, adminSaveUsuario, adminKickUsuario, adminListClientes, adminSaveCliente, adminDeleteCliente, adminDeleteRuta, adminReopenRuta, adminCreateRuta, adminUpdateRuta, adminAddEntrega, adminDeleteEntrega, adminReorderEntregas, adminFinalizarRuta, adminListVendedores, adminSaveVendedor, adminBackup, adminRestore } from './services/admin.js';
 
 dotenv.config();
 if (!process.env.TZ) process.env.TZ = 'America/Lima';
 
 // Debe coincidir con APP_VERSION en js/app.js y con CACHE en sw.js (subir los tres juntos en cada release)
-const APP_VERSION = 'v116';
+const APP_VERSION = 'v117';
 
 const app = express();
 app.disable('x-powered-by');
@@ -109,6 +109,7 @@ async function dispatch(action, params) {
     case 'adminDeleteRuta': return await adminDeleteRuta(params);
     case 'adminReopenRuta': return await adminReopenRuta(params);
     case 'adminCreateRuta': return await adminCreateRuta(params);
+    case 'adminUpdateRuta': return await adminUpdateRuta(params);
     case 'adminAddEntrega': return await adminAddEntrega(params);
     case 'adminDeleteEntrega': return await adminDeleteEntrega(params);
     case 'adminReorderEntregas': return await adminReorderEntregas(params);
