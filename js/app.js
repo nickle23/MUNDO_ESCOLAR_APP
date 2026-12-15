@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v115"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v116"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -2747,7 +2747,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       <td class="write"></td>
     </tr>`).join("");
     const total = list.reduce((a,d)=>a+Number(d.saldoPendiente||0),0);
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Reporte de Deudores</title>
+    const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Reporte de Deudores</title>
       <style>
         @page { size: A4 landscape; margin: 10mm; }
         *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -2757,7 +2757,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:9pt}
         thead{display:table-header-group}
         th,td{border:0.6pt solid #333;padding:3pt 4pt;vertical-align:top;overflow-wrap:anywhere}
-        th{background:#f2f2f2;font-size:8.5pt;text-align:left}
+        th{background:#f2f2f2;font-size:8.5pt;text-align:left;hyphens:auto;-webkit-hyphens:auto}
         tbody tr{break-inside:avoid}
         .c{text-align:center}.r{text-align:right}
         .sm{font-size:8pt;color:#222;margin-top:1.5pt;line-height:1.3}
@@ -2821,7 +2821,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const totalTr = ents.reduce((a,e)=>a+Number(e.transferencia||0),0);
     const totalPag = totalEf+totalYa+totalTr;
     const detalleHeader = showAg ? "Detalle pedido (original + agregados)" : "Detalle pedido";
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Ruta ${idRuta}</title>
+    const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Ruta ${idRuta}</title>
       <style>
         @page { size: A4 landscape; margin: 10mm; }
         *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -2831,7 +2831,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:9pt}
         thead{display:table-header-group}
         th,td{border:0.6pt solid #333;padding:3pt 4pt;vertical-align:top;overflow-wrap:anywhere}
-        th{background:#f2f2f2;font-size:8.5pt;text-align:left}
+        th{background:#f2f2f2;font-size:8.5pt;text-align:left;hyphens:auto;-webkit-hyphens:auto}
         tbody tr{break-inside:avoid}
         .c{text-align:center} .r{text-align:right} .sm{font-size:8pt;color:#222;margin-top:1.5pt;line-height:1.3}
         .ag-print{margin:1pt 0 1pt 10pt;padding:0}
@@ -2840,8 +2840,8 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         .obs-print{font-size:8.5pt;font-weight:700;color:#000}
         .tot-cell{font-weight:700}
         .foot{margin-top:10pt;font-size:9pt;display:flex;justify-content:space-between;gap:12pt;flex-wrap:wrap}
-        .totals{margin-top:8pt;font-size:9.5pt;display:flex;gap:12pt;flex-wrap:wrap}
-        .sign{margin-top:14pt;border-top:0.8pt solid #333;width:62mm;padding-top:3pt;font-size:9pt}
+        .totals{margin-top:8pt;font-size:9.5pt;display:flex;justify-content:space-between;gap:12pt;flex-wrap:wrap}
+        .sign{margin-top:18mm;border-top:0.8pt solid #333;width:62mm;padding-top:3pt;font-size:9pt;break-inside:avoid}
         @media screen{body{margin:16px}}
         @media print{.noprint{display:none}}
       </style></head><body>
@@ -2849,7 +2849,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       <h1>Mundo Escolar - Hoja de Ruta</h1>
       <h2>Detalle por entrega: zona/dirección, vendedor, pedido y pagos (si ya fueron registrados aparecen prellenados).</h2>
       <div class="meta"><div><strong>Ruta:</strong> ${idRuta}</div><div><strong>Fecha:</strong> ${fecha}</div><div><strong>Conductor:</strong> ${conductor}</div><div><strong>Hoja:</strong> ${hoja}</div><div><strong>Pedidos:</strong> ${ents.length}</div><div><strong>Estado:</strong> ${esc(r.estado||"-")}</div></div>
-      <table><colgroup><col style="width:4%"><col style="width:26%"><col style="width:21%"><col style="width:6%"><col style="width:9%"><col style="width:8%"><col style="width:6%"><col style="width:11%"><col style="width:9%"></colgroup><thead><tr><th class="c">#</th><th>Cliente / Zona-Dirección / Vendedor</th><th>${detalleHeader}</th><th class="c">Bultos</th><th class="r">Monto</th><th class="r">Efectivo</th><th class="r">Yape</th><th class="r">Transferencia</th><th class="r">Total pagado / Firma</th></tr></thead><tbody>${rows || `<tr><td colspan="9" class="c">Sin entregas</td></tr>`}</tbody></table>
+      <table><colgroup><col style="width:4%"><col style="width:24%"><col style="width:18%"><col style="width:5%"><col style="width:9%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:10%"></colgroup><thead><tr><th class="c">#</th><th>Cliente / Zona-Dirección / Vendedor</th><th>${detalleHeader}</th><th class="c">Bul<wbr>tos</th><th class="r">Monto</th><th class="r">Efectivo</th><th class="r">Yape</th><th class="r">Transfe<wbr>rencia</th><th class="r">Total pagado / Firma</th></tr></thead><tbody>${rows || `<tr><td colspan="9" class="c">Sin entregas</td></tr>`}</tbody></table>
       <div class="totals"><div><strong>Total ruta: S/ ${totalMonto.toFixed(2)}</strong></div><div><strong>Efectivo: S/ ${totalEf.toFixed(2)}</strong></div><div><strong>Yape: S/ ${totalYa.toFixed(2)}</strong></div><div><strong>Transferencia: S/ ${totalTr.toFixed(2)}</strong></div><div><strong>Total pagado: S/ ${totalPag.toFixed(2)}</strong></div></div>
       <div class="foot"><div><strong>Entregas:</strong> ${ents.length}</div><div><strong>Generado:</strong> ${esc(fmtFechaLocal(new Date().toISOString(), true))}</div></div>
       <div class="sign">Firma responsable</div>
