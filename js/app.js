@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v104"; // Debe coincidir con ping del API (api/src/index.js) y con CACHE en sw.js
+  const APP_VERSION = "v105"; // Debe coincidir con ping del API (api/src/index.js) y con CACHE en sw.js
 
   const state = {
     session: null,
@@ -292,9 +292,11 @@
     const finalizada = routeIsFinalizada();
     const viewing = isViewingHistory();
     const isOldDate = String(state.route?.fecha || state.routeDate || todayISO()) !== String(todayISO());
+    const fRutaT = String(state.route?.fecha || state.routeDate || todayISO());
+    const relFechaT = fRutaT < String(todayISO()) ? "anterior" : (fRutaT > String(todayISO()) ? "futura" : "hoy");
     box.classList.remove("hidden");
     box.innerHTML = `
-      <div class="totals-title">${isOldDate ? "Resumen de lo recaudado (fecha anterior)" : (viewing ? "Resumen de lo recaudado (ruta anterior)" : (finalizada ? "Total recaudado (ruta finalizada)" : "Recaudado hasta ahora"))}</div>
+      <div class="totals-title">${relFechaT === "anterior" ? "Resumen de lo recaudado (fecha anterior)" : relFechaT === "futura" ? "Resumen de lo recaudado (fecha futura)" : (viewing ? "Resumen de lo recaudado (ruta anterior)" : (finalizada ? "Total recaudado (ruta finalizada)" : "Recaudado hasta ahora"))}</div>
       <div class="totals-grid">
         <div class="totals-cell"><span class="k">Bultos totales</span><strong>${esc(roundMoney(t.bultos))}</strong></div>
         <div class="totals-cell"><span class="k">Efectivo</span><strong>${money(t.totalEf)}</strong></div>
@@ -331,12 +333,15 @@
     const finalizada = routeIsFinalizada();
     const viewingHistory = isViewingHistory();
     const isOldDate = String(r?.fecha || state.routeDate || todayISO()) !== String(todayISO());
-    setText("subtitle", r ? (isOldDate ? "Ruta de fecha anterior (solo lectura)" : (finalizada ? "Ruta finalizada" : "Ruta del día")) : "Sin ruta para la fecha seleccionada");
+    const fRutaR = String(r?.fecha || state.routeDate || todayISO());
+    const relFecha = fRutaR < String(todayISO()) ? "anterior" : (fRutaR > String(todayISO()) ? "futura" : "hoy");
+    setText("subtitle", r ? (relFecha === "anterior" ? "Ruta de fecha anterior (solo lectura)" : relFecha === "futura" ? "Ruta de fecha futura (solo lectura)" : (finalizada ? "Ruta finalizada" : "Ruta del día")) : "Sin ruta para la fecha seleccionada");
 
     const st = qs("#route-status");
     if (st) {
-      if (isOldDate) st.textContent = "Estás viendo una ruta de una fecha anterior en modo solo consulta. No se pueden hacer modificaciones.";
-      else if (viewingHistory) st.textContent = "Estás viendo una ruta anterior en modo solo consulta. No se pueden hacer modificaciones.";
+      if (relFecha === "anterior") st.textContent = "Estás viendo una ruta de una fecha anterior en modo solo consulta. No se pueden hacer modificaciones.";
+      else if (relFecha === "futura") st.textContent = "Estás viendo una ruta de una fecha futura en modo solo consulta. No se pueden hacer modificaciones.";
+      else if (viewingHistory) st.textContent = "Estás viendo otra ruta en modo solo consulta. No se pueden hacer modificaciones.";
       else if (finalizada) st.textContent = "Ruta finalizada: ya no puedes modificar cobros de pedidos. Solo queda disponible la consulta/cobro de deudores (si estás autorizado).";
       else st.textContent = "";
     }
@@ -1133,7 +1138,7 @@
       if (reqId !== _historyReq) return;
       if (!res || !res.ok) throw new Error(res && res.error || "No se pudo cargar el historial de rutas.");
       state.routeHistory = Array.isArray(res.rutas) ? res.rutas : [];
-      if (!state.routeHistory.length) { list.innerHTML = `<span class="muted small">No hay rutas anteriores.</span>`; return; }
+      if (!state.routeHistory.length) { list.innerHTML = `<span class="muted small">No hay rutas para mostrar.</span>`; return; }
       list.innerHTML = state.routeHistory.map(r => {
         const active = state.route && String(state.route.idRuta) === String(r.idRuta);
         const estado = String(r.estado || "").toUpperCase();
@@ -1168,7 +1173,7 @@
       setView("route");
       loadRouteHistory({ silent: true, keepSection: true });
       window.scrollTo({ top: 0, behavior: "smooth" });
-      toast(state.viewingHistory ? "Ruta histórica cargada (solo lectura)" : "Ruta activa cargada", 1800);
+      toast(state.viewingHistory ? (String(res.ruta?.fecha || "") > String(todayISO()) ? "Ruta futura cargada (solo lectura)" : "Ruta anterior cargada (solo lectura)") : "Ruta activa cargada", 1800);
     } catch (e) {
       toast(e.message || String(e), 4000);
     } finally { showLoading(false); }
