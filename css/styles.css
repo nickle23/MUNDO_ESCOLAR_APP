@@ -578,4 +578,11 @@ body.dark .st-SOLO_COBRO { background: #4a3f22; color: #ffe3a3; border-color: #a
   .form-actions .actions-left { margin-right: 0; width: 100%; }
   .form-actions .actions-left .btn { flex: 1 1 0; }
   .form-actions > .btn { flex: 1 1 0; }
+  .totals-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .totals-grid .totals-cell.total { grid-column: 1 / -1; }
+  .route-header { gap: 6px 10px; }
+  .route-header .value { font-size: 15px; }
+  .pill { font-size: 11px; padding: 3px 7px; }
+  .route-totals { padding: 10px; }
 }
+.ac-deudor-item.ac-selected { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }

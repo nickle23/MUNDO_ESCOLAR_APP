@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v98"; // Debe coincidir con ping del API (api/src/index.js) y con CACHE en sw.js
+  const APP_VERSION = "v99"; // Debe coincidir con ping del API (api/src/index.js) y con CACHE en sw.js
 
   const state = {
     session: null,
@@ -1576,11 +1576,13 @@
           <div id="adm-ne-msg" class="msg"></div>
         </div>
         <div id="admin-add-cobro-wrap" class="hidden card" style="margin:10px 0;padding:12px">
-          <h4 style="margin-bottom:8px">Pedido solo cobro (visita al cliente únicamente para cobrar su deuda)</h4>
-          <div class="grid2">
-            <div class="ar-search-wrap"><label>Buscar cliente con deuda</label><input id="ac-search" placeholder="Nombre/ID cliente" autocomplete="off"><div id="ac-suggestions" class="ar-suggestions hidden"></div></div>
+          <h4 style="margin-bottom:8px">Pedido solo cobro — elige un cliente con deuda pendiente</h4>
+          <div class="ar-search-wrap"><label>Buscar en la lista de deudores</label><input id="ac-search" placeholder="Escribe nombre o ID del cliente…" autocomplete="off"></div>
+          <div id="ac-deudores-list" class="list mt" style="max-height:250px;overflow:auto"><span class="muted small">Cargando deudores…</span></div>
+          <div class="grid2 mt">
             <div><label>ID Cliente</label><input id="ac-idcliente" readonly></div>
-            <div><label>Cliente</label><input id="ac-cliente" readonly></div>
+            <div><label>Cliente seleccionado</label><input id="ac-cliente" readonly></div>
+            <div><label>Deuda total del cliente</label><input id="ac-saldo" readonly placeholder="—"></div>
             <div><label>Deuda a cobrar (opcional)</label><select id="ac-deuda"><option value="">Todas las deudas del cliente</option></select></div>
           </div>
           <div class="item-actions mt"><button class="btn btn-primary" id="ac-save">Agregar pedido solo cobro</button><button class="btn btn-light" id="ac-cancel">Cancelar</button></div>
@@ -1754,40 +1756,61 @@
       // ===== Pedido solo cobro =====
       const wrapAc = qs("#admin-add-cobro-wrap");
       let acCliente = null;
-      qs("#btn-admin-add-cobro-detail", box)?.addEventListener("click", () => { if (!wrapAc) return; const opening = wrapAc.classList.contains("hidden"); wrapAc.classList.toggle("hidden"); if (opening) { wrapAc.scrollIntoView({ behavior: "smooth", block: "start" }); setTimeout(() => qs("#ac-search")?.focus({ preventScroll: true }), 200); } });
+      let acDeudores = [];
+      let acDeudasPorCliente = {};
+      const renderAcDeudores = (filtro = "") => {
+        const boxL = qs("#ac-deudores-list"); if (!boxL) return;
+        const term = String(filtro || "").trim().toLowerCase();
+        const items = acDeudores.filter(g => !term || `${g.nombre} ${g.idCliente} ${g.direccion || ""} ${g.zona || ""}`.toLowerCase().includes(term));
+        if (!items.length) { boxL.innerHTML = `<span class="muted small">${acDeudores.length ? "Sin coincidencias en la lista de deudores." : "No hay clientes con deuda pendiente."}</span>`; return; }
+        boxL.innerHTML = items.map(g => `<button type="button" class="item ac-deudor-item ${acCliente && String(acCliente.idCliente) === String(g.idCliente) ? "ac-selected" : ""}" data-acdeudor="${esc(g.idCliente)}" style="width:100%;text-align:left;margin-bottom:6px"><div class="item-head"><div><div class="item-name">${esc(g.nombre || g.idCliente)}</div><div class="item-addr">ID: ${esc(g.idCliente)}${g.zona ? ` · ${esc(g.zona)}` : ""}${g.telefono ? ` · Tel: ${esc(g.telefono)}` : ""}</div><div class="item-addr">Deuda total: <strong>${money(g.saldoTotal)}</strong> · ${g.n} deuda(s)${g.proxVence ? ` · vence ${esc(g.proxVence)}` : ""}</div></div></div></button>`).join("");
+        qsa("[data-acdeudor]", boxL).forEach(btn => btn.addEventListener("click", () => seleccionarAcDeudor(btn.getAttribute("data-acdeudor"))));
+      };
+      const seleccionarAcDeudor = (idCliente) => {
+        const g = acDeudores.find(x => String(x.idCliente) === String(idCliente));
+        if (!g) return;
+        acCliente = { idCliente: g.idCliente, nombre: g.nombre, direccion: g.direccion || "", zona: g.zona || "", telefono: g.telefono || "" };
+        qs("#ac-idcliente").value = g.idCliente || "";
+        qs("#ac-cliente").value = g.nombre || "";
+        const sEl = qs("#ac-saldo"); if (sEl) sEl.value = `S/ ${Number(g.saldoTotal || 0).toFixed(2)}`;
+        const selD = qs("#ac-deuda");
+        const deudas = acDeudasPorCliente[String(g.idCliente)] || [];
+        if (selD) selD.innerHTML = '<option value="">Todas las deudas del cliente</option>' + deudas.map(d => `<option value="${esc(d.idDeuda)}">${esc(d.idDeuda)} · S/ ${Number(d.saldoPendiente || 0).toFixed(2)}${d.fechaVencimiento ? ` · vence ${esc(d.fechaVencimiento)}` : ""}</option>`).join("");
+        renderAcDeudores(qs("#ac-search")?.value || "");
+        const msg = qs("#ac-msg"); if (msg) { msg.textContent = `Seleccionado: ${g.nombre} (${g.idCliente}) — deuda total ${money(g.saldoTotal)}.`; msg.className = "msg ok"; }
+      };
+      const cargarAcDeudores = async () => {
+        const boxL = qs("#ac-deudores-list"); if (boxL) boxL.innerHTML = '<span class="muted small">Cargando deudores…</span>';
+        try {
+          const res = await API.adminDeudas({ pin: state.session.pin });
+          const filas = (res && res.ok && Array.isArray(res.deudas)) ? res.deudas : [];
+          acDeudasPorCliente = {};
+          const byId = {};
+          filas.forEach(d => {
+            const k = String(d.idCliente || "");
+            if (!k) return;
+            (acDeudasPorCliente[k] = acDeudasPorCliente[k] || []).push(d);
+            if (!byId[k]) byId[k] = { idCliente: k, nombre: d.clienteNombre || k, direccion: d.direccion || "", zona: d.zona || "", telefono: d.telefono || "", saldoTotal: 0, n: 0, proxVence: "" };
+            byId[k].saldoTotal = roundMoney(byId[k].saldoTotal + Number(d.saldoPendiente || 0));
+            byId[k].n++;
+            if (d.fechaVencimiento && (!byId[k].proxVence || d.fechaVencimiento < byId[k].proxVence)) byId[k].proxVence = d.fechaVencimiento;
+            if (!byId[k].direccion && d.direccion) byId[k].direccion = d.direccion;
+            if (!byId[k].zona && d.zona) byId[k].zona = d.zona;
+            if (!byId[k].telefono && d.telefono) byId[k].telefono = d.telefono;
+          });
+          acDeudores = Object.values(byId).sort((a, b) => String(a.nombre).localeCompare(String(b.nombre)));
+        } catch (e) { acDeudores = []; }
+        renderAcDeudores(qs("#ac-search")?.value || "");
+      };
+      qs("#btn-admin-add-cobro-detail", box)?.addEventListener("click", () => { if (!wrapAc) return; const opening = wrapAc.classList.contains("hidden"); wrapAc.classList.toggle("hidden"); if (opening) { wrapAc.scrollIntoView({ behavior: "smooth", block: "start" }); cargarAcDeudores(); } });
       qs("#ac-cancel", box)?.addEventListener("click", () => { wrapAc?.classList.add("hidden"); });
-      const acSearch = qs("#ac-search"), acSug = qs("#ac-suggestions");
-      const closeAcSug = () => { if (acSug) { acSug.classList.add("hidden"); acSug.innerHTML = ""; } };
-      acSearch?.addEventListener("input", () => {
-        const term = (acSearch.value || "").toLowerCase().trim();
-        if (!term) { closeAcSug(); return; }
-        if (!acSug) return;
-        const matches = (adminClientesCache || []).filter(c => `${c.nombre} ${c.idCliente} ${c.direccion || ""}`.toLowerCase().includes(term)).slice(0, 6);
-        if (!matches.length) { acSug.innerHTML = `<div class="ar-sug-empty">Sin coincidencias. Busca en Clientes y crea/asigna ese cliente primero.</div>`; acSug.classList.remove("hidden"); return; }
-        acSug.innerHTML = matches.map(c => `<button type="button" class="ar-sug-item" data-acid="${esc(c.idCliente)}"><strong>${esc(c.nombre)}</strong><span>${esc(c.idCliente)} · ${esc(c.direccion || "-")}</span></button>`).join("");
-        acSug.classList.remove("hidden");
-        qsa("[data-acid]", acSug).forEach(btn => btn.addEventListener("click", async () => {
-          const c = (adminClientesCache || []).find(x => String(x.idCliente) === String(btn.getAttribute("data-acid")));
-          if (!c) return;
-          acCliente = c;
-          qs("#ac-idcliente").value = c.idCliente || "";
-          qs("#ac-cliente").value = c.nombre || "";
-          acSearch.value = c.nombre || "";
-          closeAcSug();
-          const selD = qs("#ac-deuda"); if (selD) selD.innerHTML = '<option value="">Todas las deudas del cliente</option>';
-          try {
-            const dr = await API.getClientDebts({ pin: state.session.pin, idCliente: c.idCliente });
-            const deudas = (dr && dr.ok && Array.isArray(dr.deudas)) ? dr.deudas.filter(d => Number(d.saldoPendiente || 0) > 0) : [];
-            if (selD && deudas.length) selD.innerHTML = '<option value="">Todas las deudas del cliente</option>' + deudas.map(d => `<option value="${esc(d.idDeuda)}">${esc(d.idDeuda)} · S/ ${Number(d.saldoPendiente || 0).toFixed(2)}${d.fechaVencimiento ? ` · vence ${esc(d.fechaVencimiento)}` : ""}</option>`).join("");
-          } catch (e) {}
-        }));
-      });
+      qs("#ac-search")?.addEventListener("input", (ev) => renderAcDeudores(ev.target.value || ""));
       qs("#ac-save", box)?.addEventListener("click", async () => {
         const msg = qs("#ac-msg");
         const idCliente = qs("#ac-idcliente")?.value || "";
         const cliente = qs("#ac-cliente")?.value || "";
         const idDeuda = qs("#ac-deuda")?.value || "";
-        if (!idCliente || !cliente) { if (msg) { msg.textContent = "Busca y selecciona primero un cliente con deuda."; msg.className = "msg err"; } return; }
+        if (!idCliente || !cliente) { if (msg) { msg.textContent = "Selecciona primero un cliente de la lista de deudores."; msg.className = "msg err"; } return; }
         try {
           if (msg) { msg.textContent = "Agregando pedido solo cobro..."; msg.className = "msg muted"; }
           showLoading(true);
