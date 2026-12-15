@@ -557,6 +557,16 @@ body.dark .st-SOLO_COBRO { background: #4a3f22; color: #ffe3a3; border-color: #a
 #view-admin #admin-sec-dashboard > .card { margin-bottom: 12px; }
 #admin-rutas { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 10px; }
 #admin-totals .totals-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.route-date-row { display: grid; grid-template-columns: minmax(220px, 300px) 1fr; align-items: end; }
+.route-date-actions .btn { flex: 1 1 0; }
+.route-date-row > div { min-width: 0; }
+.route-date-row > p { grid-column: 1 / -1; margin: 0; }
+@media (max-width: 640px) {
+  .route-date-row { grid-template-columns: 1fr; }
+  .route-date-row > p { grid-column: auto; }
+  #admin-totals .totals-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #admin-totals .totals-cell.total { grid-column: 1 / -1; }
+}
 #admin-rutas .item { margin: 0; }
 @media (max-width: 980px) {
   #view-admin #admin-sec-deudas { display: block; }
@@ -586,3 +596,12 @@ body.dark .st-SOLO_COBRO { background: #4a3f22; color: #ffe3a3; border-color: #a
   .route-totals { padding: 10px; }
 }
 .ac-deudor-item.ac-selected { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+
+/* ===== Escritorio: ocupar todo el ancho, sin huecos ni columnas vacias ===== */
+.route-hoja-cell { grid-column: span 2; }
+@media (min-width: 1024px) {
+  #view-route #route-sec-hoy > #list { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
+  #admin-clientes-list, #admin-users-list, #admin-vendedores-list, #admin-deudas, #admin-movs { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 10px; align-items: start; }
+  #admin-clientes-list .item, #admin-users-list .item, #admin-vendedores-list .item, #admin-deudas .item, #admin-movs .item { margin: 0; }
+  .card { padding: 14px 16px; }
+}
