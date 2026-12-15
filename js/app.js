@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v103"; // Debe coincidir con ping del API (api/src/index.js) y con CACHE en sw.js
+  const APP_VERSION = "v104"; // Debe coincidir con ping del API (api/src/index.js) y con CACHE en sw.js
 
   const state = {
     session: null,
@@ -418,6 +418,10 @@
     }).join("");
 
     qsa("[data-open]", list).forEach(btn => btn.addEventListener("click", () => openDetail(btn.getAttribute("data-open"), "route")));
+    list.querySelectorAll(".item[data-id]").forEach(it => it.addEventListener("click", (ev) => {
+      if (ev.target.closest("button,a,input,select,textarea")) return;
+      openDetail(it.getAttribute("data-id"), "route");
+    }));
   }
 
   function findEntrega(id) {
@@ -442,7 +446,7 @@
     tog("pago-card", isDebtMode || !!state.current?.esSoloCobro);
     tog("credito-card", isDebtMode || noEntrega || !!state.current?.esSoloCobro);
     tog("obs-card", isDebtMode);
-    tog("debts-card", isDebtMode);
+    tog("debts-card", true); // La informacion de deudas vive en "Cobro de deudas anteriores" (sin duplicados)
     tog("detail-monto-wrap", isDebtMode);
     tog("detail-bultos-wrap", isDebtMode);
     tog("detail-estado-wrap", isDebtMode);
@@ -524,7 +528,7 @@
     const pt=qs("#p-transferencia"); if(pt) pt.value = e.transferencia != null ? e.transferencia : "";
     const pr=qs("#p-recibido"); if(pr) pr.value = "";
     const ob=qs("#observacion"); if(ob) ob.value = e.observacion || "";
-    const ee=qs("#estado-entrega"); if(ee) ee.value = e.esSoloCobro ? "SOLO_COBRO" : (e.estadoEntrega || "PENDIENTE").toUpperCase();
+    const ee=qs("#estado-entrega"); if(ee) { const mapEst = { PAGADO: "ENTREGADO", PARCIAL: "CREDITO", NO_ENTREGADO: "PENDIENTE" }; const estRaw = e.esSoloCobro ? "SOLO_COBRO" : (e.estadoEntrega || "PENDIENTE").toUpperCase(); ee.value = mapEst[estRaw] || estRaw; }
     const vd=qs("#vence-deuda"); if(vd) vd.value = e.venceDeuda || "";
     const frp=qs("#fecha-reprogramacion"); if(frp){ const d=new Date(); d.setDate(d.getDate()+1); frp.value = (e.fechaReprogramacion || d.toISOString().slice(0,10)); }
     const gd=qs("#genera-deuda"); if(gd) gd.checked = !!String(e.idDeudaGenerada || "").trim() || !!(e.deudaGeneradaHoy && Number(e.deudaGeneradaHoy) > 0) || (e.estadoEntrega || "").toUpperCase() === "CREDITO";
@@ -1415,7 +1419,7 @@
     closeModal();
     const vd = qs("#view-detail"); if (vd) vd.classList.remove("hidden");
     const t = qs("#detail-modal-title"); if (t) t.textContent = qs("#detail-cliente")?.textContent || "Pedido";
-    const s = qs("#detail-modal-sub"); if (s) s.textContent = qs("#detail-meta")?.textContent || "";
+    const s = qs("#detail-modal-sub"); if (s) s.textContent = [state.current?.zona ? `Zona: ${state.current.zona}` : "", state.current?.idCliente ? `ID: ${state.current.idCliente}` : "", state.current?.esSoloCobro ? "SOLO COBRO" : ""].filter(Boolean).join(" · ");
     m.classList.remove("hidden"); m.setAttribute("aria-hidden", "false");
     syncModalBody();
     const body = qs("#detail-modal-body"); if (body) body.scrollTop = 0;

@@ -45,7 +45,7 @@
           </div>
         </div>
         <div class="admin-nav" id="route-nav">
-          <button class="route-nav-btn admin-nav-btn active" data-route-sec="hoy">Ruta de hoy</button>
+          <button class="route-nav-btn admin-nav-btn active" data-route-sec="hoy">Mi ruta</button>
           <button class="route-nav-btn admin-nav-btn" data-route-sec="historial">Historial</button>
           <button class="route-nav-btn admin-nav-btn" id="btn-print-route" type="button">🖨 Imprimir ruta</button>
         </div>
@@ -63,7 +63,7 @@
               <button id="btn-route-load-date" class="btn btn-primary" type="button">Ver fecha</button>
               <button id="btn-open-route-calendar" class="btn btn-light" type="button" data-cal-open="rep">🗓 Ver calendario de rutas</button>
             </div>
-            <p class="muted small full" style="margin:0">Puedes revisar rutas asignadas de cualquier fecha. La ruta activa de hoy se puede seguir trabajando; las anteriores quedan en solo lectura.</p>
+            <p class="muted small full" style="margin:0">Revisa rutas de cualquier fecha. Solo la del día actual se puede editar; las demás son de consulta.</p>
           </div>
           <div id="route-picker-wrap" class="full hidden">
             <label for="route-picker">Rutas asignadas</label>
@@ -277,7 +277,7 @@
 
   <footer class="app-footer">
     <div class="app-footer-brand">© 2027 <strong>TrujiTec Developers</strong> — Derechos Reservados</div>
-    <div class="app-footer-sub">Mundo Escolar <span id="app-version">v103</span> · Rutas y Cobranza</div>
+    <div class="app-footer-sub">Mundo Escolar <span id="app-version">v104</span> · Rutas y Cobranza</div>
   </footer>
 
   <!-- Detalle de ruta (admin) -->
@@ -592,12 +592,9 @@
                 <label for="estado-entrega">Estado de entrega</label>
                 <select id="estado-entrega">
                   <option value="PENDIENTE">Pendiente</option>
-                  <option value="ENTREGADO">Entregado</option>
-                  <option value="PAGADO">Pagado</option>
-                  <option value="PARCIAL">Pago parcial</option>
+                  <option value="ENTREGADO">Entregado (pagado)</option>
                   <option value="CREDITO">Crédito / Deuda</option>
                   <option value="SOLO_COBRO">Solo cobro</option>
-                  <option value="NO_ENTREGADO">No entregado</option>
                   <option value="REPROGRAMADO">Reprogramado (otro día / cliente ausente)</option>
                   <option value="RECHAZADO">Rechazó pedido (ya no quiere)</option>
                 </select>

@@ -599,6 +599,10 @@ body.dark .st-SOLO_COBRO { background: #4a3f22; color: #ffe3a3; border-color: #a
 
 /* ===== Escritorio: ocupar todo el ancho, sin huecos ni columnas vacias ===== */
 .route-hoja-cell { grid-column: span 2; }
+#detail-modal .grid3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#pago-card .grid3, #cobro-deuda-card .grid3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#pago-card label, #cobro-deuda-card label { font-size: 11.5px; }
+#list .item { cursor: pointer; }
 @media (min-width: 1024px) {
   #view-route #route-sec-hoy > #list { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
   #admin-clientes-list, #admin-users-list, #admin-vendedores-list, #admin-deudas, #admin-movs { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 10px; align-items: start; }
