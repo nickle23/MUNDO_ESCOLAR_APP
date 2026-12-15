@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v110"; // Debe coincidir con ping del API (api/src/index.js) y con CACHE en sw.js
+  const APP_VERSION = "v111"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -3065,7 +3065,6 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     setInterval(checkAppVersion, 60 * 1000);
     window.addEventListener("focus", checkAppVersion);
     setInterval(() => { if (state.isAdmin && state.session && !qs("#view-admin")?.classList.contains("hidden") && state.admin.section === "usuarios" && !isLayerOpen("form-modal")) loadAdminUsuarios({ silent: true }); }, 60000);
-    const verEl = qs("#app-version"); if (verEl) verEl.textContent = APP_VERSION;
     const anioFooter = String(Math.max(2027, new Date().getFullYear()));
     document.querySelectorAll(".footer-year-auto").forEach(el => { el.textContent = anioFooter; });
     if ("serviceWorker" in navigator) {
