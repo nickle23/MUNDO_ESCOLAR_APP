@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v106"; // Debe coincidir con ping del API (api/src/index.js) y con CACHE en sw.js
+  const APP_VERSION = "v107"; // Debe coincidir con ping del API (api/src/index.js) y con CACHE en sw.js
 
   const state = {
     session: null,
@@ -190,7 +190,9 @@
     if (res.deudasPorCliente) state.debtsByClient = { ...state.debtsByClient, ...res.deudasPorCliente };
     state.activeRouteId = state.route ? state.route.idRuta : null;
     state.sinPermisoRuta = res.sinPermiso || null;
-    if (state.route?.fecha) { state.routeDate = state.route.fecha; const de=qs("#route-date"); if(de) de.value = state.route.fecha; }
+    const fRes = res.ruta?.fecha || res.fecha || null;
+    if (fRes) { state.routeDate = fRes; const de=qs("#route-date"); if(de) de.value = fRes; }
+    else if (state.route?.fecha) { state.routeDate = state.route.fecha; const de=qs("#route-date"); if(de) de.value = state.route.fecha; }
     state.viewingHistory = String(state.routeDate || state.route?.fecha || todayISO()) !== String(todayISO());
     renderRoute();
     setView("route");
@@ -206,10 +208,11 @@
     state.routeDate = fecha;
     if (dateEl && !dateEl.value) dateEl.value = fecha;
 
-    // Carga rápida: muestra cache de sesión mientras llega la red
+    // Carga rápida: muestra cache de sesión mientras llega la red (solo si es de la misma fecha pedida)
     if (!silent) {
       const cached = loadRouteCache();
-      if (cached && cached.ok) {
+      const cacheSirve = cached && cached.ok && cached.ruta && (!fecha || cached.ruta.fecha === fecha);
+      if (cacheSirve && !opts.fecha && !opts.idRuta) {
         applyRouteResponse(cached, {});
         showLoading(false); // ocultar spinner, refrescar en segundo plano
       } else {
@@ -2856,6 +2859,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     });
     const adminBtn = qs("#btn-admin"); if (adminBtn) adminBtn.addEventListener("click", loadAdminDashboard);
     const adminLoad = qs("#btn-admin-load"); if (adminLoad) adminLoad.addEventListener("click", () => loadAdminSection());
+    qs("#admin-fecha")?.addEventListener("change", () => loadAdminSection());
     qsa(".admin-nav-btn[data-admin-sec]").forEach(btn => btn.addEventListener("click", () => loadAdminSection(btn.getAttribute("data-admin-sec"))));
     const adminDeudasBtn = qs("#btn-admin-deudas"); if (adminDeudasBtn) adminDeudasBtn.addEventListener("click", () => loadAdminSection("deudas"));
     const adminMovsBtn = qs("#btn-admin-movs"); if (adminMovsBtn) adminMovsBtn.addEventListener("click", () => loadAdminSection("deudas"));
