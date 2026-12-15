@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v118"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v119"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -714,7 +714,7 @@
           </div>
           <span class="badge st-CREDITO">${money(d.saldoTotal)}</span>
         </div>
-        <div class="item-meta"><div><span class="label">Deudas:</span> <strong>${(d.deudas||[]).length}</strong></div></div>
+        <div class="item-meta"><div><span class="label">Deudas:</span> <strong>${(d.deudas||[]).length}</strong></div>${d.vendedorNombre ? `<div><span class="label">Vendedor:</span> <strong>${esc(d.vendedorNombre)}</strong></div>` : ""}</div>
         <div class="item-actions"><button class="btn ${can ? "btn-primary":"btn-light"}" data-deudor="${esc(d.idCliente)}">${can ? "Cobrar" : "Ver"}</button></div>
       </div>`).join("");
     qsa("[data-deudor]").forEach(btn => btn.addEventListener("click", () => openDeudor(btn.getAttribute("data-deudor"))));
@@ -844,13 +844,13 @@
     qs("#debts-list").innerHTML = items.map(d => `
       <div class="debt-row">
         <div class="row1"><strong>${esc(d.idDeuda || "Deuda")}</strong><strong class="error">${money(d.saldoPendiente)}</strong></div>
-        <div class="row2">Origen: ${esc(fmtFechaCorta(d.fechaOrigen) || "-")} · Vence: ${esc(fmtFechaCorta(d.fechaVencimiento) || "-")} · Estado: ${esc(d.estado || "-")}</div>
+        <div class="row2">Origen: ${esc(fmtFechaCorta(d.fechaOrigen) || "-")} · Vence: ${esc(fmtFechaCorta(d.fechaVencimiento) || "-")} · Estado: ${esc(d.estado || "-")}${d.vendedorNombre ? ` · Vendedor: <strong>${esc(d.vendedorNombre)}</strong>` : ""}</div>
       </div>`).join("") + `<div class="mt"><strong>Saldo total pendiente: ${money(saldoTotal)}</strong></div>`;
 
     qs("#cobro-deudas-list").innerHTML = items.map(d => `
       <div class="debt-row" data-deuda="${esc(d.idDeuda)}">
         <div class="row1"><strong>Deuda ${esc(d.idDeuda)}</strong><span class="badge st-CREDITO" id="cd-badge-${esc(d.idDeuda)}">Saldo: ${money(d.saldoPendiente)}</span></div>
-        <div class="row2">Vence: ${esc(fmtFechaCorta(d.fechaVencimiento) || "-")}</div>
+        <div class="row2">Vence: ${esc(fmtFechaCorta(d.fechaVencimiento) || "-")}${d.vendedorNombre ? ` · Vendedor: <strong>${esc(d.vendedorNombre)}</strong>` : ""}</div>
         <div class="debt-pay">
           <label class="check"><input type="checkbox" class="cd-sel" data-id="${esc(d.idDeuda)}" ${disabled ? "disabled" : ""} /> Abonar</label>
           <input type="number" step="0.01" min="0" max="${esc(d.saldoPendiente)}" class="cd-monto" data-id="${esc(d.idDeuda)}" data-max="${esc(d.saldoPendiente)}" placeholder="Monto" ${disabled ? "disabled" : ""} />
@@ -1367,6 +1367,12 @@
     loadCalendar(which);
   }
   function closeCalModal() { hideLayer("cal-modal"); }
+  function openBackupModal() {
+    showLayer("backup-modal");
+    const body = qs("#backup-modal .modal-body"); if (body) body.scrollTop = 0;
+    loadBackupList(true);
+  }
+  function closeBackupModal() { hideLayer("backup-modal"); }
 
   // ===== ADMIN =====
   function adminFecha() {
@@ -1399,6 +1405,7 @@
         const res = await API.adminDashboard({ pin: state.session.pin, fecha: adminFecha() });
         if (!res || !res.ok) throw new Error(res?.error || "No se pudo cargar el panel admin.");
         state.admin.dashboard = res; renderAdminDashboard(res);
+        loadBackupList(); // mini-estado de respaldos al instante (sin esperar al tick)
       } else if (current === "deudas") {
         await Promise.all([loadAdminDeudas(opts), loadAdminMovimientos(opts)]);
       } else if (current === "usuarios") {
@@ -1622,12 +1629,13 @@
   function closeTopModal() {
     if (isLayerOpen("pin-modal")) return closePinModal(null);
     if (isLayerOpen("cal-modal")) return closeCalModal();
+    if (isLayerOpen("backup-modal")) return closeBackupModal();
     if (isLayerOpen("detail-modal")) return closeDetailModal();
     if (isLayerOpen("form-modal")) return closeFormModal();
     if (isLayerOpen("app-modal")) return closeModal();
   }
   function closeAllModals() {
-    hideLayer("app-modal"); hideLayer("form-modal"); hideLayer("detail-modal"); hideLayer("cal-modal");
+    hideLayer("app-modal"); hideLayer("form-modal"); hideLayer("detail-modal"); hideLayer("cal-modal"); hideLayer("backup-modal");
     closePinModal(null);
     const vd = qs("#view-detail"); if (vd) vd.classList.add("hidden");
   }
@@ -2831,7 +2839,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         const idCliente = btn.getAttribute("data-admin-cobrar-deuda");
         const clienteDeudas = deudas.filter(x => String(x.idCliente) === String(idCliente));
         const d = clienteDeudas[0]; if (!d) return;
-        state.deudores = [{ idCliente: d.idCliente, clienteNombre: d.clienteNombre || d.idCliente, direccion: d.direccion || d.zona || "", vendedor: d.vendedorNombre || "", saldoTotal: clienteDeudas.reduce((a,x)=>a+num(x.saldoPendiente),0), deudas: clienteDeudas.map(x=>({ idDeuda:x.idDeuda, fechaOrigen:x.fechaOrigen, fechaVencimiento:x.fechaVencimiento, saldoPendiente:x.saldoPendiente, montoOriginal:x.montoOriginal, idRutaOrigen:x.idRutaOrigen })) }];
+        state.deudores = [{ idCliente: d.idCliente, clienteNombre: d.clienteNombre || d.idCliente, direccion: d.direccion || d.zona || "", vendedor: d.vendedorNombre || "", saldoTotal: clienteDeudas.reduce((a,x)=>a+num(x.saldoPendiente),0), deudas: clienteDeudas.map(x=>({ idDeuda:x.idDeuda, fechaOrigen:x.fechaOrigen, fechaVencimiento:x.fechaVencimiento, saldoPendiente:x.saldoPendiente, montoOriginal:x.montoOriginal, idRutaOrigen:x.idRutaOrigen, vendedorNombre:x.vendedorNombre||'' })) }];
         await openDeudor(idCliente, "admin");
       }));
       aplicarFiltroListas("#adm-deudas-q", "#admin-deudas");
@@ -3017,15 +3025,18 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     inp.addEventListener("input", () => aplicarFiltroListas(inputSel, contSel, itemSel));
   }
 
-  async function loadBackupList() {
+  async function loadBackupList(force = false) {
     const box = qs("#admin-backup-list");
     if (!box || !state.session) return;
+    if (!force && Date.now() - _lastBackupList < 60000) return;
     _lastBackupList = Date.now();
     try {
       const res = await API.adminBackupListar({ pin: state.session.pin });
       if (!res || !res.ok) { box.textContent = "No se pudieron listar los respaldos del servidor."; return; }
       const fmtF = f => f ? `${esc(fmtFechaLocal(f.fecha, true))} · ${esc(f.mb >= 0.01 ? f.mb + " MB" : Math.max(1, Math.round((f.bytes || 0) / 1024)) + " KB")}` : "—";
       const fila = (f, tipo) => f ? `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:4px 0;border-top:1px solid var(--border)"><span><strong>${tipo}</strong> · ${esc(f.archivo)}<br><span class="muted">${fmtF(f)}</span></span><button type="button" class="btn btn-light btn-small" data-backup-dl="${esc(f.archivo)}">⬇ Descargar</button></div>` : "";
+      const mini = qs("#admin-backup-mini");
+      if (mini) mini.innerHTML = `Último JSON: <strong>${fmtF(res.ultimoJson)}</strong> · Último nativo (.bak): <strong>${fmtF(res.ultimoNativo)}</strong>`;
       box.innerHTML = `<div><strong>Último respaldo JSON:</strong> ${fmtF(res.ultimoJson)}</div><div><strong>Último respaldo nativo (.bak):</strong> ${fmtF(res.ultimoNativo)}</div>`
         + (res.json || []).slice(0, 3).map(f => fila(f, 'JSON')).join("")
         + (res.nativos || []).slice(0, 3).map(f => fila(f, '.bak')).join("")
@@ -3057,6 +3068,8 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     qsa("[data-detail-close]").forEach(el => el.addEventListener("click", () => closeDetailModal()));
     qsa("[data-pin-close]").forEach(el => el.addEventListener("click", () => closePinModal(null)));
     qsa("[data-cal-close]").forEach(el => el.addEventListener("click", () => closeCalModal()));
+    qsa("[data-backup-close]").forEach(el => el.addEventListener("click", () => closeBackupModal()));
+    qs("#btn-admin-backup-open")?.addEventListener("click", () => openBackupModal());
     qs("#btn-pin-ok")?.addEventListener("click", pinModalSubmit);
     qs("#pin-confirm-input")?.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); pinModalSubmit(); } });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && anyModalOpen()) { e.preventDefault(); closeTopModal(); } });
@@ -3125,7 +3138,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         if (!res || !res.ok) throw new Error(res?.error || "No se pudo crear el respaldo.");
         if (msg) { msg.textContent = `Respaldo creado en el servidor: ${res.creado?.archivo || ""}`; msg.className = "msg ok"; }
         toast("Respaldo creado en el servidor.");
-        loadBackupList();
+        loadBackupList(true);
       } catch (e) { if (msg) { msg.textContent = e.message || String(e); msg.className = "msg err"; } }
       finally { showLoading(false); }
     });

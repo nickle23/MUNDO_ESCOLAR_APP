@@ -22,12 +22,19 @@ export async function getDebtsForClients(pool, ids) {
   if (!ids.length) return result;
   const req = pool.request();
   const params = ids.map((id, i) => { req.input(`id${i}`, sql.NVarChar(50), id); return `@id${i}`; });
+  // Vendedor responsable del pedido de origen (ENTREGAS.VEND); si no hay, el vendedor asignado al cliente
+  const hasVendEnt = (await pool.request().query("SELECT COL_LENGTH('dbo.ENTREGAS','VEND') AS c")).recordset[0]?.c != null;
+  const hasVendCli = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','ID_VENDEDOR') AS c")).recordset[0]?.c != null;
   const q = await req.query(`
-    SELECT ID_DEUDA, ID_CLIENTE, CLIENTE_NOMBRE, FECHA_ORIGEN, ID_RUTA_ORIGEN, ID_ENTREGA_ORIGEN,
-           MONTO_ORIGINAL, SALDO_PENDIENTE, FECHA_VENCIMIENTO, ESTADO, OBSERVACION
-    FROM dbo.DEUDAS
-    WHERE ID_CLIENTE IN (${params.join(',')})
-    ORDER BY FECHA_VENCIMIENTO ASC, CREADO_EN ASC
+    SELECT d.ID_DEUDA, d.ID_CLIENTE, d.CLIENTE_NOMBRE, d.FECHA_ORIGEN, d.ID_RUTA_ORIGEN, d.ID_ENTREGA_ORIGEN,
+           d.MONTO_ORIGINAL, d.SALDO_PENDIENTE, d.FECHA_VENCIMIENTO, d.ESTADO, d.OBSERVACION,
+           ${hasVendEnt ? 'eo.VEND AS VENDEDOR_ENTREGA' : "'' AS VENDEDOR_ENTREGA"},
+           ${hasVendCli ? 'vc.NOMBRE AS VENDEDOR_CLIENTE' : "'' AS VENDEDOR_CLIENTE"}
+    FROM dbo.DEUDAS d
+    ${hasVendEnt ? 'LEFT JOIN dbo.ENTREGAS eo ON eo.ID_ENTREGA = d.ID_ENTREGA_ORIGEN' : ''}
+    ${hasVendCli ? 'LEFT JOIN dbo.CLIENTES c2 ON c2.ID_CLIENTE = d.ID_CLIENTE LEFT JOIN dbo.VENDEDORES vc ON vc.ID_VENDEDOR = c2.ID_VENDEDOR' : ''}
+    WHERE d.ID_CLIENTE IN (${params.join(',')})
+    ORDER BY d.FECHA_VENCIMIENTO ASC, d.CREADO_EN ASC
   `);
   for (const r of q.recordset) {
     const idCliente = String(r.ID_CLIENTE || '').trim();
@@ -39,7 +46,8 @@ export async function getDebtsForClients(pool, ids) {
       idDeuda: String(r.ID_DEUDA), idCliente, clienteNombre: r.CLIENTE_NOMBRE || '',
       fechaOrigen: toDateStr(r.FECHA_ORIGEN), idRutaOrigen: r.ID_RUTA_ORIGEN || '', idEntregaOrigen: r.ID_ENTREGA_ORIGEN || '',
       montoOriginal: round2(toNum(r.MONTO_ORIGINAL)), saldoPendiente: saldo,
-      fechaVencimiento: toDateStr(r.FECHA_VENCIMIENTO), estado, observacion: r.OBSERVACION || ''
+      fechaVencimiento: toDateStr(r.FECHA_VENCIMIENTO), estado, observacion: r.OBSERVACION || '',
+      vendedorNombre: String(r.VENDEDOR_ENTREGA || '').trim() || String(r.VENDEDOR_CLIENTE || '').trim() || ''
     };
     result[idCliente].items.push(item);
     if (estado !== 'ANULADA' && saldo > 0) result[idCliente].saldoTotal = round2(result[idCliente].saldoTotal + saldo);
@@ -102,6 +110,7 @@ export async function listDeudores(params) {
       idCliente: id,
       clienteNombre: d.items[0]?.clienteNombre || c.NOMBRE || id,
       direccion: c.DIRECCION || '', zona: c.ZONA || '', telefono: c.TELEFONO || '',
+      vendedorNombre: (d.items || []).map(x => x.vendedorNombre).find(Boolean) || '',
       saldoTotal: round2(d.saldoTotal), deudas: d.items
     };
   }).filter(x => x.saldoTotal > 0.009);

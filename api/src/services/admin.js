@@ -201,17 +201,22 @@ export async function adminDeudas(params) {
   requireAdmin(user);
   const pool = await getPool();
   const hasVend = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','ID_VENDEDOR') AS c")).recordset[0]?.c != null;
+  const hasVendEnt = (await pool.request().query("SELECT COL_LENGTH('dbo.ENTREGAS','VEND') AS c")).recordset[0]?.c != null;
   const hasZonaCli = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','ZONA') AS c")).recordset[0]?.c != null;
+  // Vendedor que importa: el responsable del pedido de origen (ENTREGAS.VEND); respaldo: vendedor del cliente
+  const vendOrder = hasVendEnt && hasVend ? "COALESCE(NULLIF(eo.VEND,''), v.NOMBRE, 'ZZZ')" : hasVendEnt ? "COALESCE(NULLIF(eo.VEND,''), 'ZZZ')" : hasVend ? "ISNULL(v.NOMBRE,'ZZZ')" : "'ZZZ'";
   const q = await pool.request().query(`
     SELECT d.ID_DEUDA, d.ID_CLIENTE, d.CLIENTE_NOMBRE, d.FECHA_ORIGEN, d.MONTO_ORIGINAL, d.SALDO_PENDIENTE,
            d.FECHA_VENCIMIENTO, d.ESTADO, d.ID_RUTA_ORIGEN, d.ID_ENTREGA_ORIGEN, d.OBSERVACION,
-           c.DIRECCION AS CLIENTE_DIRECCION, ${hasZonaCli ? 'c.ZONA' : 'NULL'} AS CLIENTE_ZONA, c.TELEFONO AS CLIENTE_TELEFONO
+           c.DIRECCION AS CLIENTE_DIRECCION, ${hasZonaCli ? 'c.ZONA' : 'NULL'} AS CLIENTE_ZONA, c.TELEFONO AS CLIENTE_TELEFONO,
+           ${hasVendEnt ? 'eo.VEND AS VENDEDOR_ENTREGA' : "'' AS VENDEDOR_ENTREGA"}
            ${hasVend ? ", c.ID_VENDEDOR, v.NOMBRE AS VENDEDOR_NOMBRE" : ", NULL AS ID_VENDEDOR, NULL AS VENDEDOR_NOMBRE"}
     FROM dbo.DEUDAS d
     LEFT JOIN dbo.CLIENTES c ON c.ID_CLIENTE = d.ID_CLIENTE
+    ${hasVendEnt ? "LEFT JOIN dbo.ENTREGAS eo ON eo.ID_ENTREGA = d.ID_ENTREGA_ORIGEN" : ""}
     ${hasVend ? "LEFT JOIN dbo.VENDEDORES v ON v.ID_VENDEDOR = c.ID_VENDEDOR" : ""}
     WHERE UPPER(d.ESTADO) <> 'ANULADA' AND d.SALDO_PENDIENTE > 0.009
-    ORDER BY ${hasVend ? "ISNULL(v.NOMBRE,'ZZZ')," : ""} d.CLIENTE_NOMBRE, d.FECHA_VENCIMIENTO ASC, d.CREADO_EN ASC
+    ORDER BY ${vendOrder}, d.CLIENTE_NOMBRE, d.FECHA_VENCIMIENTO ASC, d.CREADO_EN ASC
   `);
   return { ok: true, deudas: q.recordset.map(r => ({
     idDeuda: r.ID_DEUDA, idCliente: r.ID_CLIENTE, clienteNombre: r.CLIENTE_NOMBRE, fechaOrigen: toDateStr(r.FECHA_ORIGEN),
@@ -219,7 +224,7 @@ export async function adminDeudas(params) {
     fechaVencimiento: toDateStr(r.FECHA_VENCIMIENTO), estado: r.ESTADO, idRutaOrigen: r.ID_RUTA_ORIGEN,
     idEntregaOrigen: r.ID_ENTREGA_ORIGEN, observacion: r.OBSERVACION || '',
     direccion: r.CLIENTE_DIRECCION || '', zona: r.CLIENTE_ZONA || '', telefono: r.CLIENTE_TELEFONO || '',
-    idVendedor: r.ID_VENDEDOR || '', vendedorNombre: r.VENDEDOR_NOMBRE || ''
+    idVendedor: r.ID_VENDEDOR || '', vendedorNombre: String(r.VENDEDOR_ENTREGA || '').trim() || r.VENDEDOR_NOMBRE || ''
   })) };
 }
 

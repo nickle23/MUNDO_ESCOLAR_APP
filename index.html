@@ -173,16 +173,14 @@
 
       <div id="admin-sec-dashboard" class="admin-section">
         <div class="card">
-          <h3 style="margin:0">Respaldos</h3>
-          <p class="muted small" style="margin:6px 0 10px">Respaldo completo de TODOS los datos del sistema (usuarios, clientes, rutas, pedidos, deudas y movimientos) en un solo archivo, listo para descargar y restaurar desde este panel. Además, el servidor guarda una copia nativa automática cada 15 minutos y un respaldo diario. Desde aquí también puedes crear un respaldo en el servidor al instante y descargar las copias guardadas.</p>
-          <div class="item-actions" style="margin-top:0">
-            <button id="btn-admin-backup-crear" class="btn btn-primary" type="button">💾 Crear respaldo ahora</button>
-            <button id="btn-admin-backup" class="btn btn-light" type="button">⬇ Descargar respaldo</button>
-            <button id="btn-admin-restore" class="btn btn-danger" type="button">Restaurar respaldo…</button>
+          <div class="detail-head" style="margin-bottom:0">
+            <div style="flex:1">
+              <h3 style="margin:0">Respaldos</h3>
+              <p class="muted small" style="margin:4px 0 0">Copia nativa cada 15 minutos y respaldo diario en el servidor.</p>
+              <div id="admin-backup-mini" class="muted small" style="margin-top:4px">Cargando estado de respaldos…</div>
+            </div>
+            <button id="btn-admin-backup-open" class="btn btn-primary" type="button">💾 Gestionar respaldos</button>
           </div>
-          <input type="file" id="backup-file-input" accept=".json,application/json" class="hidden" />
-          <div id="admin-backup-msg" class="msg"></div>
-          <div id="admin-backup-list" class="muted small" style="margin-top:10px">Cargando respaldos del servidor…</div>
         </div>
         <div class="card"><h3>Resumen</h3><div id="admin-summary" class="summary"></div></div>
         <div id="admin-totals" class="card hidden"></div>
@@ -650,6 +648,31 @@
             <div id="save-msg" class="msg"></div>
           </div>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Respaldos (modal) -->
+  <div id="backup-modal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-backup-close></div>
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="backup-modal-title">
+      <div class="modal-head">
+        <div class="modal-head-text">
+          <h3 id="backup-modal-title" class="modal-title">Respaldos</h3>
+          <p id="backup-modal-sub" class="modal-subtitle">Crea, descarga y restaura copias de seguridad</p>
+        </div>
+        <button type="button" class="btn-back" data-backup-close aria-label="Cerrar">&times; Cerrar</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted small" style="margin-top:0">Respaldo completo de TODOS los datos del sistema (usuarios, clientes, rutas, pedidos, deudas y movimientos). El servidor además guarda una copia nativa automática cada 15 minutos y un respaldo diario.</p>
+        <div class="item-actions" style="margin-top:0">
+          <button id="btn-admin-backup-crear" class="btn btn-primary" type="button">💾 Crear respaldo ahora</button>
+          <button id="btn-admin-backup" class="btn btn-light" type="button">⬇ Descargar respaldo</button>
+          <button id="btn-admin-restore" class="btn btn-danger" type="button">Restaurar respaldo…</button>
+        </div>
+        <input type="file" id="backup-file-input" accept=".json,application/json" class="hidden" />
+        <div id="admin-backup-msg" class="msg"></div>
+        <div id="admin-backup-list" class="muted small" style="margin-top:10px">Cargando respaldos del servidor…</div>
       </div>
     </div>
   </div>
