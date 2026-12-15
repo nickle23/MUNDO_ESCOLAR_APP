@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v113"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v114"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -2743,7 +2743,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const total = list.reduce((a,d)=>a+Number(d.saldoPendiente||0),0);
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>Reporte de Deudores</title>
       <style>
-        @page { size: A4 portrait; margin: 12mm; }
+        @page { size: A4 landscape; margin: 10mm; }
         *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
         body{font-family:Arial,Helvetica,sans-serif;color:#111;margin:0;font-size:9.5pt;line-height:1.35;font-variant-numeric:tabular-nums}
         h1{margin:0;font-size:17pt}h2{margin:2pt 0 0;font-size:10pt;color:#444;font-weight:normal}
@@ -2817,7 +2817,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const detalleHeader = showAg ? "Detalle pedido (original + agregados)" : "Detalle pedido";
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>Ruta ${idRuta}</title>
       <style>
-        @page { size: A4 portrait; margin: 12mm; }
+        @page { size: A4 landscape; margin: 10mm; }
         *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
         body{font-family:Arial,Helvetica,sans-serif;color:#111;margin:0;font-size:9.5pt;line-height:1.35;font-variant-numeric:tabular-nums}
         h1{margin:0;font-size:17pt} h2{margin:2pt 0 0;font-size:10pt;color:#444;font-weight:normal}
