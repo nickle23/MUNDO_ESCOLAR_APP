@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v111"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v112"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -80,7 +80,17 @@
     const d = new Date(v);
     if (isNaN(d)) return String(v).replace("T", " ").slice(0, 19);
     const p = n => String(n).padStart(2, "0");
-    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}${conSegundos ? ":" + p(d.getSeconds()) : ""}`;
+    return `${p(d.getDate())}-${p(d.getMonth() + 1)}-${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}${conSegundos ? ":" + p(d.getSeconds()) : ""}`;
+  }
+  function fmtFechaCorta(v) {
+    if (!v) return "";
+    const s = String(v);
+    const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+    const d = new Date(s);
+    if (isNaN(d)) return s;
+    const p = n => String(n).padStart(2, "0");
+    return `${p(d.getDate())}-${p(d.getMonth() + 1)}-${d.getFullYear()}`;
   }
 
   function deviceLabel() {
@@ -336,7 +346,7 @@
     }
 
     setText("route-conductor", r ? (r.conductor || state.session.usuario.nombre || "-") : (state.session.usuario.nombre || "-"));
-    setText("route-fecha", r ? (r.fecha || state.routeDate || todayISO()) : (state.routeDate || todayISO()));
+    setText("route-fecha", fmtFechaCorta(r ? (r.fecha || state.routeDate || todayISO()) : (state.routeDate || todayISO())));
     setText("route-hoja", r ? `${r.hoja || ""} (${r.idRuta || ""})` : (state.sinPermisoRuta === "ANTIGUAS" ? "No tienes permiso para ver rutas antiguas. Contacta a oficina." : state.sinPermisoRuta === "FUTURAS" ? "No tienes permiso para ver rutas futuras. Contacta a oficina." : "No tienes una ruta asignada para esta fecha. Si crees que es un error, contacta a oficina."));
 
     const finalizada = routeIsFinalizada();
@@ -744,13 +754,13 @@
     qs("#debts-list").innerHTML = items.map(d => `
       <div class="debt-row">
         <div class="row1"><strong>${esc(d.idDeuda || "Deuda")}</strong><strong class="error">${money(d.saldoPendiente)}</strong></div>
-        <div class="row2">Origen: ${esc(d.fechaOrigen || "-")} · Vence: ${esc(d.fechaVencimiento || "-")} · Estado: ${esc(d.estado || "-")}</div>
+        <div class="row2">Origen: ${esc(fmtFechaCorta(d.fechaOrigen) || "-")} · Vence: ${esc(fmtFechaCorta(d.fechaVencimiento) || "-")} · Estado: ${esc(d.estado || "-")}</div>
       </div>`).join("") + `<div class="mt"><strong>Saldo total pendiente: ${money(saldoTotal)}</strong></div>`;
 
     qs("#cobro-deudas-list").innerHTML = items.map(d => `
       <div class="debt-row" data-deuda="${esc(d.idDeuda)}">
         <div class="row1"><strong>Deuda ${esc(d.idDeuda)}</strong><span class="badge st-CREDITO" id="cd-badge-${esc(d.idDeuda)}">Saldo: ${money(d.saldoPendiente)}</span></div>
-        <div class="row2">Vence: ${esc(d.fechaVencimiento || "-")}</div>
+        <div class="row2">Vence: ${esc(fmtFechaCorta(d.fechaVencimiento) || "-")}</div>
         <div class="debt-pay">
           <label class="check"><input type="checkbox" class="cd-sel" data-id="${esc(d.idDeuda)}" ${disabled ? "disabled" : ""} /> Abonar</label>
           <input type="number" step="0.01" min="0" max="${esc(d.saldoPendiente)}" class="cd-monto" data-id="${esc(d.idDeuda)}" data-max="${esc(d.saldoPendiente)}" placeholder="Monto" ${disabled ? "disabled" : ""} />
@@ -1153,7 +1163,7 @@
         const estado = String(r.estado || "").toUpperCase();
         return `<div class="history-item ${active ? "active" : ""}">
           <div class="h-main">
-            <div class="h-title">${esc(r.fecha || "")} · ${esc(r.conductor || "")}</div>
+            <div class="h-title">${esc(fmtFechaCorta(r.fecha))} · ${esc(r.conductor || "")}</div>
             <div class="h-sub">${esc(r.hoja || "")} · ${esc(estado || "SIN ESTADO")}</div>
           </div>
           <button class="btn ${active ? "btn-light":"btn-primary"}" data-hist="${esc(r.idRuta)}">${active ? "Viendo" : "Ver"}</button>
@@ -1242,7 +1252,7 @@
       if (dow >= 5) cls.push("weekend");
       if (iso === today) cls.push("is-today");
       if (iso === selected) cls.push("is-selected");
-      const title = info ? `${iso} · ${info.total} ruta(s)${info.abiertas ? ` (${info.abiertas} abierta(s))` : " (finalizada(s))"}` : `${iso} · Sin rutas`;
+      const title = info ? `${fmtFechaCorta(iso)} · ${info.total} ruta(s)${info.abiertas ? ` (${info.abiertas} abierta(s))` : " (finalizada(s))"}` : `${fmtFechaCorta(iso)} · Sin rutas`;
       html += `<button type="button" class="${cls.join(" ")}" data-cal-day="${iso}" title="${esc(title)}" aria-label="${esc(title)}">${d}${info ? `<span class="cal-dot"></span>` : ""}</button>`;
     }
     html += `</div>`;
@@ -1348,7 +1358,7 @@
         <div class="item">
           <div class="item-head">
             <div><div class="item-name">${esc(r.conductor||r.idUsuario||"-")} · ${esc(r.hoja||r.idRuta)}</div>
-            <div class="item-addr">${esc(r.fecha||"")} · ${esc(r.estado||"")} · ${esc(r.totalEntregas||0)} entregas</div></div>
+            <div class="item-addr">${esc(fmtFechaCorta(r.fecha))} · ${esc(r.estado||"")} · ${esc(r.totalEntregas||0)} entregas</div></div>
             <div class="item-actions"><button class="btn btn-light btn-small" data-admin-print-route="${esc(r.idRuta)}">Imprimir</button><button class="btn btn-light btn-small" data-admin-route="${esc(r.idRuta)}">Ver</button><button class="btn btn-danger btn-small" data-admin-del-route="${esc(r.idRuta)}">Eliminar</button></div>
           </div>
           <div class="item-meta">
@@ -1581,7 +1591,7 @@
       const r = res.ruta || {}; const ents = Array.isArray(res.entregas) ? res.entregas : [];
       const finalizada = String(r.estado||'').toUpperCase() === 'FINALIZADA';
       box.innerHTML = `
-        <div class="item" style="margin-bottom:10px"><div class="item-head"><div><div class="item-name">${esc(r.conductor||"-")} · ${esc(r.hoja||r.idRuta||"")}</div><div class="item-addr">${esc(r.fecha||"")} · Estado: <strong>${esc(r.estado||"")}</strong> · ${ents.length} entregas/clientes</div><div class="muted small" style="margin-top:4px">Organiza el orden de visita arrastrando la fila o usando las flechas. Luego pulsa <strong>Guardar orden</strong>.</div></div><div class="item-actions" style="justify-content:flex-end"><button class="btn btn-primary" id="btn-admin-add-entrega-detail">+ Agregar pedido</button><button class="btn btn-light" id="btn-admin-add-cobro-detail">+ Pedido solo cobro</button><button class="btn btn-light" id="btn-admin-print-ruta2">Imprimir</button>${finalizada ? '<button class="btn btn-light" id="btn-admin-reopen-ruta">Reabrir ruta</button>' : '<button class="btn btn-danger" id="btn-admin-finalizar-ruta">Finalizar ruta</button>'}<button class="btn btn-danger" id="btn-admin-delete-ruta">Eliminar ruta</button></div></div></div>
+        <div class="item" style="margin-bottom:10px"><div class="item-head"><div><div class="item-name">${esc(r.conductor||"-")} · ${esc(r.hoja||r.idRuta||"")}</div><div class="item-addr">${esc(fmtFechaCorta(r.fecha))} · Estado: <strong>${esc(r.estado||"")}</strong> · ${ents.length} entregas/clientes</div><div class="muted small" style="margin-top:4px">Organiza el orden de visita arrastrando la fila o usando las flechas. Luego pulsa <strong>Guardar orden</strong>.</div></div><div class="item-actions" style="justify-content:flex-end"><button class="btn btn-primary" id="btn-admin-add-entrega-detail">+ Agregar pedido</button><button class="btn btn-light" id="btn-admin-add-cobro-detail">+ Pedido solo cobro</button><button class="btn btn-light" id="btn-admin-print-ruta2">Imprimir</button>${finalizada ? '<button class="btn btn-light" id="btn-admin-reopen-ruta">Reabrir ruta</button>' : '<button class="btn btn-danger" id="btn-admin-finalizar-ruta">Finalizar ruta</button>'}<button class="btn btn-danger" id="btn-admin-delete-ruta">Eliminar ruta</button></div></div></div>
         <div id="admin-add-entrega-wrap" class="hidden card" style="margin:10px 0;padding:12px">
           <h4 style="margin-bottom:8px">Nuevo pedido / cliente en la ruta</h4>
           <div class="grid2">
@@ -1789,7 +1799,7 @@
         const term = String(filtro || "").trim().toLowerCase();
         const items = acDeudores.filter(g => !term || `${g.nombre} ${g.idCliente} ${g.direccion || ""} ${g.zona || ""}`.toLowerCase().includes(term));
         if (!items.length) { boxL.innerHTML = `<span class="muted small">${acDeudores.length ? "Sin coincidencias en la lista de deudores." : "No hay clientes con deuda pendiente."}</span>`; return; }
-        boxL.innerHTML = items.map(g => `<button type="button" class="item ac-deudor-item ${acCliente && String(acCliente.idCliente) === String(g.idCliente) ? "ac-selected" : ""}" data-acdeudor="${esc(g.idCliente)}" style="width:100%;text-align:left;margin-bottom:6px"><div class="item-head"><div><div class="item-name">${esc(g.nombre || g.idCliente)}</div><div class="item-addr">ID: ${esc(g.idCliente)}${g.zona ? ` · ${esc(g.zona)}` : ""}${g.telefono ? ` · Tel: ${esc(g.telefono)}` : ""}</div><div class="item-addr">Deuda total: <strong>${money(g.saldoTotal)}</strong> · ${g.n} deuda(s)${g.proxVence ? ` · vence ${esc(g.proxVence)}` : ""}</div></div></div></button>`).join("");
+        boxL.innerHTML = items.map(g => `<button type="button" class="item ac-deudor-item ${acCliente && String(acCliente.idCliente) === String(g.idCliente) ? "ac-selected" : ""}" data-acdeudor="${esc(g.idCliente)}" style="width:100%;text-align:left;margin-bottom:6px"><div class="item-head"><div><div class="item-name">${esc(g.nombre || g.idCliente)}</div><div class="item-addr">ID: ${esc(g.idCliente)}${g.zona ? ` · ${esc(g.zona)}` : ""}${g.telefono ? ` · Tel: ${esc(g.telefono)}` : ""}</div><div class="item-addr">Deuda total: <strong>${money(g.saldoTotal)}</strong> · ${g.n} deuda(s)${g.proxVence ? ` · vence ${esc(fmtFechaCorta(g.proxVence))}` : ""}</div></div></div></button>`).join("");
         qsa("[data-acdeudor]", boxL).forEach(btn => btn.addEventListener("click", () => seleccionarAcDeudor(btn.getAttribute("data-acdeudor"))));
       };
       const seleccionarAcDeudor = (idCliente) => {
@@ -1801,7 +1811,7 @@
         const sEl = qs("#ac-saldo"); if (sEl) sEl.value = `S/ ${Number(g.saldoTotal || 0).toFixed(2)}`;
         const selD = qs("#ac-deuda");
         const deudas = acDeudasPorCliente[String(g.idCliente)] || [];
-        if (selD) selD.innerHTML = '<option value="">Todas las deudas del cliente</option>' + deudas.map(d => `<option value="${esc(d.idDeuda)}">${esc(d.idDeuda)} · S/ ${Number(d.saldoPendiente || 0).toFixed(2)}${d.fechaVencimiento ? ` · vence ${esc(d.fechaVencimiento)}` : ""}</option>`).join("");
+        if (selD) selD.innerHTML = '<option value="">Todas las deudas del cliente</option>' + deudas.map(d => `<option value="${esc(d.idDeuda)}">${esc(d.idDeuda)} · S/ ${Number(d.saldoPendiente || 0).toFixed(2)}${d.fechaVencimiento ? ` · vence ${esc(fmtFechaCorta(d.fechaVencimiento))}` : ""}</option>`).join("");
         renderAcDeudores(qs("#ac-search")?.value || "");
         const msg = qs("#ac-msg"); if (msg) { msg.textContent = `Seleccionado: ${g.nombre} (${g.idCliente}) — deuda total ${money(g.saldoTotal)}.`; msg.className = "msg ok"; }
       };
@@ -2664,7 +2674,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       if (!deudas.length) { box.innerHTML = `<div class="empty card" style="margin:0">No hay deudas pendientes.</div>`; return; }
             box.innerHTML = deudas.slice(0, 200).map(d => `
         <div class="item">
-          <div class="item-head"><div><div class="item-name">${esc(d.clienteNombre||d.idCliente)}</div><div class="item-addr">${esc(d.direccion||d.zona||"-")}${d.vendedorNombre?` · Vendedor: ${esc(d.vendedorNombre)}`:""} · Vence: ${esc(d.fechaVencimiento||"-")}</div></div><span class="badge st-CREDITO">${money(d.saldoPendiente)}</span></div>
+          <div class="item-head"><div><div class="item-name">${esc(d.clienteNombre||d.idCliente)}</div><div class="item-addr">${esc(d.direccion||d.zona||"-")}${d.vendedorNombre?` · Vendedor: ${esc(d.vendedorNombre)}`:""} · Vence: ${esc(fmtFechaCorta(d.fechaVencimiento) || "-")}</div></div><span class="badge st-CREDITO">${money(d.saldoPendiente)}</span></div>
           <div class="item-meta"><div><span class="label">ID Cliente:</span> <strong>${esc(d.idCliente||"-")}</strong></div><div><span class="label">Original:</span> <strong>${money(d.montoOriginal)}</strong></div><div><span class="label">Ruta origen:</span> <strong>${esc(d.idRutaOrigen||"-")}</strong></div></div>
           ${state.puedeCobrarDeudas ? `<div class="item-actions"><button class="btn btn-primary" data-admin-cobrar-deuda="${esc(d.idCliente)}">Cobrar / Abonar</button></div>` : `<div class="muted small mt">Para cobrar aquí, activa "Puede cobrar deudas" en tu usuario admin.</div>`}
         </div>`).join("");
@@ -2723,8 +2733,8 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       <td class="c">${i+1}</td>
       <td><strong>${esc(d.clienteNombre||"-")}</strong><div class="sm">ID: ${esc(d.idCliente||"-")}</div><div class="sm">${esc(d.direccion||d.zona||"")}</div>${d.telefono?`<div class="sm">Tel: ${esc(d.telefono)}</div>`:""}</td>
       <td>${esc(d.vendedorNombre||"Sin vendedor")}</td>
-      <td class="c">${esc(d.fechaOrigen||"-")}</td>
-      <td class="c">${esc(d.fechaVencimiento||"-")}</td>
+      <td class="c">${esc(fmtFechaCorta(d.fechaOrigen) || "-")}</td>
+      <td class="c">${esc(fmtFechaCorta(d.fechaVencimiento) || "-")}</td>
       <td class="r">S/ ${Number(d.montoOriginal||0).toFixed(2)}</td>
       <td class="r"><strong>S/ ${Number(d.saldoPendiente||0).toFixed(2)}</strong></td>
       <td>${esc(d.idRutaOrigen||"-")}</td>
@@ -2746,7 +2756,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   function printRouteSheet(route, entregas) {
     const r = route || state.route || {};
     const ents = Array.isArray(entregas) ? entregas : (state.entregas || []);
-    const fecha = esc(r.fecha || todayISO());
+    const fecha = fmtFechaCorta(r.fecha || todayISO());
     const conductor = esc(r.conductor || "-");
     const idRuta = esc(r.idRuta || "-");
     const hoja = esc(r.hoja || "");
