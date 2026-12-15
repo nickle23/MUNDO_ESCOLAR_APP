@@ -487,6 +487,12 @@ body.dark .modal-head { background: #1d3a57; border-bottom-color: #4a6076; }
 .detail-col > .card { margin-bottom: 0; }
 .detail-summary { margin-bottom: 12px; }
 #detail-meta { overflow-wrap: anywhere; }
+/* Resaltos clave del detalle: totales y observacion en negrita para que no pasen desapercibidos */
+#detail-monto, #detail-bultos { font-weight: 800; font-size: 1.15rem; }
+.obs-strong { font-weight: 700; }
+#obs-card label[for="observacion"] { font-weight: 700; }
+#observacion.obs-filled { font-weight: 700; }
+#obs-card:has(#observacion.obs-filled) { border-left: 4px solid #d97706; }
 .detail-actions { position: sticky; bottom: 0; z-index: 7; margin: 16px calc(var(--mpad, 16px) * -1) 0; padding: 12px var(--mpad, 16px) calc(12px + env(safe-area-inset-bottom)); background: var(--card); border-top: 1px solid var(--border); box-shadow: 0 -8px 18px rgba(15, 31, 46, 0.08); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .detail-actions .actions-left { margin-right: auto; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .detail-actions .btn { flex: 0 1 360px; margin-left: auto; }

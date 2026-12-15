@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v114"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v115"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -486,6 +486,12 @@
     setDis("p-efectivo", pagoDis); setDis("p-yape", pagoDis); setDis("p-transferencia", pagoDis); setDis("p-recibido", pagoDis);
     setDis("genera-deuda", locked || isDebtMode || noEntrega); setDis("vence-deuda", locked || isDebtMode || noEntrega);
     setDis("estado-entrega", locked || isDebtMode || !!state.current?.esSoloCobro); setDis("observacion", locked || isDebtMode); setDis("fecha-reprogramacion", locked || isDebtMode);
+    // Observacion con texto: negrita + acento lateral para que resalte en el detalle
+    const obEl = qs("#observacion");
+    if (obEl) {
+      obEl.classList.toggle("obs-filled", !!String(obEl.value || "").trim());
+      if (!obEl.dataset.boldBound) { obEl.dataset.boldBound = "1"; obEl.addEventListener("input", () => obEl.classList.toggle("obs-filled", !!String(obEl.value || "").trim())); }
+    }
 
     // Botón guardar
     const btn = qs("#btn-save");
@@ -847,7 +853,7 @@
       rows.push(`<div class="item" style="margin:0"><div class="item-head"><div><div class="item-name">${esc(it.desc || `Agregado ${idx+1}`)}</div><div class="item-addr">Bultos: ${esc(roundMoney(num(it.bultos)))} · Monto: ${money(roundMoney(num(it.monto)))}</div></div><span class="badge st-REPROGRAMADO">AGREGADO ${idx+1}</span></div></div>`);
     });
     if (!items.length) rows.push(`<div class="item" style="margin:0"><div class="item-head"><div><div class="item-name">Sin agregados</div><div class="item-addr">Este pedido no tiene agregados registrados.</div></div></div></div>`);
-    rows.push(`<div class="item" style="margin:0;border-left-color:#0a6ed1"><div class="item-head"><div><div class="item-name">Total pedido</div><div class="item-addr">Bultos: ${esc(totalB)} · Monto: ${money(totalM)}</div></div><span class="badge st-PAGADO">TOTAL</span></div></div>`);
+    rows.push(`<div class="item" style="margin:0;border-left-color:#0a6ed1"><div class="item-head"><div><div class="item-name"><strong>Total pedido</strong></div><div class="item-addr">Bultos: <strong>${esc(totalB)}</strong> · Monto: <strong>${money(totalM)}</strong></div></div><span class="badge st-PAGADO">TOTAL</span></div></div>`);
     const html = rows.join("");
     const box = qs("#detail-agregados-breakdown"); if (box) box.innerHTML = html;
     const ro = qs("#detail-agregados-readonly-body"); if (ro) ro.innerHTML = html;
@@ -1637,7 +1643,7 @@
             const pagoDet = `Ef ${money(e.efectivo||0)} | Ya ${money(e.yape||0)} | Tr ${money(e.transferencia||0)}`;
             return `<tr class="adm-order-row" draggable="true" data-ent-id="${rid}">
             <td data-label="Orden"><div style="display:flex;align-items:center;gap:6px"><span class="adm-drag-handle" title="Arrastrar para ordenar" style="cursor:grab;font-size:18px;line-height:1;user-select:none;color:var(--primary)">&#9776;</span><strong class="adm-order-num" style="min-width:18px;text-align:center">${idx+1}</strong><div style="display:flex;flex-direction:row;gap:4px"><button type="button" class="btn btn-light btn-small adm-move-up" data-move-up="${rid}" title="Subir" style="padding:2px 7px;min-width:28px;line-height:1;font-size:13px;font-weight:700">&#9650;</button><button type="button" class="btn btn-light btn-small adm-move-down" data-move-down="${rid}" title="Bajar" style="padding:2px 7px;min-width:28px;line-height:1;font-size:13px;font-weight:700">&#9660;</button></div></div></td>
-            <td data-label="Cliente / Zona"><div><strong>${esc(e.cliente||"-")}</strong></div><div class="muted small">ID: ${esc(e.idCliente||"-")}</div><div class="muted small">Dirección: ${esc(e.direccion||"-")}</div><div class="muted small">Zona: ${esc(e.zona||"-")}</div><div class="muted small">Tel: ${esc(e.telefono||"-")}</div>${e.observacion?`<div class="muted small">Obs: ${esc(e.observacion)}</div>`:""}</td>
+            <td data-label="Cliente / Zona"><div><strong>${esc(e.cliente||"-")}</strong></div><div class="muted small">ID: ${esc(e.idCliente||"-")}</div><div class="muted small">Dirección: ${esc(e.direccion||"-")}</div><div class="muted small">Zona: ${esc(e.zona||"-")}</div><div class="muted small">Tel: ${esc(e.telefono||"-")}</div>${e.observacion?`<div class="muted small obs-strong"><strong>Obs.: ${esc(e.observacion)}</strong></div>`:""}</td>
             <td data-label="Vendedor">${vendTxt}</td>
             <td data-label="Pedido">${e.esSoloCobro ? `<div><span class="badge st-SOLO_COBRO">SOLO COBRO</span></div><div class="muted small">Visita solo para cobrar deuda${e.idDeudaCobro ? ` · ${esc(e.idDeudaCobro)}` : ""}</div>` : `<div><strong>${esc(e.totB)} b</strong> · ${money(e.montoCobrar)}</div><div class="muted small">Orig: ${esc(baseB)} b / S/ ${baseM.toFixed(2)}</div><div class="muted small">${agText}</div>`}</td>
             <td data-label="Pago"><div><strong>${money(e.totalPagadoHoy)}</strong></div><div class="muted small">${pagoDet}</div></td>
@@ -2761,7 +2767,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       </style></head><body>
       <div class="noprint" style="margin-bottom:10px"><button onclick="window.print()" style="padding:8px 14px">Imprimir / Guardar PDF</button></div>
       <h1>Mundo Escolar - Reporte de Deudores</h1><h2>Clientes con saldo pendiente, vendedor asignado y detalle de deuda</h2>
-      <div class="meta"><div><strong>Fecha:</strong> ${esc(fmtFechaCorta(todayISO()))}</div><div><strong>Registros:</strong> ${list.length}</div><div><strong>Saldo total:</strong> S/ ${total.toFixed(2)}</div></div>
+      <div class="meta"><div><strong>Fecha:</strong> ${esc(fmtFechaCorta(todayISO()))}</div><div><strong>Registros:</strong> ${list.length}</div><div><strong>Saldo total: S/ ${total.toFixed(2)}</strong></div></div>
       <table><colgroup><col style="width:4%"><col style="width:26%"><col style="width:12%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:9%"><col style="width:9%"></colgroup><thead><tr><th class="c">#</th><th>Cliente / Dirección</th><th>Vendedor</th><th class="c">Origen</th><th class="c">Vence</th><th class="r">Original</th><th class="r">Saldo</th><th>Ruta</th><th>Obs. cobro</th></tr></thead><tbody>${rows}</tbody></table>
       </body></html>`;
     const w = window.open("", "_blank");
@@ -2782,27 +2788,27 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       const baseM = Number(e.baseMonto ?? e.montoCobrar ?? e.totMont ?? 0);
       const totalB = Number(e.totB ?? baseB);
       const totalM = Number(e.montoCobrar ?? e.totMont ?? baseM);
-      let detalle = `<div class="sm"><strong>Total:</strong> ${esc(totalB)} bultos / S/ ${totalM.toFixed(2)}</div>`;
+      let detalle = `<div class="sm"><strong>Total: ${esc(totalB)} bultos / S/ ${totalM.toFixed(2)}</strong></div>`;
       if (showAg) {
-        detalle = `<div class="sm"><strong>Original:</strong> ${esc(baseB)} bultos / S/ ${baseM.toFixed(2)}</div>`;
+        detalle = `<div class="sm"><strong>Original: ${esc(baseB)} bultos / S/ ${baseM.toFixed(2)}</strong></div>`;
         if (agItems.length) {
           detalle += `<div class="sm"><strong>Agregados:</strong></div><ul class="ag-print">${agItems.map((a,idx)=>`<li>${esc(a.desc||`Agregado ${idx+1}`)}: ${esc(Number(a.bultos||0))} bultos / S/ ${Number(a.monto||0).toFixed(2)}</li>`).join("")}</ul>`;
         } else {
           detalle += `<div class="sm">Sin agregados</div>`;
         }
-        detalle += `<div class="sm"><strong>Total:</strong> ${esc(totalB)} bultos / S/ ${totalM.toFixed(2)}</div>`;
+        detalle += `<div class="sm"><strong>Total: ${esc(totalB)} bultos / S/ ${totalM.toFixed(2)}</strong></div>`;
       }
       const zona = e.zona ? ` | Zona: ${esc(e.zona)}` : '';
       const tel = e.telefono ? ` | Tel: ${esc(e.telefono)}` : '';
-      const vend = e.vend ? `<div class="sm"><strong>Vendedor:</strong> ${esc(e.vend)}</div>` : `<div class="sm"><strong>Vendedor:</strong> -</div>`;
+      const vend = e.vend ? `<div class="sm"><strong>Vendedor: ${esc(e.vend)}</strong></div>` : `<div class="sm"><strong>Vendedor:</strong> -</div>`;
       const ef = Number(e.efectivo||0), ya = Number(e.yape||0), trf = Number(e.transferencia||0);
       const hasPay = (ef+ya+trf) > 0;
       return `<tr>
         <td class="c">${i+1}</td>
-        <td><div><strong>${esc(e.cliente||"-")}</strong>${e.esSoloCobro ? ' <strong>· SOLO COBRO</strong>' : ''}</div><div class="sm">${esc(e.direccion||"-")}${zona}${tel}</div>${vend}<div class="sm">ID: ${esc(e.idCliente||"-")} ${e.observacion?`| Obs: ${esc(e.observacion)}`:""}</div></td>
+        <td><div><strong>${esc(e.cliente||"-")}</strong>${e.esSoloCobro ? ' <strong>· SOLO COBRO</strong>' : ''}</div><div class="sm">${esc(e.direccion||"-")}${zona}${tel}</div>${vend}<div class="sm">ID: ${esc(e.idCliente||"-")}</div>${e.observacion?`<div class="sm obs-print">OBS.: ${esc(e.observacion)}</div>`:""}</td>
         <td>${detalle}</td>
-        <td class="c">${esc(totalB)}</td>
-        <td class="r">S/ ${totalM.toFixed(2)}</td>
+        <td class="c tot-cell"><strong>${esc(totalB)}</strong></td>
+        <td class="r tot-cell"><strong>S/ ${totalM.toFixed(2)}</strong></td>
         <td class="write r">${hasPay && ef?`S/ ${ef.toFixed(2)}`:""}</td>
         <td class="write r">${hasPay && ya?`S/ ${ya.toFixed(2)}`:""}</td>
         <td class="write r">${hasPay && trf?`S/ ${trf.toFixed(2)}`:""}</td>
@@ -2831,6 +2837,8 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         .ag-print{margin:1pt 0 1pt 10pt;padding:0}
         .ag-print li{margin:0.5pt 0}
         .write{height:11mm}
+        .obs-print{font-size:8.5pt;font-weight:700;color:#000}
+        .tot-cell{font-weight:700}
         .foot{margin-top:10pt;font-size:9pt;display:flex;justify-content:space-between;gap:12pt;flex-wrap:wrap}
         .totals{margin-top:8pt;font-size:9.5pt;display:flex;gap:12pt;flex-wrap:wrap}
         .sign{margin-top:14pt;border-top:0.8pt solid #333;width:62mm;padding-top:3pt;font-size:9pt}
@@ -2842,7 +2850,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       <h2>Detalle por entrega: zona/dirección, vendedor, pedido y pagos (si ya fueron registrados aparecen prellenados).</h2>
       <div class="meta"><div><strong>Ruta:</strong> ${idRuta}</div><div><strong>Fecha:</strong> ${fecha}</div><div><strong>Conductor:</strong> ${conductor}</div><div><strong>Hoja:</strong> ${hoja}</div><div><strong>Pedidos:</strong> ${ents.length}</div><div><strong>Estado:</strong> ${esc(r.estado||"-")}</div></div>
       <table><colgroup><col style="width:4%"><col style="width:26%"><col style="width:21%"><col style="width:6%"><col style="width:9%"><col style="width:8%"><col style="width:6%"><col style="width:11%"><col style="width:9%"></colgroup><thead><tr><th class="c">#</th><th>Cliente / Zona-Dirección / Vendedor</th><th>${detalleHeader}</th><th class="c">Bultos</th><th class="r">Monto</th><th class="r">Efectivo</th><th class="r">Yape</th><th class="r">Transferencia</th><th class="r">Total pagado / Firma</th></tr></thead><tbody>${rows || `<tr><td colspan="9" class="c">Sin entregas</td></tr>`}</tbody></table>
-      <div class="totals"><div><strong>Total ruta:</strong> S/ ${totalMonto.toFixed(2)}</div><div><strong>Efectivo:</strong> S/ ${totalEf.toFixed(2)}</div><div><strong>Yape:</strong> S/ ${totalYa.toFixed(2)}</div><div><strong>Transferencia:</strong> S/ ${totalTr.toFixed(2)}</div><div><strong>Total pagado:</strong> S/ ${totalPag.toFixed(2)}</div></div>
+      <div class="totals"><div><strong>Total ruta: S/ ${totalMonto.toFixed(2)}</strong></div><div><strong>Efectivo: S/ ${totalEf.toFixed(2)}</strong></div><div><strong>Yape: S/ ${totalYa.toFixed(2)}</strong></div><div><strong>Transferencia: S/ ${totalTr.toFixed(2)}</strong></div><div><strong>Total pagado: S/ ${totalPag.toFixed(2)}</strong></div></div>
       <div class="foot"><div><strong>Entregas:</strong> ${ents.length}</div><div><strong>Generado:</strong> ${esc(fmtFechaLocal(new Date().toISOString(), true))}</div></div>
       <div class="sign">Firma responsable</div>
       </body></html>`;
