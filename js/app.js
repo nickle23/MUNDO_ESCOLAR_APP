@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v105"; // Debe coincidir con ping del API (api/src/index.js) y con CACHE en sw.js
+  const APP_VERSION = "v106"; // Debe coincidir con ping del API (api/src/index.js) y con CACHE en sw.js
 
   const state = {
     session: null,
@@ -2996,7 +2996,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         const t = todayISO(); state.cal[which].cursor = t.slice(0, 7);
         closeCalModal();
         if (which === "rep") { const de = qs("#route-date"); if (de) de.value = t; state.routeDate = t; loadRoute({ fecha: t, idRuta: null }); }
-        else { const af = qs("#admin-fecha"); if (af) af.value = t; state.admin.fecha = t; loadAdminSection("rutas"); }
+        else { const af = qs("#admin-fecha"); if (af) af.value = t; state.admin.fecha = t; loadAdminSection(state.admin.section === "dashboard" ? "dashboard" : "rutas"); }
         return;
       }
       const nav = ev.target.closest("[data-cal-nav]");
@@ -3006,7 +3006,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       const day = dayBtn.getAttribute("data-cal-day"); if (!day) return;
       closeCalModal();
       if (which === "rep") { const de = qs("#route-date"); if (de) de.value = day; state.routeDate = day; loadRoute({ fecha: day, idRuta: null }); }
-      else { const af = qs("#admin-fecha"); if (af) af.value = day; state.admin.fecha = day; loadAdminSection("rutas"); }
+      else { const af = qs("#admin-fecha"); if (af) af.value = day; state.admin.fecha = day; loadAdminSection(state.admin.section === "dashboard" ? "dashboard" : "rutas"); }
     });
     const routePicker = qs("#route-picker"); if (routePicker) routePicker.addEventListener("change", async () => { const idRuta = routePicker.value; if (idRuta) await loadRoute({ idRuta, fecha: qs("#route-date")?.value || state.routeDate || todayISO() }); });
     const routeDate = qs("#route-date"); if (routeDate) { routeDate.value = state.routeDate || todayISO(); routeDate.addEventListener("change", async () => { state.routeDate = routeDate.value || todayISO(); await loadRoute({ fecha: state.routeDate, idRuta: null, forceToday: false }); }); }
