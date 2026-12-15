@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v120"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v121"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -1772,9 +1772,9 @@
         <div id="admin-add-entrega-wrap" class="hidden card" style="margin:10px 0;padding:12px">
           <h4 style="margin-bottom:8px">Nuevo pedido / cliente en la ruta</h4>
           <div class="grid2">
-            <div class="ar-search-wrap"><label>Buscar cliente</label><input id="adm-ne-search" placeholder="Nombre/ID cliente"><div id="adm-ne-suggestions" class="ar-suggestions hidden"></div></div>
+
             <div><label>ID Cliente</label><input id="adm-ne-idcliente" readonly></div>
-            <div><label>Cliente</label><input id="adm-ne-cliente"></div>
+            <div><label>Cliente</label><div class="ar-search-wrap"><input id="adm-ne-cliente" placeholder="Escribe el nombre del cliente…" autocomplete="off"><div id="adm-ne-suggestions" class="ar-suggestions hidden"></div></div></div>
             <div><label>Dirección</label><input id="adm-ne-dir"></div>
             <div><label>Zona</label><input id="adm-ne-zona" placeholder="Zona / barrio"></div>
             <div><label>Vendedor</label><select id="adm-ne-vend"></select></div>
@@ -1998,7 +1998,7 @@
         if (!confirm(`¿Finalizar la ruta ${r.idRuta}?\n\nLuego el repartidor no podrá editarla (solo lectura).`)) return;
         try { showLoading(true); const rr = await API.adminFinalizarRuta({ pin: state.session.pin, idRuta: r.idRuta }); if(!rr||!rr.ok) throw new Error(rr?.error||"No se pudo finalizar la ruta"); toast("Ruta finalizada"); await loadAdminRouteDetail(r.idRuta); await loadAdminDashboard({silent:true}); } catch(err){ toast(err.message||String(err),4000); } finally { showLoading(false); }
       });
-      const toggleNe = () => { if (!wrapNe) return; const opening = wrapNe.classList.contains("hidden"); wrapNe.classList.toggle("hidden"); if (opening) { wrapNe.scrollIntoView({ behavior: "smooth", block: "start" }); setTimeout(() => qs("#adm-ne-search")?.focus({ preventScroll: true }), 200); } };
+      const toggleNe = () => { if (!wrapNe) return; const opening = wrapNe.classList.contains("hidden"); wrapNe.classList.toggle("hidden"); if (opening) { wrapNe.scrollIntoView({ behavior: "smooth", block: "start" }); setTimeout(() => qs("#adm-ne-cliente")?.focus({ preventScroll: true }), 200); } };
       qs("#btn-admin-add-entrega-detail", box)?.addEventListener("click", toggleNe);
       qs("#btn-admin-add-entrega-detail-2", box)?.addEventListener("click", toggleNe);
       // ===== Pedido solo cobro =====
@@ -2091,9 +2091,10 @@
       qs('#adm-ne-add-ag')?.addEventListener('click', ()=>addAgRow({}));
       ['adm-ne-bb','adm-ne-bm'].forEach(id=>qs('#'+id)?.addEventListener('input', calcNe));
       // autocompletar cliente
-      const neSug = qs('#adm-ne-suggestions'), neSearch = qs('#adm-ne-search');
+      const neSug = qs('#adm-ne-suggestions'), neSearch = qs('#adm-ne-cliente');
       const closeNeSug = ()=>{ if(neSug){ neSug.classList.add('hidden'); neSug.innerHTML=''; } };
       neSearch?.addEventListener('input', ()=>{
+        const idcEl=qs('#adm-ne-idcliente'); if(idcEl) idcEl.value='';
         const term=(neSearch.value||'').toLowerCase().trim();
         if(!term){ closeNeSug(); return; }
         const matches = adminClientesCache.filter(c => (`${c.nombre} ${c.idCliente} ${c.direccion||''} ${c.vendedorNombre||''}`).toLowerCase().includes(term)).slice(0,6);
@@ -2516,7 +2517,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     if (last && !adminEntregaRowHasData(last)) {
       if (!Object.keys(data).length) {
         last.scrollIntoView({ behavior: "smooth", block: "center" });
-        setTimeout(() => { last.querySelector(".ar-search")?.focus({ preventScroll: true }); }, 250);
+        setTimeout(() => { last.querySelector(".ar-cliente")?.focus({ preventScroll: true }); }, 250);
         return last;
       }
       if (sinAgregados) {
@@ -2647,16 +2648,16 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     }).filter(Boolean);
   }
   function bindEntregaSearch(row) {
-    const input = row.querySelector(".ar-search");
+    const input = row.querySelector(".ar-cliente");
     const sug = row.querySelector(".ar-suggestions");
     if (!input || !sug) return;
     const close = () => { sug.classList.add("hidden"); sug.innerHTML = ""; };
     const renderSug = (q) => {
       const term = String(q||"").toLowerCase().trim();
       if (!term) return close();
-      const matches = adminClientesCache.filter(c => (`${c.nombre} ${c.idCliente} ${c.direccion||""} ${c.zona||""}`).toLowerCase().includes(term)).slice(0, 6);
+      const matches = adminClientesCache.filter(c => (`${c.nombre} ${c.idCliente} ${c.direccion||""} ${c.zona||""} ${c.vendedorNombre||""} ${c.telefono||""}`).toLowerCase().includes(term)).slice(0, 6);
       if (!matches.length) { sug.innerHTML = `<div class="ar-sug-empty">Sin coincidencias. Puedes escribir manual o usar “Cliente rápido”.</div>`; sug.classList.remove("hidden"); return; }
-      sug.innerHTML = matches.map(c => `<button type="button" class="ar-sug-item" data-cid="${esc(c.idCliente)}"><strong>${esc(c.nombre)}</strong><span>${esc(c.idCliente)} · ${esc(c.direccion||"-")}</span></button>`).join("");
+      sug.innerHTML = matches.map(c => `<button type="button" class="ar-sug-item" data-cid="${esc(c.idCliente)}"><strong>${esc(c.nombre)}</strong><span>${esc(c.idCliente)} · ${esc(c.direccion||"-")}${c.zona?` · ${esc(c.zona)}`:''}${c.vendedorNombre?` · Vend: ${esc(c.vendedorNombre)}`:''}${c.telefono?` · Tel: ${esc(c.telefono)}`:''}</span></button>`).join("");
       sug.classList.remove("hidden");
       qsa(".ar-sug-item", sug).forEach(btn => btn.addEventListener("click", () => {
         const c = getAdminClienteById(btn.getAttribute("data-cid"));
@@ -2665,6 +2666,18 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     };
     input.addEventListener("input", (e) => { row.dataset.clientId = ""; row.querySelector(".ar-idcliente").value = ""; renderSug(e.target.value); });
     input.addEventListener("focus", (e) => renderSug(e.target.value));
+    input.addEventListener("keydown", (e) => {
+      const items = qsa(".ar-sug-item", sug);
+      if (e.key === "Escape") { close(); return; }
+      if (!items.length) return;
+      let idx = items.findIndex(x => x.classList.contains("active"));
+      if (e.key === "ArrowDown") { e.preventDefault(); idx = (idx + 1) % items.length; }
+      else if (e.key === "ArrowUp") { e.preventDefault(); idx = (idx - 1 + items.length) % items.length; }
+      else if (e.key === "Enter" && idx >= 0) { e.preventDefault(); items[idx].click(); return; }
+      else return;
+      items.forEach((x, i) => x.classList.toggle("active", i === idx));
+      items[idx].scrollIntoView({ block: "nearest" });
+    });
     document.addEventListener("click", (e) => { if (!row.contains(e.target)) close(); });
   }
   function getVendedorOptions(selected='') {
@@ -2715,13 +2728,8 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
           <button type="button" class="btn btn-light btn-small ar-move-down" title="Bajar">&#9660; Bajar</button>
         </div>
       </div>
-      <div class="ar-search-wrap mt">
-        <label>Buscar cliente registrado</label>
-        <input class="ar-search" placeholder="Escribe nombre, ID o dirección..." value="${esc(data.cliente||"")}">
-        <div class="ar-suggestions hidden"></div>
-      </div>
       <div class="grid2 mt">
-        <div><label>Cliente</label><input class="ar-cliente" placeholder="Nombre cliente" value="${esc(data.cliente||"")}"></div>
+        <div><label>Cliente</label><div class="ar-search-wrap"><input class="ar-cliente" placeholder="Escribe el nombre del cliente…" autocomplete="off" value="${esc(data.cliente||"")}"><div class="ar-suggestions hidden"></div></div></div>
         <div><label>ID Cliente (auto)</label><input class="ar-idcliente" placeholder="Se asigna automático" value="${esc(data.idCliente||"")}" readonly></div>
         <div><label>Dirección</label><input class="ar-dir" placeholder="Dirección" value="${esc(data.direccion||"")}"></div>
         <div><label>Zona</label><input class="ar-zona" placeholder="Zona" value="${esc(data.zona||"")}"></div>
@@ -2771,7 +2779,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     box.appendChild(row);
     if (opts && opts.focus) {
       row.scrollIntoView({ behavior: "smooth", block: "center" });
-      setTimeout(() => { row.querySelector(".ar-search")?.focus({ preventScroll: true }); }, 280);
+      setTimeout(() => { row.querySelector(".ar-cliente")?.focus({ preventScroll: true }); }, 280);
     }
   }
 
