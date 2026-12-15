@@ -102,10 +102,36 @@ export async function logoutUser(params = {}) {
   return { ok: true };
 }
 
+// Modelo aproximado desde el User-Agent (respaldo cuando el cliente no envia el modelo real)
+export function modeloDesdeUA(ua) {
+  const s = String(ua || '');
+  if (!s) return '';
+  const andSeg = s.match(/Android[^;]*;\s*([^;)]+?)(?:\s+Build\/|\)|;)/i);
+  if (andSeg) {
+    const m = andSeg[1].trim();
+    if (m && !/^(wv|mobile|safari|chrome)$/i.test(m)) return m;
+  }
+  if (/iPhone/.test(s)) return 'iPhone';
+  if (/iPad/.test(s)) return 'iPad';
+  if (/Windows NT/.test(s)) return 'Windows (PC)';
+  if (/Macintosh|Mac OS X/.test(s)) return 'macOS (Mac)';
+  if (/CrOS/.test(s)) return 'ChromeOS';
+  if (/Linux/.test(s)) return 'Linux (PC)';
+  return '';
+}
+
 export async function loginUser(params = {}) {
   const user = await verifyPin(params);
   const pool = await getPool();
-  const dispositivo = String(params.dispositivo || params.device || '').trim().slice(0, 300) || null;
+  let dispositivo = String(params.dispositivo || params.device || '').trim().slice(0, 300) || null;
+  const uaHeader = String(params._ua || params.userAgent || '').trim();
+  if (uaHeader) {
+    const modeloUA = modeloDesdeUA(uaHeader);
+    if (modeloUA) {
+      if (!dispositivo) dispositivo = modeloUA;
+      else if (/android/i.test(uaHeader) && !dispositivo.includes(modeloUA)) dispositivo = `${modeloUA} · ${dispositivo}`.slice(0, 300);
+    }
+  }
   const ip = String(params._ip || params.ip || '').trim().slice(0, 100) || null;
   // Un solo dispositivo a la vez: si ya hay una sesion reciente en OTRO dispositivo, se bloquea el nuevo ingreso
   let prev = null;

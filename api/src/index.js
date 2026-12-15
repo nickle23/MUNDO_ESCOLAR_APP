@@ -12,7 +12,7 @@ dotenv.config();
 if (!process.env.TZ) process.env.TZ = 'America/Lima';
 
 // Debe coincidir con APP_VERSION en js/app.js y con CACHE en sw.js (subir los tres juntos en cada release)
-const APP_VERSION = 'v119';
+const APP_VERSION = 'v120';
 
 const app = express();
 app.disable('x-powered-by');
@@ -135,6 +135,7 @@ app.all('/api', async (req, res) => {
   try {
     const params = mergeParams(req);
     params._ip = ip;
+    params._ua = String(req.headers['user-agent'] || '');
     const action = params.action;
     if (!action) return res.status(400).json(fail('Acción no especificada.'));
     if (action === 'adminBackupDescargar') {

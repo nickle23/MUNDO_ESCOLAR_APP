@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v119"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v120"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -162,6 +162,62 @@
     return `${p(d.getDate())}-${p(d.getMonth() + 1)}-${d.getFullYear()}`;
   }
 
+  // Etiqueta del dispositivo lo mas cercana al modelo real posible:
+  // 1) User-Agent Client Hints de alta entropia (modelo en Android/ChromeOS cuando el equipo lo expone, SO con version, navegador)
+  // 2) Respaldo por patrones del UA clasico (el modelo Android va embebido tras el segmento "Android <ver>")
+  async function deviceLabelAsync() {
+    try {
+      const ua = navigator.userAgent || "";
+      let modelo = "", so = "", browser = "", browserVersion = "";
+      try {
+        const uad = navigator.userAgentData;
+        if (uad && uad.getHighEntropyValues) {
+          const h = await uad.getHighEntropyValues(["model", "platform", "platformVersion", "architecture", "bitness", "fullVersionList"]);
+          if (h.model) modelo = String(h.model).trim();
+          if (h.platform) {
+            so = h.platform;
+            const pv = String(h.platformVersion || "");
+            const maj = parseInt(pv.split(".")[0] || "0", 10);
+            if (h.platform === "Windows") so = maj >= 13 ? "Windows 11" : maj <= 9 ? "Windows 10" : "Windows";
+            else if (h.platform === "Android" && pv) so = `Android ${pv.split(".")[0]}`;
+            else if (h.platform === "macOS" && pv) so = `macOS ${pv.split(".").slice(0, 2).join(".")}`;
+            else if (h.platform === "Chrome OS" && pv) so = `ChromeOS ${pv.split(".")[0]}`;
+          }
+          const list = (h.fullVersionList && h.fullVersionList.length ? h.fullVersionList : (uad.brands || h.brands || []));
+          const pref = ["Microsoft Edge", "Google Chrome", "Samsung Internet", "Opera", "Brave", "Chromium"];
+          const b = list.find(x => pref.includes(x.brand)) || list.find(x => !/not/i.test(x.brand));
+          if (b) {
+            browser = String(b.brand || "").replace("Microsoft ", "").replace("Google ", "");
+            const bv = String(b.version || "").split(".")[0];
+            if (bv && bv !== "0") browserVersion = bv;
+          }
+          if (uad.mobile) so = so ? `${so} móvil` : "Móvil";
+        } else if (uad && uad.platform) {
+          so = uad.platform;
+        }
+      } catch (e) {}
+      if (!so || !modelo) {
+        const paren = (ua.match(/\(([^)]+)\)/) || [])[1] || "";
+        const segs = paren.split(";").map(s => s.trim()).filter(Boolean);
+        const andIdx = segs.findIndex(s => /^Android\b/i.test(s));
+        if (andIdx >= 0) {
+          const ver = (segs[andIdx].match(/Android\s+([\d.]+)/i) || [])[1] || "";
+          if (!so) so = ver ? `Android ${ver.split(".")[0]}` : "Android";
+          if (!modelo) {
+            const cand = segs.slice(andIdx + 1).map(s => s.replace(/\s+Build\/.*$/i, "").trim()).find(s => s && !/^(wv|mobile|safari|chrome|version)$/i.test(s));
+            if (cand) modelo = cand;
+          }
+        }
+        if (!so) so = /iPhone/.test(ua) ? "iPhone · iOS" : /iPad/.test(ua) ? "iPad · iOS" : /Windows/.test(ua) ? "Windows 10/11" : /Macintosh|Mac OS X/.test(ua) ? "macOS" : /CrOS/.test(ua) ? "ChromeOS" : /Linux/.test(ua) ? "Linux" : "";
+        if (!modelo) modelo = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : "";
+      }
+      if (!browser) browser = /Edg\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" : /SamsungBrowser\//.test(ua) ? "Samsung Internet" : /Chrome\//.test(ua) ? "Chrome" : /Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "Navegador";
+      const scr = (window.screen && window.screen.width) ? `${window.screen.width}x${window.screen.height}` : "";
+      const browserTxt = browserVersion ? `${browser} ${browserVersion}` : browser;
+      return [modelo, so, browserTxt, scr].filter(Boolean).join(" · ").slice(0, 300) || "Dispositivo";
+    } catch (e) { return deviceLabel(); }
+  }
+
   function deviceLabel() {
     try {
       const ua = navigator.userAgent || "";
@@ -221,7 +277,7 @@
     if (!pin) { qs("#login-error").textContent = "Ingresa tu PIN."; return; }
     try {
       showLoading(true);
-      const res = await API.login(pin, deviceLabel());
+      const res = await API.login(pin, await deviceLabelAsync());
       if (!res || !res.ok) throw new Error(res && res.error || "PIN incorrecto o usuario inactivo.");
       state.session = { usuario: res.usuario, pin }; // PIN kept locally for simple auth; for mayor seguridad usar token emitido por backend
       state.puedeCobrarDeudas = !!(res.usuario && res.usuario.puedeCobrarDeudas);
