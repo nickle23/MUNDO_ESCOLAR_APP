@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v117"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v118"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -36,6 +36,72 @@
     qs("#btn-refresh").classList.toggle("hidden", !logged || name === "login");
     qs("#btn-deudores").classList.toggle("hidden", !logged || name === "login" || admin || state.puedeVerDeudas === false);
     qs("#btn-logout").classList.toggle("hidden", !logged);
+  }
+
+  // ===== Sincronizacion en vivo (sin recargar): presencia del admin + refrescos silenciosos y seguros =====
+  let _liveStarted = false;
+  let _presenciaIds = null;
+  let _presenciaPrev = new Map();
+  let _lastDashSync = 0;
+  let _lastRepSync = 0;
+  let _lastBackupList = 0;
+
+  function startLiveSync() {
+    if (_liveStarted) return;
+    _liveStarted = true;
+    setInterval(liveSyncTick, 10000);
+    // Al volver a la pestana, refrescar al instante (sin esperar al proximo tick)
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') liveSyncTick(); });
+  }
+
+  async function pollPresencia() {
+    try {
+      const res = await API.adminPresencia({ pin: state.session.pin });
+      if (!res || !res.ok) { console.warn('[ME presencia] respuesta no ok:', res && res.error); return; }
+      const usuarios = Array.isArray(res.usuarios) ? res.usuarios : [];
+      const ids = new Set(usuarios.map(u => String(u.idUsuario)));
+      // Tarjeta "En linea ahora": actualizar solo el numero y el detalle (sin re-renderizar el panel)
+      qsa('#admin-summary .sum-item').forEach(it => {
+        const t = it.querySelector('.t');
+        if (t && t.textContent.includes('En línea')) {
+          const n = it.querySelector('.n');
+          if (n) n.textContent = String(res.enLinea || 0);
+          t.title = usuarios.filter(u => u.enLinea).map(u => u.nombre || u.idUsuario).join(', ') || 'Sin usuarios en línea';
+        }
+      });
+      if (_presenciaIds) {
+        usuarios.forEach(u => { if (!_presenciaIds.has(String(u.idUsuario))) toast(`🟢 ${u.nombre || u.idUsuario} se conectó${u.sesionDispositivo ? ' · ' + u.sesionDispositivo : ''}`, 5000); });
+        _presenciaIds.forEach(id => { if (!ids.has(id)) toast(`⚪ ${_presenciaPrev.get(id)?.nombre || id} se desconectó.`, 3500); });
+      }
+      _presenciaIds = ids;
+      _presenciaPrev = new Map(usuarios.map(u => [String(u.idUsuario), u]));
+    } catch (e) { console.warn('[ME presencia]', e && e.message || e); }
+  }
+
+  function liveSyncTick() {
+    try {
+      if (!state.session || document.visibilityState === 'hidden') return;
+      if (state.isAdmin) {
+        const va = qs('#view-admin');
+        if (!va || va.classList.contains('hidden')) return;
+        pollPresencia();
+        if (state.admin.section === 'usuarios' && !isLayerOpen('form-modal') && !isLayerOpen('app-modal')) loadAdminUsuarios({ silent: true });
+        if (state.admin.section === 'dashboard' && !isLayerOpen('app-modal') && !isLayerOpen('form-modal') && !isLayerOpen('detail-modal') && Date.now() - _lastDashSync > 25000) {
+          _lastDashSync = Date.now();
+          loadAdminDashboard({ silent: true });
+        }
+        if (state.admin.section === 'dashboard' && Date.now() - _lastBackupList > 120000) {
+          _lastBackupList = Date.now();
+          loadBackupList();
+        }
+      } else {
+        const vr = qs('#view-route');
+        if (vr && !vr.classList.contains('hidden') && !isLayerOpen('detail-modal') && !isLayerOpen('app-modal') && Date.now() - _lastRepSync > 25000) {
+          _lastRepSync = Date.now();
+          loadRoute({ silent: true, quiet: true });
+        }
+      }
+    } catch (e) {}
   }
 
   function routeIsFinalizada() {
@@ -163,6 +229,7 @@
       state.isAdmin = String(res.usuario?.rol || "").toUpperCase() === "ADMIN";
       saveSession();
       iniciarSeguimientoTiempoReal();
+      startLiveSync();
       if (state.isAdmin) await loadAdminDashboard();
       else await loadRoute();
     } catch (e) {
@@ -222,6 +289,7 @@
   async function loadRoute(opts = {}) {
     if (!state.session) return setView("login");
     const silent = !!opts.silent;
+    const quiet = !!opts.quiet; // refresco automatico en vivo: sin toast ni "Actualizando..."
     const dateEl = qs("#route-date");
     const fechaGuardada = savedRouteDateLS();
     const fecha = opts.fecha || (dateEl && dateEl.value) || state.routeDate || fechaGuardada || ((window.APP_CONFIG.DEFAULT_DATE === "today" || !window.APP_CONFIG.DEFAULT_DATE) ? todayISO() : window.APP_CONFIG.DEFAULT_DATE);
@@ -239,7 +307,7 @@
       } else {
         showLoading(true);
       }
-    } else {
+    } else if (!quiet) {
       qs("#subtitle").textContent = "Actualizando...";
     }
 
@@ -250,7 +318,7 @@
       const res = await API.getRouteToday(paramsReq);
       if (!res || !res.ok) throw new Error(res && res.error || "No se pudo cargar la ruta.");
       if (res.ruta) saveRouteCache(res);
-      applyRouteResponse(res, { silent });
+      applyRouteResponse(res, { silent: silent && !quiet });
     } catch (e) {
       const msg = e.message || String(e);
       const esErrorRed = /conexión|conectarse|tardó demasiado|Network|Failed to fetch/i.test(msg);
@@ -2949,6 +3017,26 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     inp.addEventListener("input", () => aplicarFiltroListas(inputSel, contSel, itemSel));
   }
 
+  async function loadBackupList() {
+    const box = qs("#admin-backup-list");
+    if (!box || !state.session) return;
+    _lastBackupList = Date.now();
+    try {
+      const res = await API.adminBackupListar({ pin: state.session.pin });
+      if (!res || !res.ok) { box.textContent = "No se pudieron listar los respaldos del servidor."; return; }
+      const fmtF = f => f ? `${esc(fmtFechaLocal(f.fecha, true))} · ${esc(f.mb >= 0.01 ? f.mb + " MB" : Math.max(1, Math.round((f.bytes || 0) / 1024)) + " KB")}` : "—";
+      const fila = (f, tipo) => f ? `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:4px 0;border-top:1px solid var(--border)"><span><strong>${tipo}</strong> · ${esc(f.archivo)}<br><span class="muted">${fmtF(f)}</span></span><button type="button" class="btn btn-light btn-small" data-backup-dl="${esc(f.archivo)}">⬇ Descargar</button></div>` : "";
+      box.innerHTML = `<div><strong>Último respaldo JSON:</strong> ${fmtF(res.ultimoJson)}</div><div><strong>Último respaldo nativo (.bak):</strong> ${fmtF(res.ultimoNativo)}</div>`
+        + (res.json || []).slice(0, 3).map(f => fila(f, 'JSON')).join("")
+        + (res.nativos || []).slice(0, 3).map(f => fila(f, '.bak')).join("")
+        + (!res.json?.length && !res.nativos?.length ? `<div class="muted" style="margin-top:4px">Aún no hay respaldos en el servidor.</div>` : "");
+      qsa("[data-backup-dl]", box).forEach(b => b.addEventListener("click", async () => {
+        try { await API.adminBackupDescargar(b.getAttribute("data-backup-dl")); toast("Descarga iniciada."); }
+        catch (e) { toast(e.message || String(e), 4000); }
+      }));
+    } catch (e) { box.textContent = "No se pudieron listar los respaldos del servidor."; }
+  }
+
   function bind() {
     initTheme();
     // Evitar que la rueda del mouse cambie montos/cantidades en inputs numéricos al hacer scroll
@@ -3028,6 +3116,19 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     ensurePhoneRows("adm-v-tels",[]); ensurePhoneRows("adm-c-tels",[]); ensurePhoneRows("adm-u-tels",[]);
     ensureAddressRows("adm-v-dirs",[]); ensureAddressRows("adm-c-dirs",[]); ensureAddressRows("adm-u-dirs",[]);
     const btnPrintDeudores = qs("#btn-print-deudores"); if (btnPrintDeudores) btnPrintDeudores.addEventListener("click", () => { const d = state.admin?.deudas || []; if (!d.length) { toast("No hay deudas cargadas para imprimir. Abre Deudas/Mov. y espera que carguen.", 3500); return; } printDeudoresReport(d); });
+    qs("#btn-admin-backup-crear")?.addEventListener("click", async () => {
+      const msg = qs("#admin-backup-msg");
+      try {
+        if (msg) { msg.textContent = "Creando respaldo en el servidor..."; msg.className = "msg muted"; }
+        showLoading(true);
+        const res = await API.adminBackupCrear({ pin: state.session.pin });
+        if (!res || !res.ok) throw new Error(res?.error || "No se pudo crear el respaldo.");
+        if (msg) { msg.textContent = `Respaldo creado en el servidor: ${res.creado?.archivo || ""}`; msg.className = "msg ok"; }
+        toast("Respaldo creado en el servidor.");
+        loadBackupList();
+      } catch (e) { if (msg) { msg.textContent = e.message || String(e); msg.className = "msg err"; } }
+      finally { showLoading(false); }
+    });
     qs("#btn-admin-backup")?.addEventListener("click", async () => {
       const msg = qs("#admin-backup-msg");
       try {
@@ -3176,7 +3277,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     checkAppVersion();
     setInterval(checkAppVersion, 60 * 1000);
     window.addEventListener("focus", checkAppVersion);
-    setInterval(() => { if (state.isAdmin && state.session && !qs("#view-admin")?.classList.contains("hidden") && state.admin.section === "usuarios" && !isLayerOpen("form-modal")) loadAdminUsuarios({ silent: true }); }, 60000);
+    // (La sincronizacion en vivo de presencia/usuarios/dashboard la hace startLiveSync cada 10s)
     const anioFooter = String(Math.max(2027, new Date().getFullYear()));
     document.querySelectorAll(".footer-year-auto").forEach(el => { el.textContent = anioFooter; });
     if ("serviceWorker" in navigator) {
@@ -3239,6 +3340,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       try { localStorage.removeItem("me_session"); } catch (e) {}
       setView("login");
     }
+    startLiveSync();
     restoreScrollPos();
   }
 

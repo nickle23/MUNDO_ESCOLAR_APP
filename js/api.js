@@ -82,6 +82,28 @@
     }
   }
 
+  // Descarga de archivos del servidor (respaldos JSON/.bak): POST autenticado que devuelve el archivo binario
+  async function descargarArchivo(action, payload = {}) {
+    const base = getApiUrl();
+    let token = "";
+    try { const sess = JSON.parse(localStorage.getItem("me_session") || "null"); token = (sess && (sess.token || (sess.usuario && sess.usuario.token))) || ""; } catch (e) {}
+    const res = await fetchWithTimeout(base, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ action, ...payload, token }) }, 60000);
+    const disp = String(res.headers.get("content-disposition") || "");
+    if (!res.ok || !disp.includes("attachment")) {
+      let msg = "No se pudo descargar el archivo.";
+      try { const j = await res.json(); msg = (j && j.error) || msg; } catch (e) {}
+      throw new Error(msg);
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = String(payload.archivo || "respaldo").split("/").pop();
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    return true;
+  }
+
   const api = {
     ping: () => request("ping", {}, "GET"),
     login: (pin, dispositivo) => request("login", { pin, dispositivo: dispositivo || "" }),
@@ -105,6 +127,10 @@
     adminSaveUsuario: (data) => request("adminSaveUsuario", data),
     adminKickUsuario: (data) => request("adminKickUsuario", data),
     adminBackup: (data) => request("adminBackup", data),
+    adminPresencia: (data) => request("adminPresencia", data),
+    adminBackupListar: (data) => request("adminBackupListar", data),
+    adminBackupCrear: (data) => request("adminBackupCrear", data),
+    adminBackupDescargar: (archivo) => descargarArchivo("adminBackupDescargar", { archivo }),
     adminRestore: (data) => request("adminRestore", data),
     adminListClientes: (params) => request("adminListClientes", params),
     adminSaveCliente: (data) => request("adminSaveCliente", data),

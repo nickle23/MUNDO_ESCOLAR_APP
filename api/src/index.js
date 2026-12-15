@@ -6,13 +6,13 @@ import { requireAuth, loginUser, logoutUser, reportarUbicacion } from './service
 import { getRouteToday, listRoutes, listRouteDates, getRouteById } from './services/routes.js';
 import { saveEntrega, finalizarRuta } from './services/saveEntrega.js';
 import { getClientDebts, listDeudores, cobrarDeudas } from './services/debts.js';
-import { adminDashboard, adminListRutas, adminRouteDetail, adminDeudas, adminMovimientos, adminListUsuarios, adminSaveUsuario, adminKickUsuario, adminListClientes, adminSaveCliente, adminDeleteCliente, adminDeleteRuta, adminReopenRuta, adminCreateRuta, adminUpdateRuta, adminAddEntrega, adminDeleteEntrega, adminReorderEntregas, adminFinalizarRuta, adminListVendedores, adminSaveVendedor, adminBackup, adminRestore } from './services/admin.js';
+import { adminDashboard, adminListRutas, adminRouteDetail, adminDeudas, adminMovimientos, adminListUsuarios, adminSaveUsuario, adminKickUsuario, adminListClientes, adminSaveCliente, adminDeleteCliente, adminDeleteRuta, adminReopenRuta, adminCreateRuta, adminUpdateRuta, adminAddEntrega, adminDeleteEntrega, adminReorderEntregas, adminFinalizarRuta, adminListVendedores, adminSaveVendedor, adminBackup, adminRestore, adminPresencia, adminBackupListar, adminBackupCrear, adminBackupArchivo } from './services/admin.js';
 
 dotenv.config();
 if (!process.env.TZ) process.env.TZ = 'America/Lima';
 
 // Debe coincidir con APP_VERSION en js/app.js y con CACHE en sw.js (subir los tres juntos en cada release)
-const APP_VERSION = 'v117';
+const APP_VERSION = 'v118';
 
 const app = express();
 app.disable('x-powered-by');
@@ -117,6 +117,9 @@ async function dispatch(action, params) {
     case 'adminListVendedores': return await adminListVendedores(params);
     case 'adminSaveVendedor': return await adminSaveVendedor(params);
     case 'adminBackup': return await adminBackup(params);
+    case 'adminBackupListar': return await adminBackupListar(params);
+    case 'adminBackupCrear': return await adminBackupCrear(params);
+    case 'adminPresencia': return await adminPresencia(params);
     case 'adminRestore': return await adminRestore(params);
     default: throw new Error('Acción no soportada: ' + action);
   }
@@ -134,6 +137,11 @@ app.all('/api', async (req, res) => {
     params._ip = ip;
     const action = params.action;
     if (!action) return res.status(400).json(fail('Acción no especificada.'));
+    if (action === 'adminBackupDescargar') {
+      const f = await adminBackupArchivo(params);
+      if (authFailures.has(ip)) authFailures.delete(ip);
+      return res.download(f.ruta, f.nombre);
+    }
     const result = await dispatch(action, params);
     if (authFailures.has(ip)) authFailures.delete(ip);
     res.json(result);

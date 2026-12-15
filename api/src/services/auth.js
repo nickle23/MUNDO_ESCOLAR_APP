@@ -132,5 +132,7 @@ export async function loginUser(params = {}) {
     .input('disp', sql.NVarChar(300), dispositivo)
     .input('ip', sql.NVarChar(100), ip)
     .query('INSERT INTO dbo.SESIONES_USUARIO (ID_SESION, ID_USUARIO, TOKEN_HASH, DISPOSITIVO, IP, CONECTADO_EN, ULTIMA_VEZ, ACTIVA) VALUES (@sid,@id,@hash,@disp,@ip,SYSDATETIME(),SYSDATETIME(),1)');
+  // Limpieza ordenada: sesiones inactivas de mas de 7 dias se borran (la tabla no crece para siempre)
+  try { await pool.request().query('DELETE FROM dbo.SESIONES_USUARIO WHERE ACTIVA=0 AND ULTIMA_VEZ < DATEADD(day,-7,SYSDATETIME())'); } catch (e) {}
   return { ...user, token, idSesion };
 }

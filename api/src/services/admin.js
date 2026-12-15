@@ -2,6 +2,7 @@
 import { requireAuth } from './auth.js';
 import { toNum, round2, toDateStr, todayISO, parseAgregados, calcAgregadosTotals } from '../utils.js';
 import { actualizarSaldoClienteTx } from './debts.js';
+import { exportarTablas, crearBackupJSON, listarBackups, resolverArchivoBackup } from './backup.js';
 
 function requireAdmin(user) {
   const rol = String(user.rol || '').toUpperCase();
@@ -98,6 +99,32 @@ export async function adminDashboard(params) {
       transferencia: round2(toNum(cobrosHoy.recordset[0].TRANSFERENCIA)),
     }
   };
+}
+
+// ===== ADMIN: PRESENCIA EN VIVO (ligero, para refrescar sin recargar) =====
+export async function adminPresencia(params) {
+  const user = await requireAuth(params);
+  requireAdmin(user);
+  const pool = await getPool();
+  const hasSes = (await pool.request().query("SELECT OBJECT_ID('dbo.SESIONES_USUARIO','U') AS o")).recordset[0]?.o != null;
+  if (!hasSes) return { ok: true, enLinea: 0, usuarios: [] };
+  const r = await pool.request().query(`
+    SELECT u.ID_USUARIO, u.NOMBRE, u.ROL, s.DISPOSITIVO, s.ULTIMA_VEZ, s.CONECTADO_EN,
+      CASE WHEN s.ULTIMA_VEZ >= DATEADD(minute,-5,SYSDATETIME()) THEN 1 ELSE 0 END AS ENLINEA
+    FROM dbo.SESIONES_USUARIO s
+    INNER JOIN dbo.USUARIOS u ON u.ID_USUARIO = s.ID_USUARIO
+    WHERE s.ACTIVA = 1
+    ORDER BY u.NOMBRE`);
+  const usuarios = r.recordset.map(u => ({
+    idUsuario: u.ID_USUARIO,
+    nombre: u.NOMBRE || u.ID_USUARIO,
+    rol: u.ROL || '',
+    sesionDispositivo: u.DISPOSITIVO || '',
+    sesionConectadaEn: fmtFechaISO(u.CONECTADO_EN),
+    sesionUltimaVez: fmtFechaISO(u.ULTIMA_VEZ),
+    enLinea: !!Number(u.ENLINEA || 0)
+  }));
+  return { ok: true, enLinea: usuarios.filter(u => u.enLinea).length, usuarios };
 }
 
 export async function adminListRutas(params) {
@@ -817,14 +844,22 @@ export async function adminDeleteEntrega(params) {
   if (paid > 0.009 || hasDebt || ['PAGADO','PARCIAL','CREDITO','ENTREGADO'].includes(estado)) {
     throw new Error('No se puede eliminar: el pedido ya tiene pagos/deuda o fue procesado. Edítalo en su lugar.');
   }
-  await pool.request().input('idRuta', sql.NVarChar(100), idRuta).input('idEntrega', sql.NVarChar(100), idEntrega)
-    .query('DELETE FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta AND ID_ENTREGA=@idEntrega');
-  // Renumerar pedidos sin saltos (1..n segun el orden actual)
-  await pool.request().input('idRuta', sql.NVarChar(100), idRuta)
-    .query(`WITH t AS (SELECT ID_ENTREGA, ROW_NUMBER() OVER (ORDER BY ISNULL(ROW_NUM,999999), ID_ENTREGA) AS rn FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta)
+  // Borrado atomico y limpio: movimientos del pedido fuera, pedido fuera, orden renumerado sin saltos y total de ruta correcto
+  const tx = new sql.Transaction(pool);
+  await tx.begin();
+  try {
+    const rq = new sql.Request(tx);
+    rq.input('idRuta', sql.NVarChar(100), idRuta).input('idEntrega', sql.NVarChar(100), idEntrega);
+    await rq.query('DELETE FROM dbo.MOVIMIENTOS WHERE ID_ENTREGA=@idEntrega');
+    await rq.query('DELETE FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta AND ID_ENTREGA=@idEntrega');
+    await rq.query(`WITH t AS (SELECT ID_ENTREGA, ROW_NUMBER() OVER (ORDER BY ISNULL(ROW_NUM,999999), ID_ENTREGA) AS rn FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta)
             UPDATE e SET ROW_NUM=t.rn FROM dbo.ENTREGAS e JOIN t ON t.ID_ENTREGA=e.ID_ENTREGA WHERE e.ID_RUTA=@idRuta`);
-  await pool.request().input('idRuta', sql.NVarChar(100), idRuta)
-    .query('UPDATE dbo.INDICE_RUTAS SET TOTAL_ENTREGAS=(SELECT COUNT(*) FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta), ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA=@idRuta');
+    await rq.query('UPDATE dbo.INDICE_RUTAS SET TOTAL_ENTREGAS=(SELECT COUNT(*) FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta), ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA=@idRuta');
+    await tx.commit();
+  } catch (e) {
+    try { await tx.rollback(); } catch (_) {}
+    throw e;
+  }
   return { ok: true, idRuta, idEntrega };
 }
 
@@ -978,12 +1013,28 @@ export async function adminBackup(params) {
   const user = await requireAuth(params);
   requireAdmin(user);
   const pool = await getPool();
-  const tablas = {};
-  for (const t of BACKUP_TABLAS) {
-    try { const r = await pool.request().query(`SELECT * FROM dbo.${t}`); tablas[t] = r.recordset; }
-    catch (e) { tablas[t] = []; }
-  }
-  return { ok: true, backup: { version: 1, generadoEn: new Date().toISOString(), generadoPor: user.nombre || user.id, tablas } };
+  const backup = await exportarTablas(pool, user.nombre || user.id || 'panel');
+  return { ok: true, backup };
+}
+
+export async function adminBackupListar(params) {
+  const user = await requireAuth(params);
+  requireAdmin(user);
+  return { ok: true, ...listarBackups() };
+}
+
+export async function adminBackupCrear(params) {
+  const user = await requireAuth(params);
+  requireAdmin(user);
+  const creado = await crearBackupJSON({ generadoPor: user.nombre || user.id || 'panel' });
+  return { ok: true, creado: { archivo: creado.archivo, mb: creado.mb, bytes: creado.bytes }, ...listarBackups() };
+}
+
+// Resuelve un archivo de respaldo del servidor (JSON o .bak nativo) para descargarlo; valida auth y sanitiza el nombre
+export async function adminBackupArchivo(params) {
+  const user = await requireAuth(params);
+  requireAdmin(user);
+  return resolverArchivoBackup(params.archivo);
 }
 
 export async function adminRestore(params) {
