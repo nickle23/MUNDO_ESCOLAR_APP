@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v112"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v113"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -2742,12 +2742,27 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     </tr>`).join("");
     const total = list.reduce((a,d)=>a+Number(d.saldoPendiente||0),0);
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>Reporte de Deudores</title>
-      <style>body{font-family:Arial,sans-serif;color:#111;margin:20px}h1{margin:0;font-size:22px}h2{margin:3px 0 0;font-size:13px;color:#444;font-weight:normal}
-      .meta{display:flex;gap:18px;flex-wrap:wrap;margin:12px 0 16px;font-size:13px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #333;padding:6px 5px;vertical-align:top}th{background:#f2f2f2}.c{text-align:center}.r{text-align:right}.sm{font-size:11px;color:#333;margin-top:2px}.write{min-width:90px;height:30px}@media print{body{margin:8mm}.noprint{display:none}}</style></head><body>
+      <style>
+        @page { size: A4 portrait; margin: 12mm; }
+        *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+        body{font-family:Arial,Helvetica,sans-serif;color:#111;margin:0;font-size:9.5pt;line-height:1.35;font-variant-numeric:tabular-nums}
+        h1{margin:0;font-size:17pt}h2{margin:2pt 0 0;font-size:10pt;color:#444;font-weight:normal}
+        .meta{display:flex;gap:4pt 14pt;flex-wrap:wrap;margin:8pt 0 10pt;font-size:9.5pt}
+        table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:9pt}
+        thead{display:table-header-group}
+        th,td{border:0.6pt solid #333;padding:3pt 4pt;vertical-align:top;overflow-wrap:anywhere}
+        th{background:#f2f2f2;font-size:8.5pt;text-align:left}
+        tbody tr{break-inside:avoid}
+        .c{text-align:center}.r{text-align:right}
+        .sm{font-size:8pt;color:#222;margin-top:1.5pt;line-height:1.3}
+        .write{height:11mm}
+        @media screen{body{margin:16px}}
+        @media print{.noprint{display:none}}
+      </style></head><body>
       <div class="noprint" style="margin-bottom:10px"><button onclick="window.print()" style="padding:8px 14px">Imprimir / Guardar PDF</button></div>
       <h1>Mundo Escolar - Reporte de Deudores</h1><h2>Clientes con saldo pendiente, vendedor asignado y detalle de deuda</h2>
-      <div class="meta"><div><strong>Fecha:</strong> ${esc(todayISO())}</div><div><strong>Registros:</strong> ${list.length}</div><div><strong>Saldo total:</strong> S/ ${total.toFixed(2)}</div></div>
-      <table><thead><tr><th>#</th><th>Cliente / Dirección</th><th>Vendedor</th><th>Origen</th><th>Vence</th><th>Original</th><th>Saldo</th><th>Ruta</th><th>Obs. cobro</th></tr></thead><tbody>${rows}</tbody></table>
+      <div class="meta"><div><strong>Fecha:</strong> ${esc(fmtFechaCorta(todayISO()))}</div><div><strong>Registros:</strong> ${list.length}</div><div><strong>Saldo total:</strong> S/ ${total.toFixed(2)}</div></div>
+      <table><colgroup><col style="width:4%"><col style="width:26%"><col style="width:12%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:9%"><col style="width:9%"></colgroup><thead><tr><th class="c">#</th><th>Cliente / Dirección</th><th>Vendedor</th><th class="c">Origen</th><th class="c">Vence</th><th class="r">Original</th><th class="r">Saldo</th><th>Ruta</th><th>Obs. cobro</th></tr></thead><tbody>${rows}</tbody></table>
       </body></html>`;
     const w = window.open("", "_blank");
     if (!w) { toast("Permite ventanas emergentes para imprimir el reporte.", 4000); return; }
@@ -2788,10 +2803,10 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         <td>${detalle}</td>
         <td class="c">${esc(totalB)}</td>
         <td class="r">S/ ${totalM.toFixed(2)}</td>
-        <td class="write">${hasPay && ef?`S/ ${ef.toFixed(2)}`:""}</td>
-        <td class="write">${hasPay && ya?`S/ ${ya.toFixed(2)}`:""}</td>
-        <td class="write">${hasPay && trf?`S/ ${trf.toFixed(2)}`:""}</td>
-        <td class="write">${hasPay ? `<strong>S/ ${(ef+ya+trf).toFixed(2)}</strong>` : ""}</td>
+        <td class="write r">${hasPay && ef?`S/ ${ef.toFixed(2)}`:""}</td>
+        <td class="write r">${hasPay && ya?`S/ ${ya.toFixed(2)}`:""}</td>
+        <td class="write r">${hasPay && trf?`S/ ${trf.toFixed(2)}`:""}</td>
+        <td class="write r">${hasPay ? `<strong>S/ ${(ef+ya+trf).toFixed(2)}</strong>` : ""}</td>
       </tr>`;
     }).join("");
     const totalMonto = ents.reduce((a,e)=>a+Number(e.montoCobrar ?? e.totMont ?? 0),0);
@@ -2802,28 +2817,33 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const detalleHeader = showAg ? "Detalle pedido (original + agregados)" : "Detalle pedido";
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>Ruta ${idRuta}</title>
       <style>
-        body{font-family:Arial,sans-serif;color:#111;margin:16px;}
-        h1{margin:0;font-size:22px} h2{margin:2px 0 0;font-size:13px;color:#444;font-weight:normal}
-        .meta{display:flex;flex-wrap:wrap;gap:10px 20px;margin:12px 0 14px;font-size:13px}
-        table{width:100%;border-collapse:collapse;font-size:10.8px}
-        th,td{border:1px solid #333;padding:4px 4px;vertical-align:top}
-        th{background:#f2f2f2}
-        .c{text-align:center} .r{text-align:right} .sm{font-size:9.8px;color:#222;margin-top:2px;line-height:1.3}
-        .ag-print{margin:2px 0 2px 14px;padding:0}
-        .ag-print li{margin:1px 0}
-        .write{height:28px;min-width:52px}
-        .foot{margin-top:10px;font-size:12px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
-        .totals{margin-top:8px;font-size:12px;display:flex;gap:14px;flex-wrap:wrap}
-        .sign{margin-top:22px;border-top:1px solid #333;width:220px;padding-top:4px;font-size:12px}
-        @media print { body{margin:6mm} .noprint{display:none} }
+        @page { size: A4 portrait; margin: 12mm; }
+        *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+        body{font-family:Arial,Helvetica,sans-serif;color:#111;margin:0;font-size:9.5pt;line-height:1.35;font-variant-numeric:tabular-nums}
+        h1{margin:0;font-size:17pt} h2{margin:2pt 0 0;font-size:10pt;color:#444;font-weight:normal}
+        .meta{display:flex;flex-wrap:wrap;gap:4pt 14pt;margin:8pt 0 10pt;font-size:9.5pt}
+        table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:9pt}
+        thead{display:table-header-group}
+        th,td{border:0.6pt solid #333;padding:3pt 4pt;vertical-align:top;overflow-wrap:anywhere}
+        th{background:#f2f2f2;font-size:8.5pt;text-align:left}
+        tbody tr{break-inside:avoid}
+        .c{text-align:center} .r{text-align:right} .sm{font-size:8pt;color:#222;margin-top:1.5pt;line-height:1.3}
+        .ag-print{margin:1pt 0 1pt 10pt;padding:0}
+        .ag-print li{margin:0.5pt 0}
+        .write{height:11mm}
+        .foot{margin-top:10pt;font-size:9pt;display:flex;justify-content:space-between;gap:12pt;flex-wrap:wrap}
+        .totals{margin-top:8pt;font-size:9.5pt;display:flex;gap:12pt;flex-wrap:wrap}
+        .sign{margin-top:14pt;border-top:0.8pt solid #333;width:62mm;padding-top:3pt;font-size:9pt}
+        @media screen{body{margin:16px}}
+        @media print{.noprint{display:none}}
       </style></head><body>
       <div class="noprint" style="margin-bottom:10px"><button onclick="window.print()" style="padding:8px 14px">Imprimir / Guardar PDF</button></div>
       <h1>Mundo Escolar - Hoja de Ruta</h1>
       <h2>Detalle por entrega: zona/dirección, vendedor, pedido y pagos (si ya fueron registrados aparecen prellenados).</h2>
       <div class="meta"><div><strong>Ruta:</strong> ${idRuta}</div><div><strong>Fecha:</strong> ${fecha}</div><div><strong>Conductor:</strong> ${conductor}</div><div><strong>Hoja:</strong> ${hoja}</div><div><strong>Pedidos:</strong> ${ents.length}</div><div><strong>Estado:</strong> ${esc(r.estado||"-")}</div></div>
-      <table><thead><tr><th>#</th><th>Cliente / Zona-Dirección / Vendedor</th><th>${detalleHeader}</th><th>Bultos</th><th>Monto</th><th>Efectivo</th><th>Yape</th><th>Transferencia</th><th>Total pagado / Firma</th></tr></thead><tbody>${rows || `<tr><td colspan="9" class="c">Sin entregas</td></tr>`}</tbody></table>
+      <table><colgroup><col style="width:4%"><col style="width:26%"><col style="width:21%"><col style="width:6%"><col style="width:9%"><col style="width:8%"><col style="width:6%"><col style="width:11%"><col style="width:9%"></colgroup><thead><tr><th class="c">#</th><th>Cliente / Zona-Dirección / Vendedor</th><th>${detalleHeader}</th><th class="c">Bultos</th><th class="r">Monto</th><th class="r">Efectivo</th><th class="r">Yape</th><th class="r">Transferencia</th><th class="r">Total pagado / Firma</th></tr></thead><tbody>${rows || `<tr><td colspan="9" class="c">Sin entregas</td></tr>`}</tbody></table>
       <div class="totals"><div><strong>Total ruta:</strong> S/ ${totalMonto.toFixed(2)}</div><div><strong>Efectivo:</strong> S/ ${totalEf.toFixed(2)}</div><div><strong>Yape:</strong> S/ ${totalYa.toFixed(2)}</div><div><strong>Transferencia:</strong> S/ ${totalTr.toFixed(2)}</div><div><strong>Total pagado:</strong> S/ ${totalPag.toFixed(2)}</div></div>
-      <div class="foot"><div><strong>Entregas:</strong> ${ents.length}</div><div><strong>Generado:</strong> ${esc(new Date().toLocaleString())}</div></div>
+      <div class="foot"><div><strong>Entregas:</strong> ${ents.length}</div><div><strong>Generado:</strong> ${esc(fmtFechaLocal(new Date().toISOString(), true))}</div></div>
       <div class="sign">Firma responsable</div>
       </body></html>`;
     const w = window.open("", "_blank");
