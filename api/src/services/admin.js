@@ -69,9 +69,19 @@ export async function adminDashboard(params) {
     WHERE CAST(FECHA_HORA AS DATE) = @fecha
   `);
 
+  let enLinea = 0;
+  try {
+    const hasSesD = (await pool.request().query("SELECT OBJECT_ID('dbo.SESIONES_USUARIO','U') AS o")).recordset[0]?.o != null;
+    if (hasSesD) {
+      const en = await pool.request().query('SELECT COUNT(*) AS C FROM dbo.SESIONES_USUARIO WHERE ACTIVA=1 AND ULTIMA_VEZ >= DATEADD(minute,-5,SYSDATETIME())');
+      enLinea = Number(en.recordset[0]?.C || 0);
+    }
+  } catch (e) {}
+
   return {
     ok: true,
     fecha,
+    enLinea,
     rutas: rutas.recordset.map(r => ({
       idRuta: r.ID_RUTA, fecha: toDateStr(r.FECHA), conductor: r.CONDUCTOR, idUsuario: r.ID_USUARIO,
       hoja: r.HOJA, estado: r.ESTADO, totalEntregas: r.TOTAL_ENTREGAS,

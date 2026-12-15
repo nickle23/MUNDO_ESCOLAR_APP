@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v102"; // Debe coincidir con ping del API (api/src/index.js) y con CACHE en sw.js
+  const APP_VERSION = "v103"; // Debe coincidir con ping del API (api/src/index.js) y con CACHE en sw.js
 
   const state = {
     session: null,
@@ -1307,6 +1307,7 @@
       <div class="sum-item"><div class="n">${money(totalMonto)}</div><div class="t">Monto rutas</div></div>
       <div class="sum-item"><div class="n">${esc(totalBultos)}</div><div class="t">Bultos</div></div>
       <div class="sum-item"><div class="n">${money(deu.saldoTotal||0)}</div><div class="t">Deuda pendiente</div></div>
+      <div class="sum-item"><div class="n">${esc(res.enLinea||0)}</div><div class="t">En línea ahora</div></div>
     `;
     if (tot) {
       tot.classList.remove("hidden");
