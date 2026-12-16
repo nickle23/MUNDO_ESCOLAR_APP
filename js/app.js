@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v131"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v132"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -3521,6 +3521,16 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     qsa("[data-cuenta-close]").forEach(el => el.addEventListener("click", () => closeCuentaModal()));
     qsa("[data-deuda-close]").forEach(el => el.addEventListener("click", () => closeDeudaModal()));
     qs("#btn-cuenta-print")?.addEventListener("click", () => printEstadoCuenta(_cuentaData));
+    qs("#btn-cuenta-excel")?.addEventListener("click", async () => {
+      const idc = _cuentaData?.cliente?.idCliente;
+      if (!idc) { toast("Abre primero el estado de cuenta de un cliente.", 3000); return; }
+      try {
+        showLoading(true);
+        await API.clienteEstadoCuentaDescargar({ idCliente: idc, archivo: `estado-cuenta-${idc}.csv` });
+        toast("Estado de cuenta descargado (Excel/CSV).");
+      } catch (e) { toast(e.message || String(e), 4500); }
+      finally { showLoading(false); }
+    });
     // Buscador de cliente en el modal de deuda manual (solo admin elige; repartidor llega con cliente fijo)
     const dmInp = qs("#dm-cliente"), dmSug = qs("#dm-suggestions");
     if (dmInp && dmSug && !dmInp.dataset.bound) {

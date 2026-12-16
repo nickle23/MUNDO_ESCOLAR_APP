@@ -222,6 +222,61 @@ export async function clienteEstadoCuenta(params) {
   };
 }
 
+// ===== CSV del estado de cuenta de UN cliente (para Excel): eventos con saldo corrido + todos sus movimientos =====
+function csvEscV(v) {
+  const s = String(v ?? '');
+  return /[";\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+function fmtFechaHoraLimaV(v) {
+  if (!v) return '';
+  const d = v instanceof Date ? v : new Date(v);
+  if (isNaN(d)) return String(v);
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).formatToParts(d);
+  const g = t => (parts.find(p => p.type === t) || {}).value || '';
+  return `${g('day')}-${g('month')}-${g('year')} ${g('hour')}:${g('minute')}:${g('second')}`;
+}
+function fmtDMY(iso) {
+  const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : String(iso || '-');
+}
+export async function clienteEstadoCuentaCSV(params) {
+  const data = await clienteEstadoCuenta(params);
+  if (data.sinPermiso) throw new Error('No tienes permiso para ver deudas.');
+  if (!data.cliente) throw new Error('Cliente no encontrado.');
+  const cli = data.cliente;
+  const dinero = (v) => round2(toNum(v)).toFixed(2).replace('.', ',');
+  const tipoLbl = (t) => ({ PAGO_ENTREGA: 'Pago de pedido', COBRO_DEUDA: 'Abono de deuda', DEUDA_MANUAL: 'Deuda registrada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', CARGA_AUTOVENTA: 'Carga de autoventa', AUTOVENTA: 'Venta de autoventa', USUARIO_GUARDADO: 'Usuario guardado', USUARIO_DESCONECTADO: 'Usuario desconectado', CLIENTE_GUARDADO: 'Cliente guardado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_GUARDADO: 'Vendedor guardado' }[String(t || '').toUpperCase()] || String(t || ''));
+  const resLbl = (r) => ({ PAGO_COMPLETO: 'Pago completo', PAGO_PARCIAL_GENERA_DEUDA: 'Pago parcial (genera deuda)', CANCELA_DEUDA: 'Deuda cancelada', ABONO_DEUDA: 'Abono a deuda', DEUDA_REGISTRADA: 'Deuda registrada', VENTA_AUTOVENTA: 'Venta registrada', VENTA_ANULADA: 'Venta anulada', CARGA_GUARDADA: 'Carga guardada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', USUARIO_CREADO: 'Usuario creado', USUARIO_ACTUALIZADO: 'Usuario actualizado', DESCONEXION_FORZADA: 'Desconexión forzada', CLIENTE_CREADO: 'Cliente creado', CLIENTE_ACTUALIZADO: 'Cliente actualizado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_CREADO: 'Vendedor creado', VENDEDOR_ACTUALIZADO: 'Vendedor actualizado' }[String(r || '').toUpperCase()] || String(r || ''));
+  const L = [];
+  const fila = (arr) => L.push(arr.map(csvEscV).join(';'));
+  fila(['ESTADO DE CUENTA DEL CLIENTE', '', '', '', '', '', '', '', '', '']);
+  fila(['Cliente', cli.nombre || '', '', '', '', '', '', '', '', '']);
+  fila(['ID Cliente', cli.idCliente || '', '', '', '', '', '', '', '', '']);
+  fila(['Dirección', cli.direccion || '', '', '', '', '', '', '', '', '']);
+  fila(['Zona', cli.zona || '', '', '', '', '', '', '', '', '']);
+  fila(['Teléfono', cli.telefono || '', '', '', '', '', '', '', '', '']);
+  fila(['Vendedor', cli.vendedorNombre || '', '', '', '', '', '', '', '', '']);
+  fila(['Saldo pendiente actual (S/)', dinero(data.saldoActual), '', '', '', '', '', '', '', '']);
+  fila(['', '', '', '', '', '', '', '', '', '']);
+  fila(['N°', 'Fecha y hora', 'Concepto', 'Deuda', 'Ruta', 'Detalle', 'Monto (S/)', 'Saldo (S/)', 'Usuario', 'Observación']);
+  (data.eventos || []).forEach((e, i) => {
+    const detalle = e.tipo === 'ABONO' ? `Ef ${dinero(e.efectivo)} · Ya ${dinero(e.yape)} · Tr ${dinero(e.transferencia)}` : (e.vencimiento ? `Vence: ${fmtDMY(e.vencimiento)}` : '-');
+    fila([i + 1, fmtFechaHoraLimaV(e.fechaHora), e.tipo === 'DEUDA' ? 'Deuda generada' : 'Abono de deuda', e.idDeuda || '', e.idRuta || '', detalle, dinero(e.monto), dinero(e.saldoResultante), e.usuario || '', e.observacion || '']);
+  });
+  fila(['', '', 'TOTALES DEL PERIODO', '', '', '', '', '', '', '']);
+  fila(['', '', 'Total generado', '', '', '', dinero(data.totales?.generado), '', '', '']);
+  fila(['', '', 'Total abonado', '', '', '', dinero(data.totales?.abonado), '', '', '']);
+  fila(['', '', 'Saldo pendiente actual', '', '', '', dinero(data.saldoActual), '', '', '']);
+  fila(['', '', '', '', '', '', '', '', '', '']);
+  fila(['MOVIMIENTOS DEL CLIENTE', '', '', '', '', '', '', '', '', '']);
+  fila(['N°', 'Fecha y hora', 'Tipo', 'Resultado', 'Ruta', 'Entrega', 'Deuda', 'Monto aplicado (S/)', 'Usuario', 'Observación']);
+  const movs = (data.movimientos || []).slice(0, 5000);
+  movs.forEach((m, i) => {
+    fila([i + 1, fmtFechaHoraLimaV(m.fechaHora), tipoLbl(m.tipo), resLbl(m.resultado), m.idRuta || '', m.idEntrega || '', m.idDeuda || '', dinero(m.montoAplicado), m.usuario || '', m.observacion || '']);
+  });
+  return { csv: '﻿' + L.join('\r\n'), nombre: `estado-cuenta-${cli.idCliente || 'cliente'}-${todayISO()}.csv`, filas: (data.eventos || []).length };
+}
+
 export async function cobrarDeudas(payload) {
   const user = await requireAuth(payload);
   if (!user.puedeCobrarDeudas) throw new Error('No tienes autorización para cobrar deudas. Solicita autorización al administrador.');

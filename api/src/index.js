@@ -5,7 +5,7 @@ import { ok, fail } from './utils.js';
 import { requireAuth, loginUser, logoutUser, reportarUbicacion } from './services/auth.js';
 import { getRouteToday, listRoutes, listRouteDates, getRouteById } from './services/routes.js';
 import { saveEntrega, finalizarRuta } from './services/saveEntrega.js';
-import { getClientDebts, listDeudores, cobrarDeudas, registrarDeudaManual, clienteEstadoCuenta } from './services/debts.js';
+import { getClientDebts, listDeudores, cobrarDeudas, registrarDeudaManual, clienteEstadoCuenta, clienteEstadoCuentaCSV } from './services/debts.js';
 import { adminSaveCargaAutoventa, registrarVentaAutoventa, anularVentaAutoventa } from './services/autoventa.js';
 import { adminDashboard, adminListRutas, adminRouteDetail, adminDeudas, adminMovimientos, adminListUsuarios, adminSaveUsuario, adminKickUsuario, adminListClientes, adminSaveCliente, adminDeleteCliente, adminDeleteRuta, adminReopenRuta, adminCreateRuta, adminUpdateRuta, adminAddEntrega, adminDeleteEntrega, adminReorderEntregas, adminFinalizarRuta, adminListVendedores, adminSaveVendedor, adminBackup, adminRestore, adminPresencia, adminBackupListar, adminBackupCrear, adminBackupArchivo, adminMovimientosCSV } from './services/admin.js';
 
@@ -13,7 +13,7 @@ dotenv.config();
 if (!process.env.TZ) process.env.TZ = 'America/Lima';
 
 // Debe coincidir con APP_VERSION en js/app.js y con CACHE en sw.js (subir los tres juntos en cada release)
-const APP_VERSION = 'v131';
+const APP_VERSION = 'v132';
 
 const app = express();
 app.disable('x-powered-by');
@@ -148,6 +148,13 @@ app.all('/api', async (req, res) => {
       const f = await adminBackupArchivo(params);
       if (authFailures.has(ip)) authFailures.delete(ip);
       return res.download(f.ruta, f.nombre);
+    }
+    if (action === 'clienteEstadoCuentaDescargar') {
+      const r = await clienteEstadoCuentaCSV(params);
+      if (authFailures.has(ip)) authFailures.delete(ip);
+      res.setHeader('Content-Disposition', `attachment; filename="${r.nombre}"`);
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      return res.send(r.csv);
     }
     if (action === 'adminMovimientosDescargar') {
       const r = await adminMovimientosCSV(params);
