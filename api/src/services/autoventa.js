@@ -128,6 +128,7 @@ export async function adminSaveCargaAutoventa(params) {
         await rq.query('INSERT INTO dbo.CARGA_AUTOVENTA (ID_CARGA,ID_RUTA,PRODUCTO,CANTIDAD,PRECIO_UNITARIO,CANTIDAD_VENDIDA) VALUES (@idCarga,@idRuta,@producto,@cantidad,@precio,0)');
       }
     }
+    await registrarMovimientoTx(tx, { tipo: 'CARGA_AUTOVENTA', idCliente: null, clienteNombre: '', idRuta, idEntrega: '', idDeuda: '', montoAplicado: 0, efectivo: 0, yape: 0, transferencia: 0, resultado: 'CARGA_GUARDADA', vencimientoNuevo: '', usuario: user.nombre || user.id, observacion: 'Carga de autoventa guardada: ' + preparados.map(p => `${p.producto} x${p.cantidad}@S/${p.precio.toFixed(2)}`).join(' · ') });
     await tx.commit();
   } catch (e) {
     try { await tx.rollback(); } catch (_) {}

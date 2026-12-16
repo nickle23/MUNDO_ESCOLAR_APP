@@ -1,7 +1,24 @@
 ﻿import { getPool, sql } from '../db.js';
 import { requireAuth } from './auth.js';
 import { toNum, round2, toDateStr, todayISO, parseAgregados, calcAgregadosTotals } from '../utils.js';
-import { actualizarSaldoClienteTx } from './debts.js';
+import { actualizarSaldoClienteTx, registrarMovimientoTx } from './debts.js';
+
+// Registro de auditoria en MOVIMIENTOS para acciones sueltas (sin transaccion abierta): nunca lanza, no bloquea la operacion principal
+async function logMovSuelto(pool, user, data) {
+  const tx = new sql.Transaction(pool);
+  try {
+    await tx.begin();
+    await registrarMovimientoTx(tx, {
+      tipo: data.tipo, idCliente: data.idCliente || null, clienteNombre: data.clienteNombre || '', idRuta: data.idRuta || '', idEntrega: data.idEntrega || '', idDeuda: data.idDeuda || '',
+      montoAplicado: data.montoAplicado || 0, efectivo: data.efectivo || 0, yape: data.yape || 0, transferencia: data.transferencia || 0,
+      resultado: data.resultado || '', vencimientoNuevo: '', usuario: user.nombre || user.id, observacion: data.observacion || ''
+    });
+    await tx.commit();
+  } catch (e) {
+    try { await tx.rollback(); } catch (_) {}
+    console.warn('[mov-log]', e.message);
+  }
+}
 import { exportarTablas, crearBackupJSON, listarBackups, resolverArchivoBackup } from './backup.js';
 import { getAutoventaRuta } from './autoventa.js';
 
@@ -249,6 +266,49 @@ export async function adminMovimientos(params) {
   })) };
 }
 // ===== ADMIN: USUARIOS =====
+// Descarga CSV de movimientos por rango de fechas (fechas del negocio, America/Lima)
+function csvEsc(v) {
+  const s = String(v ?? '');
+  return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+function fmtFechaHoraLima(v) {
+  if (!v) return '';
+  const d = v instanceof Date ? v : new Date(v);
+  if (isNaN(d)) return String(v);
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).formatToParts(d);
+  const g = t => (parts.find(p => p.type === t) || {}).value || '';
+  return `${g('day')}-${g('month')}-${g('year')} ${g('hour')}:${g('minute')}:${g('second')}`;
+}
+export async function adminMovimientosCSV(params) {
+  const user = await requireAuth(params);
+  requireAdmin(user);
+  const pool = await getPool();
+  const desde = toDateStr(params.desde) || todayISO();
+  const hasta = toDateStr(params.hasta) || desde;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(desde) || !/^\d{4}-\d{2}-\d{2}$/.test(hasta)) throw new Error('Fechas inválidas para descargar movimientos.');
+  if (hasta < desde) throw new Error('La fecha hasta no puede ser anterior a la fecha desde.');
+  const dias = Math.round((new Date(hasta + 'T12:00:00Z') - new Date(desde + 'T12:00:00Z')) / 86400000);
+  if (dias > 366) throw new Error('El rango máximo de descarga es de 366 días. Divide el periodo en partes.');
+  const ini = new Date(desde + 'T00:00:00-05:00');
+  const fin = new Date(hasta + 'T00:00:00-05:00');
+  fin.setUTCDate(fin.getUTCDate() + 1);
+  const q = await pool.request()
+    .input('ini', sql.DateTime, ini)
+    .input('fin', sql.DateTime, fin)
+    .query(`SELECT ID_MOVIMIENTO, FECHA_HORA, TIPO, RESULTADO, ID_CLIENTE, CLIENTE_NOMBRE, ID_RUTA, ID_ENTREGA, ID_DEUDA, MONTO_APLICADO, EFECTIVO, YAPE, TRANSFERENCIA, USUARIO, OBSERVACION
+            FROM dbo.MOVIMIENTOS WHERE FECHA_HORA >= @ini AND FECHA_HORA < @fin ORDER BY FECHA_HORA ASC, ID_MOVIMIENTO ASC`);
+  const head = ['Fecha y hora', 'Tipo', 'Resultado', 'ID Cliente', 'Cliente', 'Ruta', 'Entrega', 'Deuda', 'Monto aplicado (S/)', 'Efectivo (S/)', 'Yape (S/)', 'Transferencia (S/)', 'Usuario', 'Observacion'];
+  const lines = [head.map(csvEsc).join(',')];
+  for (const m of q.recordset) {
+    lines.push([
+      fmtFechaHoraLima(m.FECHA_HORA), m.TIPO || '', m.RESULTADO || '', m.ID_CLIENTE || '', m.CLIENTE_NOMBRE || '', m.ID_RUTA || '', m.ID_ENTREGA || '', m.ID_DEUDA || '',
+      round2(toNum(m.MONTO_APLICADO)).toFixed(2), round2(toNum(m.EFECTIVO)).toFixed(2), round2(toNum(m.YAPE)).toFixed(2), round2(toNum(m.TRANSFERENCIA)).toFixed(2),
+      m.USUARIO || '', m.OBSERVACION || ''
+    ].map(csvEsc).join(','));
+  }
+  return { csv: '﻿' + lines.join('\r\n'), nombre: `movimientos-${desde}-a-${hasta}.csv`, filas: q.recordset.length };
+}
+
 export async function adminListUsuarios(params) {
   const user = await requireAuth(params);
   requireAdmin(user);
@@ -300,6 +360,7 @@ export async function adminKickUsuario(params) {
     const has = (await pool.request().query("SELECT OBJECT_ID('dbo.SESIONES_USUARIO','U') AS o")).recordset[0]?.o != null;
     if (has) await pool.request().input('id', sql.NVarChar(50), idUsuario).query('UPDATE dbo.SESIONES_USUARIO SET ACTIVA=0 WHERE ID_USUARIO=@id AND ACTIVA=1');
   } catch (e) {}
+  await logMovSuelto(pool, user, { tipo: 'USUARIO_DESCONECTADO', resultado: 'DESCONEXION_FORZADA', observacion: `Administrador desconecto forzadamente al usuario ${idUsuario}` });
   return { ok: true, idUsuario };
 }
 
@@ -369,6 +430,7 @@ export async function adminSaveUsuario(params) {
       await pool.request().input('id', sql.NVarChar(50), idUsuario).query('UPDATE dbo.SESIONES_USUARIO SET ACTIVA=0 WHERE ID_USUARIO=@id AND ACTIVA=1');
     }
   } catch (e) {}
+  await logMovSuelto(pool, user, { tipo: 'USUARIO_GUARDADO', resultado: exists.recordset[0] ? 'USUARIO_ACTUALIZADO' : 'USUARIO_CREADO', observacion: `Usuario ${idUsuario} (${rol}) ${activo ? 'activo' : 'INACTIVO'}${(!!exists.recordset[0] && String(exists.recordset[0].PIN_ACTUAL || '') !== pinUsuario) ? ' · PIN cambiado (sesiones cerradas)' : ''}${!activo ? ' · sesiones cerradas' : ''}` });
   return { ok:true, idUsuario };
 }
 
@@ -461,6 +523,7 @@ export async function adminSaveVendedor(params) {
   if (hasCumple) req.input('cumple', sql.Date, fechaCumpleanos);
   if (ex.recordset[0]) await req.query(`UPDATE dbo.VENDEDORES SET NOMBRE=@nombre, TELEFONO=@tel${hasTel?', TELEFONOS_JSON=@tels':''}${hasDir?', DIRECCION=@dir':''}${hasDirs?', DIRECCIONES_JSON=@dirs':''}${hasCumple?', FECHA_CUMPLEANOS=@cumple':''}, ACTIVO=@activo, NOTAS=@notas, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_VENDEDOR=@id`);
   else await req.query(`INSERT INTO dbo.VENDEDORES (ID_VENDEDOR,NOMBRE,TELEFONO${hasTel?',TELEFONOS_JSON':''}${hasDir?',DIRECCION':''}${hasDirs?',DIRECCIONES_JSON':''}${hasCumple?',FECHA_CUMPLEANOS':''},ACTIVO,NOTAS) VALUES (@id,@nombre,@tel${hasTel?',@tels':''}${hasDir?',@dir':''}${hasDirs?',@dirs':''}${hasCumple?',@cumple':''},@activo,@notas)`);
+  await logMovSuelto(pool, user, { tipo: 'VENDEDOR_GUARDADO', resultado: ex.recordset[0] ? 'VENDEDOR_ACTUALIZADO' : 'VENDEDOR_CREADO', observacion: `Vendedor ${idVendedor} (${nombre}) ${activo ? 'activo' : 'inactivo'}` });
   return { ok: true, idVendedor };
 }
 
@@ -541,6 +604,7 @@ export async function adminSaveCliente(params) {
   } else {
     await req.query(`INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION${hasZona?',ZONA':''},TELEFONO${hasTel?',TELEFONOS_JSON':''}${hasDirs?',DIRECCIONES_JSON':''}${hasCumple?',FECHA_CUMPLEANOS':''}${hasVend?',ID_VENDEDOR':''},NOTAS,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir${hasZona?',@zona':''},@tel${hasTel?',@tels':''}${hasDirs?',@dirs':''}${hasCumple?',@cumple':''}${hasVend?',@idVendedor':''},@notas,@activo,CAST(SYSDATETIME() AS DATE),0)`);
   }
+  await logMovSuelto(pool, user, { tipo: 'CLIENTE_GUARDADO', idCliente, clienteNombre: nombre, resultado: exists.recordset[0] ? 'CLIENTE_ACTUALIZADO' : 'CLIENTE_CREADO', observacion: `Cliente ${idCliente} (${nombre}) ${activo ? 'activo' : 'inactivo'}` });
   return { ok: true, idCliente };
 }
 
@@ -707,6 +771,8 @@ export async function adminCreateRuta(params) {
       await rqAv.query('INSERT INTO dbo.CARGA_AUTOVENTA (ID_CARGA,ID_RUTA,PRODUCTO,CANTIDAD,PRECIO_UNITARIO,CANTIDAD_VENDIDA) VALUES (@idCarga,@idRuta,@producto,@cantidad,@precio,0)');
     }
 
+    await registrarMovimientoTx(tx, { tipo: 'RUTA_CREADA', idCliente: null, clienteNombre: '', idRuta, idEntrega: '', idDeuda: '', montoAplicado: round2(prepared.reduce((a, e) => a + toNum(e.monto), 0)), efectivo: 0, yape: 0, transferencia: 0, resultado: 'RUTA_CREADA', vencimientoNuevo: '', usuario: user.nombre || user.id, observacion: `Ruta creada para ${conductorFinal}: ${prepared.length} pedido(s)` + (avItems.filter(x => cleanStr(x?.producto, 200)).length ? ` · Autoventa: ${avItems.filter(x => cleanStr(x?.producto, 200)).length} producto(s)` : '') });
+
     await tx.commit();
     return { ok: true, idRuta, totalEntregas: prepared.length, warning: rutaWarning };
   } catch (err) {
@@ -754,6 +820,7 @@ export async function adminUpdateRuta(params) {
     .input('idUsuario', sql.NVarChar(50), idUsuarioFinal)
     .input('hoja', sql.NVarChar(150), hojaNueva)
     .query(`UPDATE dbo.INDICE_RUTAS SET FECHA=@fecha, ID_USUARIO=@idUsuario, CONDUCTOR=@conductor, HOJA=@hoja, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA=@idRuta`);
+  await logMovSuelto(pool, user, { tipo: 'RUTA_EDITADA', idRuta, resultado: 'RUTA_EDITADA', observacion: `Ruta ${idRuta} editada: fecha ${toDateStr(cur.FECHA)} → ${fechaNueva} · repartidor ${cur.CONDUCTOR || '-'} → ${conductorFinal} · hoja ${cleanStr(cur.HOJA, 150) || '-'} → ${hojaNueva}` });
   return { ok: true, idRuta, fecha: fechaNueva, idUsuario: idUsuarioFinal, conductor: conductorFinal, hoja: hojaNueva, warning };
 }
 
@@ -849,6 +916,7 @@ export async function adminAddEntrega(params) {
        VALUES (@idEntrega,@idRuta,@rowNum,@direccion,@cliente,@idCliente,@totB,@totMont,@montoCobrar,@vend,@obs,@agregados,@estado${valsSoloAdd})`);
   await pool.request().input('idRuta', sql.NVarChar(100), idRuta)
     .query('UPDATE dbo.INDICE_RUTAS SET TOTAL_ENTREGAS=(SELECT COUNT(*) FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta), ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA=@idRuta');
+  await logMovSuelto(pool, user, { tipo: 'PEDIDO_AGREGADO', idCliente: idCliente || null, clienteNombre: clienteNombre || '', idRuta, idEntrega, montoAplicado: round2(toNum(monto)), resultado: 'PEDIDO_AGREGADO', observacion: `Pedido agregado a ruta ${idRuta}: ${clienteNombre || ''} · ${round2(toNum(totB))} bultos · S/ ${round2(toNum(monto)).toFixed(2)}` });
   return { ok: true, idRuta, idEntrega };
 }
 
@@ -860,7 +928,7 @@ export async function adminDeleteEntrega(params) {
   if (!idRuta || !idEntrega) throw new Error('Faltan idRuta/idEntrega.');
   const pool = await getPool();
   const er = await pool.request().input('idRuta', sql.NVarChar(100), idRuta).input('idEntrega', sql.NVarChar(100), idEntrega)
-    .query('SELECT TOP 1 ID_ENTREGA, TOTAL_PAGADO_HOY, COBRO_DEUDA_ANTERIOR, DEUDA_GENERADA_HOY, ESTADO_ENTREGA FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta AND ID_ENTREGA=@idEntrega');
+    .query('SELECT TOP 1 ID_ENTREGA, ID_CLIENTE, CLIENTE, MONTO_COBRAR, TOT_B, TOTAL_PAGADO_HOY, COBRO_DEUDA_ANTERIOR, DEUDA_GENERADA_HOY, ESTADO_ENTREGA FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta AND ID_ENTREGA=@idEntrega');
   const ent = er.recordset[0];
   if (!ent) throw new Error('Pedido no encontrado.');
   const paid = round2(toNum(ent.TOTAL_PAGADO_HOY) + toNum(ent.COBRO_DEUDA_ANTERIOR));
@@ -875,7 +943,8 @@ export async function adminDeleteEntrega(params) {
   try {
     const rq = new sql.Request(tx);
     rq.input('idRuta', sql.NVarChar(100), idRuta).input('idEntrega', sql.NVarChar(100), idEntrega);
-    await rq.query('DELETE FROM dbo.MOVIMIENTOS WHERE ID_ENTREGA=@idEntrega');
+    // Los movimientos NO se borran nunca (historial inalterable): se registra la eliminacion del pedido como movimiento mas
+    await registrarMovimientoTx(tx, { tipo: 'PEDIDO_ELIMINADO', idCliente: String(ent.ID_CLIENTE || '') || null, clienteNombre: ent.CLIENTE || '', idRuta, idEntrega, idDeuda: '', montoAplicado: 0, efectivo: 0, yape: 0, transferencia: 0, resultado: 'PEDIDO_ELIMINADO', vencimientoNuevo: '', usuario: user.nombre || user.id, observacion: `Pedido eliminado: ${ent.CLIENTE || ''} · ${round2(toNum(ent.TOT_B))} bultos · S/ ${round2(toNum(ent.MONTO_COBRAR)).toFixed(2)}` });
     await rq.query('DELETE FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta AND ID_ENTREGA=@idEntrega');
     await rq.query(`WITH t AS (SELECT ID_ENTREGA, ROW_NUMBER() OVER (ORDER BY ISNULL(ROW_NUM,999999), ID_ENTREGA) AS rn FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta)
             UPDATE e SET ROW_NUM=t.rn FROM dbo.ENTREGAS e JOIN t ON t.ID_ENTREGA=e.ID_ENTREGA WHERE e.ID_RUTA=@idRuta`);
@@ -903,6 +972,7 @@ export async function adminReopenRuta(params) {
   if (estado !== 'FINALIZADA' && estado !== 'CERRADA') return { ok: true, idRuta, estado: route.ESTADO || 'ABIERTA', yaAbierta: true };
   await pool.request().input('idRuta', sql.NVarChar(100), idRuta)
     .query("UPDATE dbo.INDICE_RUTAS SET ESTADO='ABIERTA', ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA=@idRuta");
+  await logMovSuelto(pool, user, { tipo: 'RUTA_REABRIDA', idRuta, resultado: 'RUTA_REABRIDA', observacion: `Ruta ${idRuta} reabierta (vuelve a ABIERTA)` });
   return { ok: true, idRuta, estado: 'ABIERTA' };
 }
 
@@ -946,12 +1016,16 @@ export async function adminDeleteRuta(params) {
       `SELECT DISTINCT ID_CLIENTE AS id FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta AND ID_CLIENTE IS NOT NULL
        UNION SELECT DISTINCT ID_CLIENTE AS id FROM dbo.DEUDAS WHERE ID_RUTA_ORIGEN=@idRuta`);
     const clientes = cli.recordset.map(x => String(x.id || '').trim()).filter(Boolean);
+    // Snapshot previo al borrado para el registro inalterable de eliminacion (los movimientos de la ruta SE CONSERVAN)
+    const snapR = await new sql.Request(tx).input('idRuta', sql.NVarChar(100), idRuta).query(`SELECT COUNT(*) AS nEnt, ISNULL(SUM(ISNULL(TOTAL_PAGADO_HOY,0)+ISNULL(COBRO_DEUDA_ANTERIOR,0)),0) AS totPagado FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta`);
+    const snapD = await new sql.Request(tx).input('idRuta', sql.NVarChar(100), idRuta).query(`SELECT COUNT(*) AS nDeu, ISNULL(SUM(SALDO_PENDIENTE),0) AS totDeu FROM dbo.DEUDAS WHERE ID_RUTA_ORIGEN=@idRuta AND UPPER(ESTADO)<>'ANULADA'`);
+    let avVendido = 0;
+    try { const avR = await new sql.Request(tx).input('idRuta', sql.NVarChar(100), idRuta).query(`SELECT ISNULL(SUM(MONTO),0) AS tot FROM dbo.VENTAS_AUTOVENTA WHERE ID_RUTA=@idRuta AND ESTADO<>'ANULADA'`); avVendido = round2(toNum(avR.recordset[0]?.tot)); } catch (e) {}
+    const sEnt = snapR.recordset[0] || {}; const sDeu = snapD.recordset[0] || {};
+    await registrarMovimientoTx(tx, { tipo: 'RUTA_ELIMINADA', idCliente: null, clienteNombre: '', idRuta, idEntrega: '', idDeuda: '', montoAplicado: round2(toNum(sEnt.totPagado) + avVendido), efectivo: 0, yape: 0, transferencia: 0, resultado: 'RUTA_ELIMINADA', vencimientoNuevo: '', usuario: user.nombre || user.id, observacion: `Eliminación forzada de ruta ${idRuta} (${toDateStr(route.FECHA)} · ${route.CONDUCTOR || ''}): ${sEnt.nEnt || 0} pedidos, pagado S/ ${round2(toNum(sEnt.totPagado)).toFixed(2)}, autoventa S/ ${avVendido.toFixed(2)}, deudas anuladas ${sDeu.nDeu || 0} (S/ ${round2(toNum(sDeu.totDeu)).toFixed(2)})` });
     await new sql.Request(tx).input('idRuta', sql.NVarChar(100), idRuta)
       .query(`UPDATE dbo.DEUDAS SET SALDO_PENDIENTE=0, ESTADO='ANULADA', OBSERVACION=ISNULL(OBSERVACION,'') + ' | Anulada por eliminación de la ruta ' + @idRuta, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA_ORIGEN=@idRuta AND UPPER(ESTADO)<>'ANULADA'`);
-    const hayMovs = (await new sql.Request(tx).query("SELECT OBJECT_ID('dbo.MOVIMIENTOS','U') AS o")).recordset[0]?.o != null;
-    if (hayMovs) {
-      await new sql.Request(tx).input('idRuta', sql.NVarChar(100), idRuta).query('DELETE FROM dbo.MOVIMIENTOS WHERE ID_RUTA=@idRuta');
-    }
+    try { await new sql.Request(tx).input('idRuta', sql.NVarChar(100), idRuta).query('DELETE FROM dbo.CARGA_AUTOVENTA WHERE ID_RUTA=@idRuta'); } catch (e) {}
     await new sql.Request(tx).input('idRuta', sql.NVarChar(100), idRuta).query('DELETE FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta');
     await new sql.Request(tx).input('idRuta', sql.NVarChar(100), idRuta).query('DELETE FROM dbo.INDICE_RUTAS WHERE ID_RUTA=@idRuta');
     for (const idc of clientes) { try { await actualizarSaldoClienteTx(tx, idc); } catch {} }
@@ -982,7 +1056,16 @@ export async function adminDeleteCliente(params) {
     const rr = await pool.request().input('id', sql.NVarChar(50), idCliente).query(c.q);
     if (Number(rr.recordset[0]?.c || 0) > 0) throw new Error(`No se puede eliminar: ${c.msg}. Puedes desactivarlo.`);
   }
-  await pool.request().input('id', sql.NVarChar(50), idCliente).query('DELETE FROM dbo.CLIENTES WHERE ID_CLIENTE=@id');
+  const txDelCli = new sql.Transaction(pool);
+  await txDelCli.begin();
+  try {
+    await registrarMovimientoTx(txDelCli, { tipo: 'CLIENTE_ELIMINADO', idCliente, clienteNombre: cli.NOMBRE || '', idRuta: '', idEntrega: '', idDeuda: '', montoAplicado: 0, efectivo: 0, yape: 0, transferencia: 0, resultado: 'CLIENTE_ELIMINADO', vencimientoNuevo: '', usuario: user.nombre || user.id, observacion: `Cliente eliminado: ${idCliente} (${cli.NOMBRE || ''})` });
+    await new sql.Request(txDelCli).input('id', sql.NVarChar(50), idCliente).query('DELETE FROM dbo.CLIENTES WHERE ID_CLIENTE=@id');
+    await txDelCli.commit();
+  } catch (e) {
+    try { await txDelCli.rollback(); } catch (_) {}
+    throw e;
+  }
   return { ok: true, idCliente, nombre: cli.NOMBRE || '' };
 }
 
@@ -1026,8 +1109,35 @@ export async function adminFinalizarRuta(params) {
   if (!route) throw new Error('Ruta no encontrada.');
   if (String(route.ESTADO || '').toUpperCase() === 'ANULADA') throw new Error('La ruta está anulada.');
   if (String(route.ESTADO || '').toUpperCase() === 'FINALIZADA') return { ok: true, ruta: { idRuta, estado: 'FINALIZADA', yaFinalizada: true } };
-  await pool.request().input('idRuta', sql.NVarChar(100), idRuta).query("UPDATE dbo.INDICE_RUTAS SET ESTADO='FINALIZADA', ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA=@idRuta");
-  return { ok: true, ruta: { idRuta, estado: 'FINALIZADA' } };
+  const totR = await pool.request().input('idRuta', sql.NVarChar(100), idRuta).query(`
+    SELECT ISNULL(SUM(EFECTIVO),0) AS EF, ISNULL(SUM(YAPE),0) AS YA, ISNULL(SUM(TRANSFERENCIA),0) AS TR,
+           ISNULL(SUM(ISNULL(TOTAL_PAGADO_HOY,0)+ISNULL(COBRO_DEUDA_ANTERIOR,0)),0) AS TOT, COUNT(*) AS N,
+           ISNULL(SUM(COBRO_DEUDA_EFECTIVO),0) AS CEF, ISNULL(SUM(COBRO_DEUDA_YAPE),0) AS CYA, ISNULL(SUM(COBRO_DEUDA_TRANSFERENCIA),0) AS CTR
+    FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta`);
+  let avTot = { EF: 0, YA: 0, TR: 0, TOT: 0 };
+  try {
+    const avR = await pool.request().input('idRuta', sql.NVarChar(100), idRuta).query(`SELECT ISNULL(SUM(EFECTIVO),0) AS EF, ISNULL(SUM(YAPE),0) AS YA, ISNULL(SUM(TRANSFERENCIA),0) AS TR, ISNULL(SUM(MONTO),0) AS TOT FROM dbo.VENTAS_AUTOVENTA WHERE ID_RUTA=@idRuta AND ESTADO<>'ANULADA'`);
+    avTot = avR.recordset[0] || avTot;
+  } catch (e) {}
+  const tF = totR.recordset[0] || {};
+  const montoFinal = round2(toNum(tF.TOT) + toNum(avTot.TOT));
+  const txFin = new sql.Transaction(pool);
+  await txFin.begin();
+  try {
+    await new sql.Request(txFin).input('idRuta', sql.NVarChar(100), idRuta).query("UPDATE dbo.INDICE_RUTAS SET ESTADO='FINALIZADA', ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA=@idRuta");
+    await registrarMovimientoTx(txFin, {
+      tipo: 'RUTA_FINALIZADA', idCliente: null, clienteNombre: '', idRuta, idEntrega: '', idDeuda: '',
+      montoAplicado: montoFinal,
+      efectivo: round2(toNum(tF.EF) + toNum(tF.CEF) + toNum(avTot.EF)), yape: round2(toNum(tF.YA) + toNum(tF.CYA) + toNum(avTot.YA)), transferencia: round2(toNum(tF.TR) + toNum(tF.CTR) + toNum(avTot.TR)),
+      resultado: 'RUTA_FINALIZADA', vencimientoNuevo: '', usuario: user.nombre || user.id,
+      observacion: `Ruta finalizada: ${tF.N || 0} pedidos · Autoventa S/ ${round2(toNum(avTot.TOT)).toFixed(2)}`
+    });
+    await txFin.commit();
+  } catch (e) {
+    try { await txFin.rollback(); } catch (_) {}
+    throw e;
+  }
+  return { ok: true, ruta: { idRuta, estado: 'FINALIZADA' }, totalRecaudado: montoFinal };
 }
 
 // ===== ADMIN: RESPALDOS =====
@@ -1082,6 +1192,8 @@ export async function adminRestore(params) {
   const tx = new sql.Transaction(pool);
   await tx.begin();
   try {
+    // Unica via autorizada para borrar movimientos: contexto de sesion solo durante la restauracion confirmada
+    await new sql.Request(tx).query("EXEC sp_set_session_context N'ME_PERMITIR_BORRADO_MOVIMIENTOS', '1'");
     for (const t of BACKUP_ORDEN_BORRADO) {
       const has = (await new sql.Request(tx).query(`SELECT OBJECT_ID('dbo.${t}','U') AS o`)).recordset[0]?.o != null;
       if (has) await new sql.Request(tx).query(`DELETE FROM dbo.${t}`);

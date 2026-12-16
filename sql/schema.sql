@@ -277,4 +277,9 @@ BEGIN
 END
 GO
 
+/* Historial inalterable: los movimientos no se pueden borrar (solo la restauracion confirmada, via contexto de sesion) */
+IF OBJECT_ID('dbo.TRG_MOVIMIENTOS_SIN_BORRAR', 'TR') IS NULL
+  EXEC('CREATE TRIGGER dbo.TRG_MOVIMIENTOS_SIN_BORRAR ON dbo.MOVIMIENTOS INSTEAD OF DELETE AS BEGIN IF SESSION_CONTEXT(N''ME_PERMITIR_BORRADO_MOVIMIENTOS'') = N''1'' BEGIN DELETE FROM dbo.MOVIMIENTOS FROM dbo.MOVIMIENTOS m INNER JOIN deleted d ON d.ID_MOVIMIENTO = m.ID_MOVIMIENTO; END ELSE BEGIN RAISERROR(''Los movimientos son inalterables: no se pueden borrar registros del historial.'', 16, 1); END END');
+GO
+
 PRINT 'Schema MUNDO_ESCOLAR listo.';

@@ -85,11 +85,12 @@
   // Descarga de archivos del servidor (respaldos JSON/.bak): POST autenticado que devuelve el archivo binario
   async function descargarArchivo(action, payload = {}) {
     const base = getApiUrl();
-    let token = "";
-    try { const sess = JSON.parse(localStorage.getItem("me_session") || "null"); token = (sess && (sess.token || (sess.usuario && sess.usuario.token))) || ""; } catch (e) {}
-    const res = await fetchWithTimeout(base, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ action, ...payload, token }) }, 60000);
+    let token = "", pinSesion = "";
+    try { const sess = JSON.parse(localStorage.getItem("me_session") || "null"); token = (sess && (sess.token || (sess.usuario && sess.usuario.token))) || ""; pinSesion = (sess && sess.pin) || ""; } catch (e) {}
+    const res = await fetchWithTimeout(base, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ action, ...payload, token, pin: pinSesion }) }, 60000);
     const disp = String(res.headers.get("content-disposition") || "");
-    if (!res.ok || !disp.includes("attachment")) {
+    const ctDl = String(res.headers.get("content-type") || "");
+    if (!res.ok || (!disp.includes("attachment") && !ctDl.includes("text/csv") && !ctDl.includes("octet-stream"))) {
       let msg = "No se pudo descargar el archivo.";
       try { const j = await res.json(); msg = (j && j.error) || msg; } catch (e) {}
       throw new Error(msg);
@@ -133,6 +134,7 @@
     adminBackupListar: (data) => request("adminBackupListar", data),
     adminBackupCrear: (data) => request("adminBackupCrear", data),
     adminBackupDescargar: (archivo) => descargarArchivo("adminBackupDescargar", { archivo }),
+    adminMovimientosDescargar: (data) => descargarArchivo("adminMovimientosDescargar", data),
     adminRestore: (data) => request("adminRestore", data),
     adminListClientes: (params) => request("adminListClientes", params),
     adminSaveCliente: (data) => request("adminSaveCliente", data),

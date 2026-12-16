@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v124"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v125"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -3454,6 +3454,21 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     ensurePhoneRows("adm-v-tels",[]); ensurePhoneRows("adm-c-tels",[]); ensurePhoneRows("adm-u-tels",[]);
     ensureAddressRows("adm-v-dirs",[]); ensureAddressRows("adm-c-dirs",[]); ensureAddressRows("adm-u-dirs",[]);
     const btnPrintDeudores = qs("#btn-print-deudores"); if (btnPrintDeudores) btnPrintDeudores.addEventListener("click", () => { const d = state.admin?.deudas || []; if (!d.length) { toast("No hay deudas cargadas para imprimir. Abre Deudas/Mov. y espera que carguen.", 3500); return; } printDeudoresReport(d); });
+    const movDesde = qs("#mov-desde"), movHasta = qs("#mov-hasta");
+    if (movDesde && !movDesde.value) movDesde.value = todayISO();
+    if (movHasta && !movHasta.value) movHasta.value = todayISO();
+    qs("#btn-mov-descargar")?.addEventListener("click", async () => {
+      const desde = movDesde?.value || todayISO();
+      const hasta = movHasta?.value || desde;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(desde) || !/^\d{4}-\d{2}-\d{2}$/.test(hasta)) { toast("Selecciona las fechas desde y hasta.", 3500); return; }
+      if (hasta < desde) { toast("La fecha hasta no puede ser anterior a la fecha desde.", 3500); return; }
+      try {
+        showLoading(true);
+        await API.adminMovimientosDescargar({ desde, hasta, archivo: `movimientos-${desde}-a-${hasta}.csv` });
+        toast("Movimientos descargados.");
+      } catch (e) { toast(e.message || String(e), 4500); }
+      finally { showLoading(false); }
+    });
     // Accesos delegados: estado de cuenta (Clientes/Deudores) y deuda manual desde Deudores
     document.addEventListener("click", async (ev) => {
       const bv = ev.target.closest("[data-av-vender]");

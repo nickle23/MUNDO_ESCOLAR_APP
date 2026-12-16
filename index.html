@@ -267,7 +267,15 @@
           <input id="adm-deudas-q" type="search" placeholder="🔎 Buscar deudor por cliente, ID, vendedor o zona…" />
           <div id="admin-deudas" class="list mt"></div>
         </div>
-        <div class="card"><h3>Movimientos recientes</h3><input id="adm-movs-q" type="search" placeholder="🔎 Buscar movimiento por cliente, tipo, usuario o ruta…" style="margin-bottom:10px" /><div id="admin-movs" class="list"></div></div>
+        <div class="card"><h3>Movimientos recientes</h3>
+          <div class="grid3" style="align-items:end;margin-bottom:10px">
+            <div><label for="mov-desde">Desde</label><input id="mov-desde" type="date"></div>
+            <div><label for="mov-hasta">Hasta</label><input id="mov-hasta" type="date"></div>
+            <div><button id="btn-mov-descargar" class="btn btn-primary btn-block" type="button">⬇ Descargar movimientos (CSV)</button></div>
+          </div>
+          <input id="adm-movs-q" type="search" placeholder="🔎 Buscar movimiento por cliente, tipo, usuario o ruta…" style="margin-bottom:10px" /><div id="admin-movs" class="list"></div>
+          <p class="muted small" style="margin-top:8px">El historial completo del periodo (incluye eliminaciones y acciones del personal) se descarga en CSV para Excel. Los movimientos son inalterables: no se pueden borrar.</p>
+        </div>
       </div>
 
       <div id="admin-sec-vendedores" class="admin-section hidden">
