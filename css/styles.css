@@ -1,11 +1,11 @@
 ﻿:root {
-  /* Light theme - SAP Fiori style: neutral surfaces, flat borders, SAP blue accent */
-  --bg: #f4f5f6;
-  --bg-subtle: #eceff1;
-  --card: #ffffff;
-  --text: #32363a;
-  --text-strong: #1d2d3d;
-  --muted: #6a6d70;
+  /* Light theme - SAP Fiori style, suave para la vista: grises calidos, sin blanco puro */
+  --bg: #e9eae7;
+  --bg-subtle: #e0e2de;
+  --card: #fafaf8;
+  --text: #33373a;
+  --text-strong: #23282c;
+  --muted: #6d7276;
   --primary: #0a6ed1;
   --primary-dark: #0854a0;
   --primary-soft: #e8f2fb;
@@ -16,9 +16,9 @@
   --warning: #925f00;
   --warning-soft: #fbf0d9;
   --info-soft: #e8f2fb;
-  --border: #d5d8da;
-  --border-strong: #a8adb0;
-  --input-bg: #ffffff;
+  --border: #cfd3cf;
+  --border-strong: #a3aaa3;
+  --input-bg: #fcfcfa;
   --focus: rgba(10, 110, 209, 0.22);
   --radius: 4px;
   --shadow: 0 1px 2px rgba(0,0,0,0.06);
@@ -94,7 +94,7 @@ textarea { resize: vertical; min-height: 64px; }
 .check input { width: 16px; height: 16px; min-height: 16px; padding: 0; }
 
 /* Buttons */
-.btn { border: 1px solid var(--border-strong); border-radius: var(--radius); padding: 8px 14px; font-size: 13px; font-weight: 600; cursor: pointer; background: #ffffff; color: var(--text-strong); line-height: 1.3; }
+.btn { border: 1px solid var(--border-strong); border-radius: var(--radius); padding: 8px 14px; font-size: 13px; font-weight: 600; cursor: pointer; background: var(--card); color: var(--text-strong); line-height: 1.3; }
 .btn:hover:not(:disabled) { background: #eff3f6; }
 .btn:disabled { opacity: 0.55; cursor: default; }
 .btn-primary { background: var(--primary); color: #ffffff; border-color: var(--primary); }
@@ -186,7 +186,7 @@ textarea { resize: vertical; min-height: 64px; }
 .admin-table.admin-route-table-compact td { white-space: normal; overflow-wrap: anywhere; }
 .admin-table .muted { color: #4f6478; }
 .admin-table th, .admin-table td { border-bottom:1px solid var(--border); padding:8px 10px; text-align:left; vertical-align:top; color: var(--text); word-break:break-word; }
-.admin-table th { font-size:11px; color:#5a6165; text-transform:uppercase; letter-spacing:.03em; background:#f2f4f5; position:sticky; top:0; font-weight: 600; border-bottom: 1px solid var(--border-strong); white-space:nowrap; z-index: 1; }
+.admin-table th { font-size:11px; color:#5f666a; text-transform:uppercase; letter-spacing:.03em; background:#eceeed; position:sticky; top:0; font-weight: 600; border-bottom: 1px solid var(--border-strong); white-space:nowrap; z-index: 1; }
 .admin-table tbody tr:hover { background: #f3f8fd; }
 .admin-table td strong { font-size:12px; color: var(--text-strong); }
 .admin-table td .item-actions { margin-top:0; justify-content:flex-start; flex-wrap:wrap; gap:4px; }
@@ -222,7 +222,7 @@ textarea { resize: vertical; min-height: 64px; }
 .debt-pay input { max-width: 140px; }
 .empty { text-align: center; color: var(--muted); padding: 24px 16px; background: var(--card); border: 1px dashed var(--border-strong); border-radius: var(--radius); font-weight: 600; }
 .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: #1d2d3e; color: #fff; padding: 10px 16px; border-radius: var(--radius); font-size: 13px; z-index: 120; max-width: calc(100% - 24px); box-shadow: 0 2px 8px rgba(0,0,0,.25); font-weight: 600; }
-.loading { position: fixed; inset: 0; background: rgba(244,245,246,0.85); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; z-index: 110; font-weight: 600; font-size: 13px; color: var(--text-strong); }
+.loading { position: fixed; inset: 0; background: rgba(233,234,231,0.88); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; z-index: 110; font-weight: 600; font-size: 13px; color: var(--text-strong); }
 .spinner { width: 32px; height: 32px; border: 3px solid #ccd1d4; border-top-color: var(--primary); border-radius: 50%; animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
@@ -619,6 +619,13 @@ body.dark *::-webkit-scrollbar-thumb { background: #5a6165; border: 2px solid tr
 
 /* Palabras largas de la interfaz: guion al partir (nunca corte seco a mitad de palabra) */
 .btn, .admin-nav-btn, .route-nav-btn, th, .totals-cell .k, .cal-dow, h1, h2, h3, h4 { hyphens: auto; }
+
+/* Detalles finos de accesibilidad */
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+::selection { background: rgba(10, 110, 209, 0.22); }
+@media (prefers-reduced-motion: reduce) {
+  .spinner, .sp-spin { animation-duration: 2.2s; }
+}
 
 /* ===== Escritorio: ocupar todo el ancho, sin huecos ni columnas vacias ===== */
 .route-hoja-cell { grid-column: span 2; }
