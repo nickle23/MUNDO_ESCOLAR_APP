@@ -19,7 +19,12 @@ async function logMovSuelto(pool, user, data) {
     console.warn('[mov-log]', e.message);
   }
 }
-import { exportarTablas, crearBackupJSON, listarBackups, resolverArchivoBackup } from './backup.js';
+import { exportarTablas, crearBackupJSON, listarBackups, resolverArchivoBackup, backupNativoDir } from './backup.js';
+import fs from 'fs';
+import path from 'path';
+import os from 'os';
+import { execFile } from 'child_process';
+import { fileURLToPath } from 'url';
 import { getAutoventaRuta } from './autoventa.js';
 
 function requireAdmin(user) {
@@ -313,7 +318,7 @@ export async function adminMovimientosCSV(params) {
     .input('fin', sql.DateTime, fin)
     .query(`SELECT ID_MOVIMIENTO, FECHA_HORA, TIPO, RESULTADO, ID_CLIENTE, CLIENTE_NOMBRE, ID_RUTA, ID_ENTREGA, ID_DEUDA, MONTO_APLICADO, EFECTIVO, YAPE, TRANSFERENCIA, USUARIO, OBSERVACION
             FROM dbo.MOVIMIENTOS WHERE FECHA_HORA >= @ini AND FECHA_HORA < @fin ORDER BY FECHA_HORA ASC, ID_MOVIMIENTO ASC`);
-  const tipoLblCsv = (t) => ({ PAGO_ENTREGA: 'Pago de pedido', COBRO_DEUDA: 'Abono de deuda', DEUDA_MANUAL: 'Deuda registrada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', CARGA_AUTOVENTA: 'Carga de autoventa', AUTOVENTA: 'Venta de autoventa', USUARIO_GUARDADO: 'Usuario guardado', USUARIO_DESCONECTADO: 'Usuario desconectado', CLIENTE_GUARDADO: 'Cliente guardado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_GUARDADO: 'Vendedor guardado' }[String(t || '').toUpperCase()] || String(t || ''));
+  const tipoLblCsv = (t) => ({ PAGO_ENTREGA: 'Pago de pedido', COBRO_DEUDA: 'Abono de deuda', DEUDA_MANUAL: 'Deuda registrada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', CARGA_AUTOVENTA: 'Carga de autoventa', AUTOVENTA: 'Venta de autoventa', USUARIO_GUARDADO: 'Usuario guardado', USUARIO_DESCONECTADO: 'Usuario desconectado', CLIENTE_GUARDADO: 'Cliente guardado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_GUARDADO: 'Vendedor guardado', SISTEMA_REINICIADO: 'Sistema reiniciado' }[String(t || '').toUpperCase()] || String(t || ''));
   const resLblCsv = (r) => ({ PAGO_COMPLETO: 'Pago completo', PAGO_PARCIAL_GENERA_DEUDA: 'Pago parcial (genera deuda)', CANCELA_DEUDA: 'Deuda cancelada', ABONO_DEUDA: 'Abono a deuda', DEUDA_REGISTRADA: 'Deuda registrada', VENTA_AUTOVENTA: 'Venta registrada', VENTA_ANULADA: 'Venta anulada', CARGA_GUARDADA: 'Carga guardada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', USUARIO_CREADO: 'Usuario creado', USUARIO_ACTUALIZADO: 'Usuario actualizado', DESCONEXION_FORZADA: 'Desconexión forzada', CLIENTE_CREADO: 'Cliente creado', CLIENTE_ACTUALIZADO: 'Cliente actualizado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_CREADO: 'Vendedor creado', VENDEDOR_ACTUALIZADO: 'Vendedor actualizado' }[String(r || '').toUpperCase()] || String(r || ''));
   const dineroCsv = (v) => round2(toNum(v)).toFixed(2).replace('.', ',');
   const head = ['N°', 'Fecha y hora', 'Tipo', 'Resultado', 'Cliente', 'ID Cliente', 'Ruta', 'Entrega', 'Deuda', 'Monto aplicado (S/)', 'Efectivo (S/)', 'Yape (S/)', 'Transferencia (S/)', 'Usuario', 'Observación'];
@@ -1267,6 +1272,126 @@ export async function adminRestore(params) {
     throw e;
   }
   return { ok: true, restaurado: true };
+}
+
+// ===== SOLO ADMIN MAESTRO: reinicio limpio del sistema y paquete completo de emergencia =====
+async function assertMaestroVerificado(pool, user) {
+  if (!user.esAdminMaestro) throw new Error('Solo el admin maestro puede ejecutar esta acción.');
+  const r = await pool.request().input('id', sql.NVarChar(50), String(user.id || '')).query("SELECT TOP 1 ES_ADMIN_MAESTRO FROM dbo.USUARIOS WHERE ID_USUARIO=@id");
+  if (!r.recordset[0] || Number(r.recordset[0].ES_ADMIN_MAESTRO || 0) !== 1) throw new Error('Solo el admin maestro puede ejecutar esta acción.');
+}
+
+// Reinicia el sistema a cero (nuevo año / fin de pruebas): conserva unicamente la cuenta del admin maestro.
+// Antes de borrar crea un respaldo JSON previo en el servidor y lo deja como primer movimiento del historial nuevo.
+export async function adminResetSistema(params) {
+  const user = await requireAuth(params);
+  requireAdmin(user);
+  const pool = await getPool();
+  await assertMaestroVerificado(pool, user);
+  const confirmPin = cleanStr(params.confirmPin ?? params.password ?? params.contrasena, 50);
+  if (!confirmPin) throw new Error('Ingresa tu contraseña para reiniciar el sistema.');
+  const pr = await pool.request().input('id', sql.NVarChar(50), user.id).query('SELECT TOP 1 PIN FROM dbo.USUARIOS WHERE ID_USUARIO=@id AND ACTIVO=1');
+  if (!pr.recordset[0] || String(pr.recordset[0].PIN || '') !== confirmPin) throw new Error('Contraseña incorrecta. No se reinició nada.');
+  let respaldoPrevio = '';
+  try { const rb = await crearBackupJSON({ generadoPor: 'previo-reinicio-' + user.id }); respaldoPrevio = rb.archivo || ''; } catch (e) {}
+  const maestroRes = await pool.request().input('id', sql.NVarChar(50), String(user.id)).query('SELECT * FROM dbo.USUARIOS WHERE ID_USUARIO=@id');
+  const maestroRow = maestroRes.recordset[0];
+  if (!maestroRow) throw new Error('No se encontró tu cuenta maestra. No se reinició nada.');
+  const tx = new sql.Transaction(pool);
+  await tx.begin();
+  try {
+    await new sql.Request(tx).query("EXEC sp_set_session_context N'ME_PERMITIR_BORRADO_MOVIMIENTOS', '1'");
+    for (const t of BACKUP_ORDEN_BORRADO) {
+      const has = (await new sql.Request(tx).query(`SELECT OBJECT_ID('dbo.${t}','U') AS o`)).recordset[0]?.o != null;
+      if (has) await new sql.Request(tx).query(`DELETE FROM dbo.${t}`);
+    }
+    const colsSet = new Set((await pool.request().query("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA='dbo' AND TABLE_NAME='USUARIOS'")).recordset.map(x => String(x.COLUMN_NAME)));
+    const colList = Object.keys(maestroRow).filter(c => colsSet.has(c));
+    const rq = new sql.Request(tx);
+    colList.forEach((c, i) => rq.input('v' + i, maestroRow[c] === undefined ? null : maestroRow[c]));
+    await rq.query(`INSERT INTO dbo.USUARIOS (${colList.join(',')}) VALUES (${colList.map((c, i) => '@v' + i).join(',')})`);
+    await registrarMovimientoTx(tx, { tipo: 'SISTEMA_REINICIADO', idCliente: null, clienteNombre: '', idRuta: '', idEntrega: '', idDeuda: '', montoAplicado: 0, efectivo: 0, yape: 0, transferencia: 0, resultado: 'SISTEMA_REINICIADO', vencimientoNuevo: '', usuario: maestroRow.NOMBRE || user.id, observacion: 'Sistema reiniciado por el admin maestro. Respaldo previo en el servidor: ' + (respaldoPrevio || 'no disponible') });
+    await tx.commit();
+  } catch (e) {
+    try { await tx.rollback(); } catch (_) {}
+    throw e;
+  }
+  return { ok: true, reiniciado: true, respaldoPrevio };
+}
+
+// Paquete completo de emergencia para el admin maestro: codigo de la app + datos (JSON y .bak nativo) + configuracion + guia de restauracion
+export async function adminSistemaCompleto(params) {
+  const user = await requireAuth(params);
+  requireAdmin(user);
+  const pool = await getPool();
+  await assertMaestroVerificado(pool, user);
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const stageRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'me-sistema-'));
+  const stage = path.join(stageRoot, 'sistema');
+  const appDir = path.join(stage, 'app'); const bdDir = path.join(stage, 'bd'); const cfgDir = path.join(stage, 'config'); const ngDir = path.join(stage, 'nginx');
+  [appDir, bdDir, cfgDir, ngDir].forEach(d => fs.mkdirSync(d, { recursive: true }));
+  const appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+  const excluir = (s) => !['node_modules', '.git', 'backups'].some(seg => s.split(path.sep).includes(seg));
+  const copiar = (rel, destRel) => {
+    const src = path.join(appRoot, rel); const dst = path.join(stage, destRel);
+    if (!fs.existsSync(src)) return;
+    if (fs.statSync(src).isDirectory()) fs.cpSync(src, dst, { recursive: true, filter: excluir });
+    else fs.copyFileSync(src, dst);
+  };
+  ['index.html', 'sw.js', 'manifest.json'].forEach(f => copiar(f, path.join('app', f)));
+  ['css', 'js', 'icons', 'sql'].forEach(d => copiar(d, path.join('app', d)));
+  copiar('api', path.join('app', 'api'));
+  const envSrc = path.join(appRoot, 'api', '.env');
+  if (fs.existsSync(envSrc)) { try { fs.copyFileSync(envSrc, path.join(cfgDir, 'api.env.REAL.txt')); } catch (e) {} }
+  // Bloques nginx de la app (para recrear el servidor tal cual)
+  try {
+    const dirsNg = ['/etc/nginx/conf.d', '/etc/nginx/sites-enabled'];
+    for (const dn of dirsNg) {
+      if (!fs.existsSync(dn)) continue;
+      for (const f of fs.readdirSync(dn)) {
+        try {
+          const fp = path.join(dn, f);
+          if (!fs.statSync(fp).isFile()) continue;
+          const contenido = fs.readFileSync(fp, 'utf8');
+          if (contenido.includes('mundo_escolar') || contenido.includes('77.216.245.160')) fs.copyFileSync(fp, path.join(ngDir, f));
+        } catch (e) {}
+      }
+    }
+  } catch (e) {}
+  const datos = await exportarTablas(pool, 'sistema-completo-' + user.id);
+  fs.writeFileSync(path.join(bdDir, 'respaldo-datos.json'), JSON.stringify(datos));
+  try {
+    const nlist = listarBackups();
+    const bak = nlist.nativos && nlist.nativos[0];
+    if (bak) fs.copyFileSync(path.join(backupNativoDir(), bak.archivo), path.join(bdDir, 'respaldo-nativo.bak'));
+  } catch (e) {}
+  const leeme = [
+    'MUNDO ESCOLAR - PAQUETE COMPLETO DE EMERGENCIA',
+    'Generado: ' + new Date().toISOString() + '  |  De uso exclusivo del admin maestro. Guardar en USB/disco externo seguro.',
+    '',
+    'CONTENIDO',
+    '- app/        Codigo completo del sistema (panel web + API).',
+    '- bd/respaldo-datos.json   Respaldo de datos del momento de la descarga.',
+    '- bd/respaldo-nativo.bak   Copia nativa de SQL Server (si existia al descargar).',
+    '- config/api.env.REAL.txt  Variables de entorno reales del servidor (credenciales: tratar como secreto).',
+    '- nginx/      Bloques de nginx de la app, si se encontraron.',
+    '',
+    'RESTAURACION EN UN SERVIDOR NUEVO (resumen)',
+    '1) Instalar SQL Server y Node.js. Crear la base de datos MUNDO_ESCOLAR.',
+    '2) Restaurar bd/respaldo-nativo.bak con RESTORE DATABASE, o importar bd/respaldo-datos.json desde el panel (Respaldos > Restaurar) tras levantar la app.',
+    '3) Copiar app/ a la ruta elegida; en app/api ejecutar: npm install',
+    '4) Colocar config/api.env.REAL.txt como app/api/.env (o crear el .env con esas mismas claves).',
+    '5) Levantar la API con PM2 (pm2 start src/index.js --name mundo-escolar-api) y publicar app/ con nginx usando los bloques de nginx/.',
+    '6) Abrir la app e ingresar con el PIN del admin maestro.',
+    '',
+    'El esquema de la base tambien esta en app/sql/schema.sql por si se crea la base desde cero.'
+  ].join('\n');
+  fs.writeFileSync(path.join(stage, 'LEEME-RESTAURACION.txt'), leeme);
+  const nombre = `mundo-escolar-SISTEMA-COMPLETO-${stamp}.tar.gz`;
+  const outPath = path.join(os.tmpdir(), nombre);
+  await new Promise((resolve, reject) => execFile('tar', ['-czf', outPath, '-C', stageRoot, 'sistema'], (err) => err ? reject(new Error('No se pudo comprimir el sistema: ' + err.message)) : resolve()));
+  try { fs.rmSync(stageRoot, { recursive: true, force: true }); } catch (e) {}
+  return { ruta: outPath, nombre };
 }
 
 

@@ -1,4 +1,5 @@
 ﻿import express from 'express';
+import fs from 'fs';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import { ok, fail } from './utils.js';
@@ -7,13 +8,13 @@ import { getRouteToday, listRoutes, listRouteDates, getRouteById } from './servi
 import { saveEntrega, finalizarRuta } from './services/saveEntrega.js';
 import { getClientDebts, listDeudores, cobrarDeudas, registrarDeudaManual, clienteEstadoCuenta, clienteEstadoCuentaCSV } from './services/debts.js';
 import { adminSaveCargaAutoventa, registrarVentaAutoventa, anularVentaAutoventa, buscarClientes } from './services/autoventa.js';
-import { adminDashboard, adminListRutas, adminRouteDetail, adminDeudas, adminMovimientos, adminListUsuarios, adminSaveUsuario, adminKickUsuario, adminListClientes, adminSaveCliente, adminDeleteCliente, adminDeleteRuta, adminReopenRuta, adminCreateRuta, adminUpdateRuta, adminAddEntrega, adminDeleteEntrega, adminReorderEntregas, adminFinalizarRuta, adminListVendedores, adminSaveVendedor, adminBackup, adminRestore, adminPresencia, adminBackupListar, adminBackupCrear, adminBackupArchivo, adminMovimientosCSV } from './services/admin.js';
+import { adminDashboard, adminListRutas, adminRouteDetail, adminDeudas, adminMovimientos, adminListUsuarios, adminSaveUsuario, adminKickUsuario, adminListClientes, adminSaveCliente, adminDeleteCliente, adminDeleteRuta, adminReopenRuta, adminCreateRuta, adminUpdateRuta, adminAddEntrega, adminDeleteEntrega, adminReorderEntregas, adminFinalizarRuta, adminListVendedores, adminSaveVendedor, adminBackup, adminRestore, adminPresencia, adminBackupListar, adminBackupCrear, adminBackupArchivo, adminMovimientosCSV, adminResetSistema, adminSistemaCompleto } from './services/admin.js';
 
 dotenv.config();
 if (!process.env.TZ) process.env.TZ = 'America/Lima';
 
 // Debe coincidir con APP_VERSION en js/app.js y con CACHE en sw.js (subir los tres juntos en cada release)
-const APP_VERSION = 'v142';
+const APP_VERSION = 'v143';
 
 const app = express();
 app.disable('x-powered-by');
@@ -128,6 +129,7 @@ async function dispatch(action, params) {
     case 'adminBackupCrear': return await adminBackupCrear(params);
     case 'adminPresencia': return await adminPresencia(params);
     case 'adminRestore': return await adminRestore(params);
+    case 'adminResetSistema': return await adminResetSistema(params);
     default: throw new Error('Acción no soportada: ' + action);
   }
 }
@@ -145,6 +147,11 @@ app.all('/api', async (req, res) => {
     params._ua = String(req.headers['user-agent'] || '');
     const action = params.action;
     if (!action) return res.status(400).json(fail('Acción no especificada.'));
+    if (action === 'adminSistemaCompleto') {
+      const f = await adminSistemaCompleto(params);
+      if (authFailures.has(ip)) authFailures.delete(ip);
+      return res.download(f.ruta, f.nombre, () => { try { fs.unlinkSync(f.ruta); } catch (e) {} });
+    }
     if (action === 'adminBackupDescargar') {
       const f = await adminBackupArchivo(params);
       if (authFailures.has(ip)) authFailures.delete(ip);

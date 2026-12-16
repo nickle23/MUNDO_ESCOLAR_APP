@@ -760,6 +760,14 @@
         </div>
         <input type="file" id="backup-file-input" accept=".json,application/json" class="hidden" />
         <div id="admin-backup-msg" class="msg"></div>
+        <div id="maestro-zone" class="hidden" style="border:1px solid var(--border-strong);border-radius:var(--radius);padding:12px;margin-top:14px">
+          <h4 style="margin:0 0 6px">Zona del admin maestro</h4>
+          <p class="muted small" style="margin:0 0 10px">Solo visible para tu cuenta maestra. El paquete completo comprimido (código + datos + configuración + guía de restauración) es para guardarlo en tu USB o disco externo ante una emergencia. Reiniciar deja el sistema limpio conservando únicamente tu cuenta maestra, y guarda antes un respaldo previo en el servidor.</p>
+          <div class="item-actions" style="margin:0">
+            <button id="btn-maestro-sistema" class="btn btn-primary" type="button">Descargar sistema completo (.tar.gz)</button>
+            <button id="btn-maestro-reset" class="btn btn-danger" type="button">Reiniciar sistema (borrar todo)</button>
+          </div>
+        </div>
         <div id="admin-backup-list" class="muted small" style="margin-top:10px">Cargando respaldos del servidor…</div>
       </div>
     </div>

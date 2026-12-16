@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v142"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v143"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -1467,6 +1467,7 @@
   function closeCalModal() { hideLayer("cal-modal"); }
   function openBackupModal() {
     showLayer("backup-modal");
+    const mz = qs("#maestro-zone"); if (mz) mz.classList.toggle("hidden", !state.session?.usuario?.esAdminMaestro);
     const body = qs("#backup-modal .modal-body"); if (body) body.scrollTop = 0;
     loadBackupList(true);
   }
@@ -3043,7 +3044,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       state.admin.movimientos = movs;
       if (!box) return;
       if (!movs.length) { box.innerHTML = `<div class="empty card" style="margin:0">Sin movimientos.</div>`; return; }
-      const tipoLbl = (t) => ({ PAGO_ENTREGA: 'Pago de pedido', COBRO_DEUDA: 'Abono de deuda', DEUDA_MANUAL: 'Deuda registrada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', CARGA_AUTOVENTA: 'Carga de autoventa', AUTOVENTA: 'Venta de autoventa', USUARIO_GUARDADO: 'Usuario guardado', USUARIO_DESCONECTADO: 'Usuario desconectado', CLIENTE_GUARDADO: 'Cliente guardado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_GUARDADO: 'Vendedor guardado' }[String(t || '').toUpperCase()] || String(t || 'Movimiento'));
+      const tipoLbl = (t) => ({ PAGO_ENTREGA: 'Pago de pedido', COBRO_DEUDA: 'Abono de deuda', DEUDA_MANUAL: 'Deuda registrada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', CARGA_AUTOVENTA: 'Carga de autoventa', AUTOVENTA: 'Venta de autoventa', USUARIO_GUARDADO: 'Usuario guardado', USUARIO_DESCONECTADO: 'Usuario desconectado', CLIENTE_GUARDADO: 'Cliente guardado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_GUARDADO: 'Vendedor guardado', SISTEMA_REINICIADO: 'Sistema reiniciado' }[String(t || '').toUpperCase()] || String(t || 'Movimiento'));
       const resLbl = (r) => ({ PAGO_COMPLETO: 'Pago completo', PAGO_PARCIAL_GENERA_DEUDA: 'Pago parcial (genera deuda)', CANCELA_DEUDA: 'Deuda cancelada', ABONO_DEUDA: 'Abono a deuda', DEUDA_REGISTRADA: 'Deuda registrada', VENTA_AUTOVENTA: 'Venta registrada', VENTA_ANULADA: 'Venta anulada', CARGA_GUARDADA: 'Carga guardada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', USUARIO_CREADO: 'Usuario creado', USUARIO_ACTUALIZADO: 'Usuario actualizado', DESCONEXION_FORZADA: 'Desconexión forzada', CLIENTE_CREADO: 'Cliente creado', CLIENTE_ACTUALIZADO: 'Cliente actualizado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_CREADO: 'Vendedor creado', VENDEDOR_ACTUALIZADO: 'Vendedor actualizado' }[String(r || '').toUpperCase()] || String(r || '-'));
       box.innerHTML = movs.map(m => `
         <div class="item">
@@ -3713,6 +3714,32 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(() => URL.revokeObjectURL(a.href), 3000);
         if (msg) { msg.textContent = "Respaldo descargado correctamente."; msg.className = "msg ok"; }
+      } catch (e) { if (msg) { msg.textContent = e.message || String(e); msg.className = "msg err"; } }
+      finally { showLoading(false); }
+    });
+    qs("#btn-maestro-sistema")?.addEventListener("click", async () => {
+      const msg = qs("#admin-backup-msg");
+      try {
+        if (msg) { msg.textContent = "Armando el sistema completo (código + datos + configuración)..."; msg.className = "msg muted"; }
+        showLoading(true);
+        await API.adminSistemaCompleto({ archivo: `mundo-escolar-SISTEMA-COMPLETO-${todayISO()}.tar.gz` });
+        if (msg) { msg.textContent = "Sistema completo descargado. Guárdalo en tu USB o disco externo en un lugar seguro."; msg.className = "msg ok"; }
+        toast("Sistema completo descargado.");
+      } catch (e) { if (msg) { msg.textContent = e.message || String(e); msg.className = "msg err"; } }
+      finally { showLoading(false); }
+    });
+    qs("#btn-maestro-reset")?.addEventListener("click", async () => {
+      if (!confirm("REINICIAR EL SISTEMA: se borrarán TODOS los registros (usuarios excepto tu cuenta maestra, clientes, rutas, pedidos, deudas, movimientos, sesiones y autoventa). Antes se creará un respaldo previo en el servidor. ¿Continuar?")) return;
+      const pin = await openPinConfirm({ title: "Reiniciar sistema", text: "Esto dejará el sistema LIMPIO, como el primer día, conservando únicamente tu cuenta de admin maestro.\n\nSe creará automáticamente un respaldo previo en el servidor antes de borrar. Esta acción no se puede deshacer.\n\nIngresa tu contraseña para continuar.", okLabel: "Sí, reiniciar todo" });
+      if (!pin) return;
+      const msg = qs("#admin-backup-msg");
+      try {
+        if (msg) { msg.textContent = "Reiniciando el sistema..."; msg.className = "msg muted"; }
+        showLoading(true);
+        const res = await API.adminResetSistema({ pin: state.session.pin, confirmPin: pin });
+        if (!res || !res.ok) throw new Error(res?.error || "No se pudo reiniciar el sistema.");
+        toast(`Sistema reiniciado y limpio. Respaldo previo: ${res.respaldoPrevio || "—"}. Inicia sesión nuevamente.`, 5000);
+        setTimeout(() => logout(), 1200);
       } catch (e) { if (msg) { msg.textContent = e.message || String(e); msg.className = "msg err"; } }
       finally { showLoading(false); }
     });

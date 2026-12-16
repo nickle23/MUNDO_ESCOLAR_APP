@@ -137,6 +137,8 @@
     adminBackupDescargar: (archivo) => descargarArchivo("adminBackupDescargar", { archivo }),
     adminMovimientosDescargar: (data) => descargarArchivo("adminMovimientosDescargar", data),
     adminRestore: (data) => request("adminRestore", data),
+    adminResetSistema: (data) => request("adminResetSistema", data),
+    adminSistemaCompleto: (data) => descargarArchivo("adminSistemaCompleto", data),
     adminListClientes: (params) => request("adminListClientes", params),
     adminSaveCliente: (data) => request("adminSaveCliente", data),
     adminDeleteCliente: (data) => request("adminDeleteCliente", data),
