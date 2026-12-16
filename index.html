@@ -252,7 +252,7 @@
 
       <div id="admin-sec-deudas" class="admin-section hidden">
         <div class="card">
-          <div class="detail-head"><div><h3 style="margin:0">Deudas pendientes</h3><p class="muted small" style="margin:4px 0 0">Cliente, vendedor, dirección y saldo pendiente.</p></div><button class="btn btn-light" id="btn-print-deudores" type="button">Imprimir deudores</button></div>
+          <div class="detail-head"><div><h3 style="margin:0">Deudas pendientes</h3><p class="muted small" style="margin:4px 0 0">Cliente, vendedor, dirección y saldo pendiente.</p></div><div class="item-actions" style="margin-top:0"><button class="btn btn-primary" id="btn-admin-deuda-manual" type="button">＋ Registrar deuda anterior</button><button class="btn btn-light" id="btn-print-deudores" type="button">Imprimir deudores</button></div></div>
           <input id="adm-deudas-q" type="search" placeholder="🔎 Buscar deudor por cliente, ID, vendedor o zona…" />
           <div id="admin-deudas" class="list mt"></div>
         </div>
@@ -577,6 +577,11 @@
                       <input id="cd-transferencia" type="number" step="0.01" min="0" inputmode="decimal" />
                     </div>
                   </div>
+                  <div class="mt">
+                    <label for="cd-sindeuda-monto">Cobrar monto <strong>sin deuda registrada</strong> (S/)</label>
+                    <input id="cd-sindeuda-monto" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0.00" />
+                    <p class="muted small" style="margin-top:4px">Si el cliente paga algo que no figura como deuda, ingrésalo aquí: se registra y se cobra en el acto, con su movimiento en su historial.</p>
+                  </div>
                   <div class="calc mt">
                     <div>Total a abonar: <strong id="calc-deuda-seleccionado">S/ 0.00</strong></div>
                     <div>Total ingresado: <strong id="calc-cobro-deuda">S/ 0.00</strong></div>
@@ -648,6 +653,55 @@
             <div id="save-msg" class="msg"></div>
           </div>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Registrar deuda anterior (modal) -->
+  <div id="deuda-modal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-deuda-close></div>
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="deuda-modal-title">
+      <div class="modal-head">
+        <div class="modal-head-text">
+          <h3 id="deuda-modal-title" class="modal-title">Registrar deuda anterior</h3>
+          <p id="deuda-modal-sub" class="modal-subtitle">Para saldos que aun no estan en el sistema (papel, acuerdos previos…)</p>
+        </div>
+        <button type="button" class="btn-back" data-deuda-close aria-label="Cerrar">&times; Cerrar</button>
+      </div>
+      <div class="modal-body">
+        <div class="grid2">
+          <div><label>Cliente *</label><div class="ar-search-wrap"><input id="dm-cliente" placeholder="Escribe el nombre del cliente…" autocomplete="off"><div id="dm-suggestions" class="ar-suggestions hidden"></div></div></div>
+          <div><label>ID Cliente</label><input id="dm-idcliente" readonly placeholder="Se asigna al elegir"></div>
+          <div><label>Monto de la deuda (S/) *</label><input id="dm-monto" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0.00"></div>
+          <div><label>Observación</label><input id="dm-obs" placeholder="Opcional (ej.: saldo anterior en papel)"></div>
+          <div><label>Fecha de origen</label><input id="dm-fecha-origen" type="date"></div>
+          <div><label>Fecha de vencimiento</label><input id="dm-fecha-vence" type="date"></div>
+        </div>
+        <p class="muted small" style="margin-top:10px">La deuda quedará pendiente del cliente y podrá cobrarse como cualquier otra (pedido solo cobro o abono). Todo queda registrado con su movimiento y usuario.</p>
+        <div id="dm-msg" class="msg"></div>
+      </div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-light" data-deuda-close>Cancelar</button>
+        <button type="button" class="btn btn-primary" id="dm-save">Registrar deuda</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Estado de cuenta del cliente (modal) -->
+  <div id="cuenta-modal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-cuenta-close></div>
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="cuenta-modal-title">
+      <div class="modal-head">
+        <div class="modal-head-text">
+          <h3 id="cuenta-modal-title" class="modal-title">Estado de cuenta</h3>
+          <p id="cuenta-modal-sub" class="modal-subtitle">Deudas y abonos del cliente, en orden cronologico</p>
+        </div>
+        <button type="button" class="btn-back" data-cuenta-close aria-label="Cerrar">&times; Cerrar</button>
+      </div>
+      <div class="modal-body"><div id="cuenta-body"><span class="muted">Cargando…</span></div></div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-light" data-cuenta-close>Volver</button>
+        <button type="button" class="btn btn-primary" id="btn-cuenta-print">🖨 Imprimir estado de cuenta</button>
       </div>
     </div>
   </div>

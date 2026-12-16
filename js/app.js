@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v121"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v122"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -663,6 +663,9 @@
 
     // Campos de cobro deudas
     qsa(".cd-monto").forEach(i => i.disabled = !canDebt);
+    setDis("cd-sindeuda-monto", !canDebt);
+    const sdEl = qs("#cd-sindeuda-monto");
+    if (sdEl && !sdEl.dataset.calcBound) { sdEl.dataset.calcBound = "1"; sdEl.addEventListener("input", () => updateCalcs()); }
     setDis("cd-efectivo", !canDebt); setDis("cd-yape", !canDebt); setDis("cd-transferencia", !canDebt); setDis("cd-recibido", !canDebt);
 
     // Admin agregados
@@ -706,6 +709,7 @@
     const cdy=qs("#cd-yape"); if(cdy) cdy.value = e.cobroDeudaYape || "";
     const cdt=qs("#cd-transferencia"); if(cdt) cdt.value = e.cobroDeudaTransferencia || "";
     const cdr=qs("#cd-recibido"); if(cdr) cdr.value = "";
+    const cdsd=qs("#cd-sindeuda-monto"); if(cdsd) cdsd.value = "";
     const sm=qs("#save-msg"); if(sm){sm.textContent=""; sm.className="msg";}
 
     const agData = { baseBultos: num(e.baseBultos ?? e.totB ?? 0), baseMonto: num(e.baseMonto ?? e.montoCobrar ?? e.totMont ?? 0), items: Array.isArray(e.agregados)?e.agregados:[], totB: e.totB, montoCobrar: e.montoCobrar, totMont: e.totMont };
@@ -771,7 +775,7 @@
           <span class="badge st-CREDITO">${money(d.saldoTotal)}</span>
         </div>
         <div class="item-meta"><div><span class="label">Deudas:</span> <strong>${(d.deudas||[]).length}</strong></div>${d.vendedorNombre ? `<div><span class="label">Vendedor:</span> <strong>${esc(d.vendedorNombre)}</strong></div>` : ""}</div>
-        <div class="item-actions"><button class="btn ${can ? "btn-primary":"btn-light"}" data-deudor="${esc(d.idCliente)}">${can ? "Cobrar" : "Ver"}</button></div>
+        <div class="item-actions"><button class="btn ${can ? "btn-primary":"btn-light"}" data-deudor="${esc(d.idCliente)}">${can ? "Cobrar" : "Ver"}</button><button class="btn btn-light" data-cuenta="${esc(d.idCliente)}">🧾 Historial</button>${can ? `<button class="btn btn-light" data-deuda-manual="${esc(d.idCliente)}">＋ Deuda anterior</button>` : ""}</div>
       </div>`).join("");
     qsa("[data-deudor]").forEach(btn => btn.addEventListener("click", () => openDeudor(btn.getAttribute("data-deudor"))));
   }
@@ -788,7 +792,7 @@
     qs("#detail-meta").textContent = `${d.direccion || d.zona || ""}${(d.direccion || d.zona) ? " · " : ""}ID: ${d.idCliente}${d.telefono ? " · Tel: "+d.telefono : ""} · Saldo pendiente: ${money(d.saldoTotal)}`;
     qs("#detail-monto").textContent = money(0);
     qs("#detail-estado").innerHTML = badgeEstado("CREDITO");
-    ["p-efectivo","p-yape","p-transferencia","p-efectivo-recibido","cd-efectivo","cd-yape","cd-transferencia","cd-efectivo-recibido"].forEach(id => { const el = qs("#"+id); if (el) el.value = ""; });
+    ["p-efectivo","p-yape","p-transferencia","p-efectivo-recibido","cd-efectivo","cd-yape","cd-transferencia","cd-sindeuda-monto","cd-efectivo-recibido"].forEach(id => { const el = qs("#"+id); if (el) el.value = ""; });
     qs("#observacion").value = ""; qs("#estado-entrega").value = "PENDIENTE"; qs("#vence-deuda").value = ""; qs("#genera-deuda").checked = false;
     const sm=qs("#save-msg"); if(sm){sm.textContent=""; sm.className="msg";}
     state.debtsByClient[d.idCliente] = { saldoTotal: d.saldoTotal, items: d.deudas || [] };
@@ -831,7 +835,8 @@
     if (!inputs.length) return;
     const total = roundMoney(num(qs("#cd-efectivo").value) + num(qs("#cd-yape").value) + num(qs("#cd-transferencia").value));
     // Respetar montos manuales; repartir el resto en orden (más antiguo primero)
-    let manualSum = 0;
+    // El monto sin deuda registrada tambien descuenta del resto repartible (no se duplica contra las deudas existentes)
+    let manualSum = roundMoney(num(qs("#cd-sindeuda-monto")?.value));
     const autoInputs = [];
     inputs.forEach(inp => {
       const max = num(inp.getAttribute("data-max"));
@@ -1113,6 +1118,7 @@
       if (badgeEl) badgeEl.textContent = `Saldo: ${money(restante)}`;
     });
 
+    selTotal = roundMoney(selTotal + roundMoney(num(qs("#cd-sindeuda-monto")?.value))); // + cobro sin deuda registrada
     const refAbono = selTotal > 0 ? selTotal : cobro; // base para cambio cuando falta asignar monto en deuda
     const faltaCuadrar = Math.max(0, roundMoney(selTotal - cobro));
     const exceso = Math.max(0, roundMoney(cobro - selTotal));
@@ -1184,18 +1190,20 @@
       return { idDeuda, monto: +montoAbono.toFixed(2) };
     }).filter(x => x.monto > 0);
     const totalAbonoSel = +seleccion.reduce((a,b)=>a+b.monto,0).toFixed(2);
+    const sinDeudaMonto = roundMoney(num(qs("#cd-sindeuda-monto")?.value));
+    const totalAbonoMasSin = roundMoney(totalAbonoSel + sinDeudaMonto);
     const cobroMet = { efectivo: num(qs("#cd-efectivo")?.value), yape: num(qs("#cd-yape")?.value), transferencia: num(qs("#cd-transferencia")?.value) };
     const totalCobroMet = +(cobroMet.efectivo + cobroMet.yape + cobroMet.transferencia).toFixed(2);
-    if (totalAbonoSel > 0 && !state.puedeCobrarDeudas) {
+    if (totalAbonoMasSin > 0 && !state.puedeCobrarDeudas) {
       msg.textContent = "No tienes autorización para cobrar deudas. Solicita autorización al administrador."; msg.classList.add("err"); return;
     }
-    if (totalAbonoSel > 0 && Math.abs(totalCobroMet - totalAbonoSel) > 0.01) {
-      msg.textContent = `El desglose del cobro de deudas (${money(totalCobroMet)}) debe ser igual al total a abonar (${money(totalAbonoSel)}).`;
+    if (totalAbonoMasSin > 0 && Math.abs(totalCobroMet - totalAbonoMasSin) > 0.01) {
+      msg.textContent = `El desglose del cobro de deudas (${money(totalCobroMet)}) debe ser igual al total a abonar (${money(totalAbonoMasSin)}).`;
       msg.classList.add("err"); return;
     }
 
     if (state.returnTo === "deudores") {
-      if (totalAbonoSel <= 0) { msg.textContent = "Selecciona al menos una deuda para abonar."; msg.classList.add("err"); return; }
+      if (totalAbonoMasSin <= 0) { msg.textContent = "Selecciona al menos una deuda para abonar o ingresa un monto sin deuda registrada."; msg.classList.add("err"); return; }
       try {
         showLoading(true); qs("#btn-save").disabled = true;
         const res = await API.cobrarDeudas({
@@ -1204,6 +1212,7 @@
           clienteNombre: e.cliente,
           cobroDeudas: seleccion,
           cobroDeudasMetodos: cobroMet,
+          ...(sinDeudaMonto > 0 ? { cobroSinDeuda: { monto: sinDeudaMonto } } : {}),
           idRuta: state.route ? state.route.idRuta : ""
         });
         if (!res || !res.ok) throw new Error(res && res.error || "No se pudo registrar el cobro de deuda.");
@@ -1258,6 +1267,7 @@
       deudaNueva: generaDeudaFinal ? { monto: saldoFinal, vencimiento: vence } : null,
       cobroDeudas: seleccion,
       cobroDeudasMetodos: cobroMet,
+      ...(sinDeudaMonto > 0 ? { cobroSinDeuda: { monto: sinDeudaMonto } } : {}),
       estadoEntrega: estadoEntrega,
       fechaReprogramacion: estadoEntrega === "REPROGRAMADO" ? (qs("#fecha-reprogramacion")?.value || "") : "",
       observacion: qs("#observacion")?.value || "",
@@ -1686,12 +1696,14 @@
     if (isLayerOpen("pin-modal")) return closePinModal(null);
     if (isLayerOpen("cal-modal")) return closeCalModal();
     if (isLayerOpen("backup-modal")) return closeBackupModal();
+    if (isLayerOpen("cuenta-modal")) return closeCuentaModal();
+    if (isLayerOpen("deuda-modal")) return closeDeudaModal();
     if (isLayerOpen("detail-modal")) return closeDetailModal();
     if (isLayerOpen("form-modal")) return closeFormModal();
     if (isLayerOpen("app-modal")) return closeModal();
   }
   function closeAllModals() {
-    hideLayer("app-modal"); hideLayer("form-modal"); hideLayer("detail-modal"); hideLayer("cal-modal"); hideLayer("backup-modal");
+    hideLayer("app-modal"); hideLayer("form-modal"); hideLayer("detail-modal"); hideLayer("cal-modal"); hideLayer("backup-modal"); hideLayer("cuenta-modal"); hideLayer("deuda-modal");
     closePinModal(null);
     const vd = qs("#view-detail"); if (vd) vd.classList.add("hidden");
   }
@@ -2452,7 +2464,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       if (!q) adminClientesCache = clientes;
       clientes.forEach(c => { const i = adminClientesCache.findIndex(x=>String(x.idCliente)===String(c.idCliente)); if (i>=0) adminClientesCache[i]=c; else adminClientesCache.push(c); });
             if (box) box.innerHTML = clientes.map(c => `
-        <div class="item"><div class="item-head"><div><div class="item-name">${esc(c.nombre)} ${c.activo?"":'<span class="muted small">(INACTIVO)</span>'}</div><div class="item-addr">ID: ${esc(c.idCliente)}${c.zona ? `· ${esc(c.zona)}` : ""}${c.direccion ? `· ${esc(c.direccion)}` : ""}</div>${c.telefono?`<div class="muted small">Tel: ${esc(c.telefono)}</div>`:""}</div><div class="item-actions"><button class="btn btn-light" data-edit-cli="${esc(c.idCliente)}">Editar</button><button class="btn btn-primary" data-use-cli="${esc(c.idCliente)}">Usar en ruta</button><button class="btn btn-danger btn-small" data-del-cli="${esc(c.idCliente)}">Eliminar</button></div></div></div>`).join("") || '<div class="empty card" style="margin:0">Sin clientes.</div>';
+        <div class="item"><div class="item-head"><div><div class="item-name">${esc(c.nombre)} ${c.activo?"":'<span class="muted small">(INACTIVO)</span>'}</div><div class="item-addr">ID: ${esc(c.idCliente)}${c.zona ? `· ${esc(c.zona)}` : ""}${c.direccion ? `· ${esc(c.direccion)}` : ""}</div>${c.telefono?`<div class="muted small">Tel: ${esc(c.telefono)}</div>`:""}</div><div class="item-actions"><button class="btn btn-light" data-cuenta="${esc(c.idCliente)}">🧾 Estado de cuenta</button><button class="btn btn-light" data-edit-cli="${esc(c.idCliente)}">Editar</button><button class="btn btn-primary" data-use-cli="${esc(c.idCliente)}">Usar en ruta</button><button class="btn btn-danger btn-small" data-del-cli="${esc(c.idCliente)}">Eliminar</button></div></div></div>`).join("") || '<div class="empty card" style="margin:0">Sin clientes.</div>';
       qsa("[data-edit-cli]", box || document).forEach(b => b.addEventListener("click", () => {
         const c = (clientes.find(x => String(x.idCliente) === String(b.getAttribute("data-edit-cli"))) || getAdminClienteById(b.getAttribute("data-edit-cli")));
         if (!c) return;
@@ -2946,6 +2958,123 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
 
 
 
+  // ===== Estado de cuenta del cliente (deudas + abonos cronologicos con saldo corrido, imprimible) =====
+  let _cuentaData = null;
+  async function openEstadoCuenta(idCliente) {
+    if (!idCliente) return;
+    try {
+      showLoading(true);
+      const res = await API.clienteEstadoCuenta({ pin: state.session.pin, idCliente });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudo cargar el estado de cuenta.");
+      _cuentaData = res;
+      const body = qs("#cuenta-body");
+      if (!body) return;
+      if (res.sinPermiso) {
+        body.innerHTML = `<div class="msg err">No tienes permiso para ver deudas. Contacta al administrador.</div>`;
+      } else {
+        const cli = res.cliente || {};
+        const evRows = (res.eventos || []).map(e => `
+          <div class="item" style="margin:0 0 8px"><div class="item-head"><div>
+            <div class="item-name">${e.tipo === 'DEUDA' ? 'Deuda generada' : 'Abono de deuda'} <span class="muted small">· ${esc(e.idDeuda || '')}${e.idRuta ? ` · ${esc(e.idRuta)}` : ''}</span></div>
+            <div class="item-addr">${esc(fmtFechaLocal(e.fechaHora, true))} · Usuario: <strong>${esc(e.usuario || '-')}</strong>${e.tipo === 'ABONO' ? ` · Ef ${money(e.efectivo || 0)} · Ya ${money(e.yape || 0)} · Tr ${money(e.transferencia || 0)}` : ''}${e.vencimiento ? ` · Vence: ${esc(fmtFechaCorta(e.vencimiento))}` : ''}</div>
+            ${e.observacion ? `<div class="muted small obs-strong"><strong>${esc(e.observacion)}</strong></div>` : ''}
+          </div><div style="text-align:right"><div><strong class="${e.monto >= 0 ? 'text-danger' : 'text-success'}">${e.monto >= 0 ? '+' : '−'} ${money(Math.abs(e.monto))}</strong></div><div class="muted small">Saldo: <strong>${money(e.saldoResultante || 0)}</strong></div></div></div></div>`).join("") || `<div class="muted">Sin movimientos de deuda registrados.</div>`;
+        const movRows = (res.movimientos || []).slice(0, 30).map(m => `<div class="item" style="margin:0 0 8px"><div class="item-head"><div><div class="item-name">${esc(m.tipo || '-')} <span class="muted small">· ${esc(m.resultado || '')}</span></div><div class="item-addr">${esc(fmtFechaLocal(m.fechaHora, true))} · Usuario: <strong>${esc(m.usuario || '-')}</strong> · ${money(m.montoAplicado || 0)}${m.idDeuda ? ` · ${esc(m.idDeuda)}` : ''}${m.idRuta ? ` · ${esc(m.idRuta)}` : ''}</div></div></div></div>`).join("");
+        body.innerHTML = `
+          <div class="card" style="margin-bottom:10px">
+            <div class="item-name" style="font-size:17px">${esc(cli.nombre || idCliente)}</div>
+            <div class="item-addr">${esc(cli.idCliente || idCliente)}${cli.direccion ? ` · ${esc(cli.direccion)}` : ''}${cli.zona ? ` · ${esc(cli.zona)}` : ''}${cli.telefono ? ` · Tel: ${esc(cli.telefono)}` : ''}${cli.vendedorNombre ? ` · Vendedor: <strong>${esc(cli.vendedorNombre)}</strong>` : ''}</div>
+            <div class="item-addr" style="margin-top:6px;font-size:15px">Saldo pendiente actual: <strong class="${(res.saldoActual || 0) > 0 ? 'text-danger' : 'text-success'}">${money(res.saldoActual || 0)}</strong></div>
+            <div class="muted small" style="margin-top:4px">Generado: ${money(res.totales?.generado || 0)} · Abonado: ${money(res.totales?.abonado || 0)} · ${res.eventos?.length || 0} movimiento(s) de deuda</div>
+          </div>
+          <h4 style="margin:12px 0 8px">Deudas y abonos (cronológico)</h4>
+          ${evRows}
+          <h4 style="margin:16px 0 8px">Todos los movimientos del cliente (últimos 30)</h4>
+          ${movRows || `<div class="muted">Sin movimientos.</div>`}`;
+      }
+      showLayer("cuenta-modal");
+      const mb = qs("#cuenta-modal .modal-body"); if (mb) mb.scrollTop = 0;
+    } catch (e) { toast(e.message || String(e), 4500); }
+    finally { showLoading(false); }
+  }
+  function closeCuentaModal() { hideLayer("cuenta-modal"); }
+
+  function printEstadoCuenta(data) {
+    if (!data || !data.cliente) { toast("Abre primero el estado de cuenta de un cliente.", 3000); return; }
+    const cli = data.cliente || {};
+    const rows = (data.eventos || []).map((e, i) => `<tr>
+      <td class="c">${i + 1}</td>
+      <td class="c">${esc(fmtFechaLocal(e.fechaHora, true) || "-")}</td>
+      <td><strong>${e.tipo === 'DEUDA' ? 'Deuda generada' : 'Abono de deuda'}</strong><div class="sm">${esc(e.idDeuda || "-")}${e.idRuta ? ` · ${esc(e.idRuta)}` : ""}</div></td>
+      <td>${e.tipo === 'ABONO' ? `Ef ${money(e.efectivo || 0)} · Ya ${money(e.yape || 0)} · Tr ${money(e.transferencia || 0)}` : (e.vencimiento ? `Vence: ${esc(fmtFechaCorta(e.vencimiento))}` : "-")}</td>
+      <td class="r"><strong>${e.monto >= 0 ? '+' : '−'} ${money(Math.abs(e.monto))}</strong></td>
+      <td class="r"><strong>${money(e.saldoResultante || 0)}</strong></td>
+      <td>${esc(e.usuario || "-")}</td>
+    </tr>`).join("");
+    const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Estado de cuenta - ${esc(cli.nombre || '')}</title>
+      <style>
+        @page { size: A4 landscape; margin: 10mm; }
+        *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+        body{font-family:Arial,Helvetica,sans-serif;color:#111;margin:0;font-size:9.5pt;line-height:1.35;font-variant-numeric:tabular-nums}
+        h1{margin:0;font-size:17pt} h2{margin:2pt 0 0;font-size:10pt;color:#444;font-weight:normal}
+        .meta{display:flex;flex-wrap:wrap;gap:4pt 14pt;margin:8pt 0 10pt;font-size:9.5pt}
+        table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:9pt}
+        thead{display:table-header-group}
+        th,td{border:0.6pt solid #333;padding:3pt 4pt;vertical-align:top;overflow-wrap:anywhere}
+        th{background:#f2f2f2;font-size:8.5pt;text-align:left;hyphens:auto;-webkit-hyphens:auto}
+        tbody tr{break-inside:avoid}
+        .c{text-align:center} .r{text-align:right} .sm{font-size:8pt;color:#222;margin-top:1.5pt;line-height:1.3}
+        .totals{margin-top:8pt;font-size:9.5pt;display:flex;justify-content:space-between;gap:12pt;flex-wrap:wrap}
+        .foot{margin-top:10pt;font-size:9pt;display:flex;justify-content:space-between;gap:12pt;flex-wrap:wrap}
+        .signs{display:flex;gap:20mm;margin-top:18mm}
+        .sign{border-top:0.8pt solid #333;width:62mm;padding-top:3pt;font-size:9pt;break-inside:avoid}
+        @media screen{body{margin:16px}}
+        @media print{.noprint{display:none}}
+      </style></head><body>
+      <div class="noprint" style="margin-bottom:10px"><button onclick="window.print()" style="padding:8px 14px">Imprimir / Guardar PDF</button></div>
+      <h1>Mundo Escolar - Estado de Cuenta</h1>
+      <h2>Deudas y abonos del cliente en orden cronológico, con saldo corrido y usuario responsable de cada movimiento.</h2>
+      <div class="meta"><div><strong>Cliente:</strong> ${esc(cli.nombre || "-")}</div><div><strong>ID:</strong> ${esc(cli.idCliente || "-")}</div><div><strong>Dirección:</strong> ${esc(cli.direccion || "-")}</div><div><strong>Zona:</strong> ${esc(cli.zona || "-")}</div><div><strong>Teléfono:</strong> ${esc(cli.telefono || "-")}</div><div><strong>Vendedor:</strong> ${esc(cli.vendedorNombre || "-")}</div></div>
+      <table><colgroup><col style="width:4%"><col style="width:16%"><col style="width:23%"><col style="width:22%"><col style="width:11%"><col style="width:12%"><col style="width:12%"></colgroup><thead><tr><th class="c">#</th><th class="c">Fecha y hora</th><th>Concepto</th><th>Detalle</th><th class="r">Monto</th><th class="r">Saldo</th><th>Usuario</th></tr></thead><tbody>${rows || `<tr><td colspan="7" class="c">Sin movimientos de deuda</td></tr>`}</tbody></table>
+      <div class="totals"><div><strong>Total generado: ${money(data.totales?.generado || 0)}</strong></div><div><strong>Total abonado: ${money(data.totales?.abonado || 0)}</strong></div><div><strong>Saldo pendiente actual: ${money(data.saldoActual || 0)}</strong></div></div>
+      <div class="foot"><div><strong>Generado:</strong> ${esc(fmtFechaLocal(new Date().toISOString(), true))}</div></div>
+      <div class="signs"><div class="sign">Firma del cliente</div><div class="sign">Firma responsable</div></div>
+      </body></html>`;
+    const w = window.open("", "_blank");
+    if (!w) { toast("Permite ventanas emergentes para imprimir el estado de cuenta.", 4000); return; }
+    w.document.open(); w.document.write(html); w.document.close(); w.focus();
+  }
+
+  // ===== Registrar deuda anterior (modal: admin busca cliente; repartidor desde Deudores, cliente fijo) =====
+  let _dmClienteId = "";
+  function closeDeudaModal() { hideLayer("deuda-modal"); }
+  async function openDeudaModal(opts = {}) {
+    if (!qs("#deuda-modal")) return;
+    _dmClienteId = String(opts.idCliente || "");
+    const msg = qs("#dm-msg"); if (msg) { msg.textContent = ""; msg.className = "msg"; }
+    const inp = qs("#dm-cliente"), hid = qs("#dm-idcliente"), montoEl = qs("#dm-monto"), obsEl = qs("#dm-obs");
+    const fO = qs("#dm-fecha-origen"), fV = qs("#dm-fecha-vence");
+    const hoyD = todayISO(); const mas7 = new Date(); mas7.setDate(mas7.getDate() + 7);
+    if (fO) fO.value = hoyD;
+    if (fV) fV.value = mas7.toISOString().slice(0, 10);
+    if (montoEl) montoEl.value = "";
+    if (obsEl) obsEl.value = "";
+    const sug = qs("#dm-suggestions"); if (sug) { sug.classList.add("hidden"); sug.innerHTML = ""; }
+    if (_dmClienteId) {
+      let nombre = opts.clienteNombre || "";
+      if (!nombre) { const c = getAdminClienteById(_dmClienteId); if (c) nombre = c.nombre || ""; }
+      if (!nombre) nombre = (state.deudores || []).find(x => String(x.idCliente) === _dmClienteId)?.clienteNombre || "";
+      if (inp) { inp.value = nombre; inp.readOnly = true; }
+      if (hid) hid.value = _dmClienteId;
+    } else {
+      if (inp) { inp.value = ""; inp.readOnly = false; }
+      if (hid) hid.value = "";
+    }
+    showLayer("deuda-modal");
+    setTimeout(() => { (montoEl || inp)?.focus({ preventScroll: true }); }, 80);
+    if (!_dmClienteId && state.isAdmin && (!adminClientesCache || !adminClientesCache.length)) { try { await loadAdminClientes({ silent: true }); } catch (e) {} }
+  }
+
   function printDeudoresReport(deudas) {
     const list = Array.isArray(deudas) ? deudas : [];
     if (!list.length) { toast("No hay deudas cargadas para imprimir.", 3000); return; }
@@ -3193,6 +3322,65 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     ensurePhoneRows("adm-v-tels",[]); ensurePhoneRows("adm-c-tels",[]); ensurePhoneRows("adm-u-tels",[]);
     ensureAddressRows("adm-v-dirs",[]); ensureAddressRows("adm-c-dirs",[]); ensureAddressRows("adm-u-dirs",[]);
     const btnPrintDeudores = qs("#btn-print-deudores"); if (btnPrintDeudores) btnPrintDeudores.addEventListener("click", () => { const d = state.admin?.deudas || []; if (!d.length) { toast("No hay deudas cargadas para imprimir. Abre Deudas/Mov. y espera que carguen.", 3500); return; } printDeudoresReport(d); });
+    // Accesos delegados: estado de cuenta (Clientes/Deudores) y deuda manual desde Deudores
+    document.addEventListener("click", (ev) => {
+      const bc = ev.target.closest("[data-cuenta]");
+      if (bc) { openEstadoCuenta(bc.getAttribute("data-cuenta")); return; }
+      const bd = ev.target.closest("[data-deuda-manual]");
+      if (bd) { const idc = bd.getAttribute("data-deuda-manual"); const d = (state.deudores || []).find(x => String(x.idCliente) === String(idc)); openDeudaModal({ idCliente: idc, clienteNombre: d?.clienteNombre || "" }); }
+    });
+    qs("#btn-admin-deuda-manual")?.addEventListener("click", () => openDeudaModal({}));
+    qsa("[data-cuenta-close]").forEach(el => el.addEventListener("click", () => closeCuentaModal()));
+    qsa("[data-deuda-close]").forEach(el => el.addEventListener("click", () => closeDeudaModal()));
+    qs("#btn-cuenta-print")?.addEventListener("click", () => printEstadoCuenta(_cuentaData));
+    // Buscador de cliente en el modal de deuda manual (solo admin elige; repartidor llega con cliente fijo)
+    const dmInp = qs("#dm-cliente"), dmSug = qs("#dm-suggestions");
+    if (dmInp && dmSug && !dmInp.dataset.bound) {
+      dmInp.dataset.bound = "1";
+      let dmTimer = null;
+      dmInp.addEventListener("input", () => {
+        _dmClienteId = "";
+        const hidDm = qs("#dm-idcliente"); if (hidDm) hidDm.value = "";
+        clearTimeout(dmTimer);
+        dmTimer = setTimeout(() => {
+          const term = dmInp.value.toLowerCase().trim();
+          if (!term) { dmSug.classList.add("hidden"); dmSug.innerHTML = ""; return; }
+          const matches = adminClientesCache.filter(c => (`${c.nombre} ${c.idCliente} ${c.direccion || ''} ${c.zona || ''} ${c.vendedorNombre || ''}`).toLowerCase().includes(term)).slice(0, 6);
+          dmSug.innerHTML = matches.length ? matches.map(c => `<button type="button" class="ar-sug-item" data-dm-cid="${esc(c.idCliente)}"><strong>${esc(c.nombre)}</strong><span>${esc(c.idCliente)} · ${esc(c.direccion || '-')}${c.vendedorNombre ? ` · Vend: ${esc(c.vendedorNombre)}` : ''}</span></button>`).join("") : `<div class="ar-sug-empty">Sin coincidencias. Elige un cliente registrado de la lista.</div>`;
+          dmSug.classList.remove("hidden");
+          qsa("[data-dm-cid]", dmSug).forEach(b => b.addEventListener("click", () => {
+            const c = getAdminClienteById(b.getAttribute("data-dm-cid")); if (!c) return;
+            _dmClienteId = c.idCliente || "";
+            dmInp.value = c.nombre || "";
+            const hid2 = qs("#dm-idcliente"); if (hid2) hid2.value = _dmClienteId;
+            dmSug.classList.add("hidden"); dmSug.innerHTML = "";
+            qs("#dm-monto")?.focus({ preventScroll: true });
+          }));
+        }, 160);
+      });
+      document.addEventListener("click", (ev) => { if (!dmSug.contains(ev.target) && ev.target !== dmInp) dmSug.classList.add("hidden"); });
+    }
+    qs("#dm-save")?.addEventListener("click", async () => {
+      const msgDm = qs("#dm-msg");
+      const montoDm = roundMoney(num(qs("#dm-monto")?.value));
+      if (!_dmClienteId) {
+        const nm = (qs("#dm-cliente")?.value || "").trim().toLowerCase();
+        const found = adminClientesCache.find(c => String(c.nombre || "").trim().toLowerCase() === nm);
+        if (found) { _dmClienteId = found.idCliente; const hid3 = qs("#dm-idcliente"); if (hid3) hid3.value = _dmClienteId; }
+      }
+      if (!_dmClienteId) { if (msgDm) { msgDm.textContent = "Selecciona un cliente registrado de la lista de sugerencias."; msgDm.className = "msg err"; } return; }
+      if (!(montoDm > 0)) { if (msgDm) { msgDm.textContent = "Ingresa el monto de la deuda mayor que cero."; msgDm.className = "msg err"; } return; }
+      try {
+        showLoading(true);
+        const res = await API.registrarDeudaManual({ pin: state.session.pin, idCliente: _dmClienteId, monto: montoDm, fechaOrigen: qs("#dm-fecha-origen")?.value || "", vencimiento: qs("#dm-fecha-vence")?.value || "", observacion: qs("#dm-obs")?.value || "", idRutaOrigen: state.route?.idRuta || "" });
+        if (!res || !res.ok) throw new Error(res?.error || "No se pudo registrar la deuda.");
+        toast("Deuda registrada: " + money(montoDm));
+        closeDeudaModal();
+        if (state.isAdmin) { await loadAdminDeudas({ silent: true }); loadAdminDashboard({ silent: true }); }
+        else await loadDeudores();
+      } catch (e) { if (msgDm) { msgDm.textContent = e.message || String(e); msgDm.className = "msg err"; } }
+      finally { showLoading(false); }
+    });
     qs("#btn-admin-backup-crear")?.addEventListener("click", async () => {
       const msg = qs("#admin-backup-msg");
       try {

@@ -144,15 +144,28 @@ export async function saveEntrega(payload) {
   const cobroEf = round2(toNum(cobroMet.efectivo)), cobroYa = round2(toNum(cobroMet.yape)), cobroTr = round2(toNum(cobroMet.transferencia));
   const totalCobroMet = round2(cobroEf + cobroYa + cobroTr);
   const totalCobroSel = round2(cobros.reduce((a,b)=>a+toNum(b.monto),0));
-  if (totalCobroSel > 0 && !user.puedeCobrarDeudas) throw new Error('No tienes autorización para cobrar deudas. Solicita autorización al administrador.');
-  if (totalCobroSel > 0 && Math.abs(totalCobroMet - totalCobroSel) > 0.011) throw new Error('El desglose del cobro de deudas no coincide con el total abonado.');
+  const sinDeudaIn = payload.cobroSinDeuda || {};
+  const montoSinDeuda = esNoEntrega ? 0 : round2(toNum(sinDeudaIn.monto));
+  if (montoSinDeuda < 0 || montoSinDeuda > 1000000) throw new Error('Monto de cobro sin deuda inválido.');
+  const totalCobroConSinDeuda = round2(totalCobroSel + montoSinDeuda);
+  if (totalCobroConSinDeuda > 0 && !user.puedeCobrarDeudas) throw new Error('No tienes autorización para cobrar deudas. Solicita autorización al administrador.');
+  if (totalCobroConSinDeuda > 0 && Math.abs(totalCobroMet - totalCobroConSinDeuda) > 0.011) throw new Error('El desglose del cobro de deudas no coincide con el total abonado.');
 
   const tx = new sql.Transaction(pool);
   await tx.begin();
   try {
     let detalleCobro = [];
-    if (totalCobroSel > 0 && idCliente) {
-      detalleCobro = await aplicarAbonosDeudaTx(tx, idCliente, clienteNombre, cobros, { efectivo:cobroEf,yape:cobroYa,transferencia:cobroTr }, {
+    const cobrosEfectivos = [...cobros];
+    if (montoSinDeuda > 0 && idCliente) {
+      const idSinDeuda = await crearOActualizarDeudaEntregaTx(tx, '', {
+        idCliente, clienteNombre, fechaOrigen: toDateStr(route.FECHA) || todayISO(), idRutaOrigen: idRuta, idEntregaOrigen: idEntrega,
+        monto: montoSinDeuda, vencimiento: toDateStr(sinDeudaIn.vencimiento) || todayISO(), creadoPor: user.nombre || user.id,
+        observacion: 'Cobro sin deuda registrada previamente' + (String(sinDeudaIn.observacion || '').trim() ? ': ' + String(sinDeudaIn.observacion).trim().slice(0, 400) : '')
+      });
+      cobrosEfectivos.push({ idDeuda: idSinDeuda, monto: montoSinDeuda });
+    }
+    if (cobrosEfectivos.length && idCliente) {
+      detalleCobro = await aplicarAbonosDeudaTx(tx, idCliente, clienteNombre, cobrosEfectivos, { efectivo:cobroEf,yape:cobroYa,transferencia:cobroTr }, {
         idRuta, idEntrega, usuario: user.nombre || user.id
       });
     }
@@ -203,7 +216,7 @@ export async function saveEntrega(payload) {
      u.input('montoCobrar', sql.Decimal(12,2), montoCobrar).input('ef', sql.Decimal(12,2), efectivo).input('ya', sql.Decimal(12,2), yape).input('tr', sql.Decimal(12,2), transferencia)
      .input('tph', sql.Decimal(12,2), totalPagadoHoy).input('saldo', sql.Decimal(12,2), saldoEntrega).input('dgh', sql.Decimal(12,2), montoDeudaNueva)
      .input('venc', sql.Date, vencimientoNuevo ? new Date(vencimientoNuevo) : null)
-     .input('cda', sql.Decimal(12,2), totalCobroSel).input('cde', sql.Decimal(12,2), cobroEf).input('cdy', sql.Decimal(12,2), cobroYa).input('cdt', sql.Decimal(12,2), cobroTr)
+     .input('cda', sql.Decimal(12,2), totalCobroConSinDeuda).input('cde', sql.Decimal(12,2), cobroEf).input('cdy', sql.Decimal(12,2), cobroYa).input('cdt', sql.Decimal(12,2), cobroTr)
      .input('det', sql.NVarChar(sql.MAX), detalleCobro.length ? JSON.stringify(detalleCobro) : (ent.DETALLE_COBRO_DEUDA || null))
      .input('est', sql.NVarChar(30), estadoEntrega)
      .input('usr', sql.NVarChar(150), user.nombre || user.id)

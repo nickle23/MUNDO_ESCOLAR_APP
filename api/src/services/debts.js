@@ -1,6 +1,30 @@
 import { getPool, sql } from '../db.js';
 import { requireAuth } from './auth.js';
-import { toNum, round2, toDateStr } from '../utils.js';
+import { toNum, round2, toDateStr, todayISO } from '../utils.js';
+
+function fmtISO(v) {
+  if (!v) return '';
+  const d = v instanceof Date ? v : new Date(v);
+  return isNaN(d) ? String(v) : d.toISOString();
+}
+
+async function crearDeudaTx(tx, { idCliente, clienteNombre, monto, vencimiento, fechaOrigen, idRutaOrigen, idEntregaOrigen, observacion, creadoPor }) {
+  const id = 'DEU_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7).toUpperCase();
+  const r = new sql.Request(tx);
+  r.input('id', sql.NVarChar(100), id)
+   .input('idCliente', sql.NVarChar(50), idCliente)
+   .input('clienteNombre', sql.NVarChar(200), clienteNombre || '')
+   .input('fechaOrigen', sql.Date, fechaOrigen ? new Date(fechaOrigen) : new Date())
+   .input('idRuta', sql.NVarChar(100), idRutaOrigen || null)
+   .input('idEntrega', sql.NVarChar(100), idEntregaOrigen || null)
+   .input('monto', sql.Decimal(12,2), monto)
+   .input('venc', sql.Date, vencimiento ? new Date(vencimiento) : null)
+   .input('obs', sql.NVarChar(sql.MAX), observacion || null)
+   .input('creadoPor', sql.NVarChar(150), creadoPor || null);
+  await r.query(`INSERT INTO dbo.DEUDAS (ID_DEUDA,ID_CLIENTE,CLIENTE_NOMBRE,FECHA_ORIGEN,ID_RUTA_ORIGEN,ID_ENTREGA_ORIGEN,MONTO_ORIGINAL,SALDO_PENDIENTE,FECHA_VENCIMIENTO,ESTADO,OBSERVACION,CREADO_POR)
+    VALUES (@id,@idCliente,@clienteNombre,@fechaOrigen,@idRuta,@idEntrega,@monto,@monto,@venc,'PENDIENTE',@obs,@creadoPor)`);
+  return id;
+}
 
 export async function clienteEsDelRepartidor(pool, user, idCliente) {
   if (!idCliente) return false;
@@ -117,6 +141,87 @@ export async function listDeudores(params) {
   return { ok: true, puedeCobrarDeudas: !!user.puedeCobrarDeudas, deudores: list };
 }
 
+// ===== Registrar una deuda anterior que aun no esta en el sistema (papel, saldo heredado, etc.) =====
+export async function registrarDeudaManual(params) {
+  const user = await requireAuth(params);
+  const esAdmin = String(user.rol || '').toUpperCase() === 'ADMIN';
+  if (!esAdmin && !user.puedeCobrarDeudas) throw new Error('No tienes autorización para registrar deudas. Solicita autorización al administrador.');
+  if (user.puedeVerDeudas === false) throw new Error('No tienes permiso para ver deudas.');
+  const idCliente = String(params.idCliente || '').trim();
+  if (!idCliente) throw new Error('Selecciona un cliente.');
+  const monto = round2(toNum(params.monto));
+  if (!(monto > 0) || monto > 1000000) throw new Error('Ingresa un monto válido mayor que cero.');
+  const pool = await getPool();
+  const cr = await pool.request().input('id', sql.NVarChar(50), idCliente).query('SELECT TOP 1 ID_CLIENTE, NOMBRE FROM dbo.CLIENTES WHERE ID_CLIENTE=@id');
+  const cli = cr.recordset[0];
+  if (!cli) throw new Error('Cliente no encontrado.');
+  if (!esAdmin && !(await clienteEsDelRepartidor(pool, user, idCliente))) throw new Error('Este cliente no está asignado a tus rutas.');
+  const hoy = todayISO();
+  const fechaOrigen = toDateStr(params.fechaOrigen) || hoy;
+  let vencimiento = toDateStr(params.vencimiento) || '';
+  if (!vencimiento) { const d = new Date(); d.setDate(d.getDate() + 7); vencimiento = d.toISOString().slice(0, 10); }
+  const obsBase = String(params.observacion || '').trim().slice(0, 500);
+  const observacion = 'Deuda anterior registrada manualmente' + (obsBase ? ': ' + obsBase : '');
+  const idRutaOrigen = String(params.idRutaOrigen || '').trim();
+  const tx = new sql.Transaction(pool);
+  await tx.begin();
+  try {
+    const idDeuda = await crearDeudaTx(tx, { idCliente, clienteNombre: cli.NOMBRE || '', monto, vencimiento, fechaOrigen, idRutaOrigen: idRutaOrigen || null, observacion, creadoPor: user.nombre || user.id });
+    await registrarMovimientoTx(tx, { tipo: 'DEUDA_MANUAL', idCliente, clienteNombre: cli.NOMBRE || '', idRuta: idRutaOrigen, idEntrega: '', idDeuda, montoAplicado: monto, efectivo: 0, yape: 0, transferencia: 0, resultado: 'DEUDA_REGISTRADA', vencimientoNuevo: vencimiento, usuario: user.nombre || user.id, observacion });
+    await actualizarSaldoClienteTx(tx, idCliente);
+    await tx.commit();
+    return { ok: true, idDeuda, idCliente, monto, saldoPendiente: monto };
+  } catch (e) {
+    try { await tx.rollback(); } catch (_) {}
+    throw e;
+  }
+}
+
+// ===== Estado de cuenta del cliente: deudas y abonos en orden cronologico con saldo corrido + todos sus movimientos =====
+export async function clienteEstadoCuenta(params) {
+  const user = await requireAuth(params);
+  if (user.puedeVerDeudas === false) return { ok: true, sinPermiso: true, cliente: null, saldoActual: 0, saldoCalculado: 0, eventos: [], movimientos: [], totales: { generado: 0, abonado: 0 } };
+  const idCliente = String(params.idCliente || '').trim();
+  if (!idCliente) throw new Error('Falta el identificador del cliente.');
+  const pool = await getPool();
+  const esAdmin = String(user.rol || '').toUpperCase() === 'ADMIN';
+  if (!esAdmin && !(await clienteEsDelRepartidor(pool, user, idCliente))) throw new Error('Este cliente no está asignado a tus rutas.');
+  const hasVendCli = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','ID_VENDEDOR') AS c")).recordset[0]?.c != null;
+  const hasZonaCli = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','ZONA') AS c")).recordset[0]?.c != null;
+  const cr = await pool.request().input('id', sql.NVarChar(50), idCliente).query(`SELECT TOP 1 c.ID_CLIENTE, c.NOMBRE, c.DIRECCION, ${hasZonaCli ? 'c.ZONA' : "''"} AS ZONA, c.TELEFONO, c.SALDO_PENDIENTE ${hasVendCli ? ', v.NOMBRE AS VENDEDOR_NOMBRE' : ", '' AS VENDEDOR_NOMBRE"} FROM dbo.CLIENTES c ${hasVendCli ? 'LEFT JOIN dbo.VENDEDORES v ON v.ID_VENDEDOR = c.ID_VENDEDOR' : ''} WHERE c.ID_CLIENTE=@id`);
+  const cli = cr.recordset[0];
+  if (!cli) throw new Error('Cliente no encontrado.');
+  const dr = await pool.request().input('id', sql.NVarChar(50), idCliente).query(`SELECT ID_DEUDA, CREADO_EN, ID_RUTA_ORIGEN, ID_ENTREGA_ORIGEN, MONTO_ORIGINAL, FECHA_VENCIMIENTO, ESTADO, OBSERVACION, CREADO_POR FROM dbo.DEUDAS WHERE ID_CLIENTE=@id ORDER BY CREADO_EN ASC, ID_DEUDA ASC`);
+  const mr = await pool.request().input('id', sql.NVarChar(50), idCliente).query(`SELECT ID_MOVIMIENTO, FECHA_HORA, TIPO, ID_RUTA, ID_ENTREGA, ID_DEUDA, MONTO_APLICADO, EFECTIVO, YAPE, TRANSFERENCIA, RESULTADO, USUARIO, OBSERVACION FROM dbo.MOVIMIENTOS WHERE ID_CLIENTE=@id ORDER BY FECHA_HORA DESC, ID_MOVIMIENTO DESC`);
+  const movimientos = mr.recordset.map(m => ({ idMovimiento: m.ID_MOVIMIENTO, fechaHora: fmtISO(m.FECHA_HORA), tipo: m.TIPO || '', idRuta: m.ID_RUTA || '', idEntrega: m.ID_ENTREGA || '', idDeuda: m.ID_DEUDA || '', montoAplicado: round2(toNum(m.MONTO_APLICADO)), efectivo: round2(toNum(m.EFECTIVO)), yape: round2(toNum(m.YAPE)), transferencia: round2(toNum(m.TRANSFERENCIA)), resultado: m.RESULTADO || '', usuario: m.USUARIO || '', observacion: m.OBSERVACION || '' }));
+  const eventos = [];
+  for (const d of dr.recordset) {
+    if (String(d.ESTADO || '').toUpperCase() === 'ANULADA') continue;
+    eventos.push({ tipo: 'DEUDA', fechaHora: fmtISO(d.CREADO_EN), idDeuda: d.ID_DEUDA, idRuta: d.ID_RUTA_ORIGEN || '', idEntrega: d.ID_ENTREGA_ORIGEN || '', monto: round2(toNum(d.MONTO_ORIGINAL)), efectivo: 0, yape: 0, transferencia: 0, usuario: d.CREADO_POR || 'Sistema', observacion: d.OBSERVACION || '', vencimiento: toDateStr(d.FECHA_VENCIMIENTO) });
+  }
+  for (const m of movimientos) {
+    if (String(m.tipo || '').toUpperCase() !== 'COBRO_DEUDA') continue;
+    eventos.push({ tipo: 'ABONO', fechaHora: m.fechaHora, idDeuda: m.idDeuda, idRuta: m.idRuta, idEntrega: m.idEntrega, monto: -round2(toNum(m.montoAplicado)), efectivo: m.efectivo, yape: m.yape, transferencia: m.transferencia, usuario: m.usuario || 'Sistema', observacion: m.observacion || '', vencimiento: '' });
+  }
+  eventos.sort((a, b) => (a.fechaHora < b.fechaHora ? -1 : a.fechaHora > b.fechaHora ? 1 : (a.tipo === b.tipo ? 0 : a.tipo === 'DEUDA' ? -1 : 1)));
+  let saldo = 0, generado = 0, abonado = 0;
+  for (const e of eventos) {
+    saldo = round2(saldo + e.monto);
+    e.saldoResultante = saldo;
+    if (e.tipo === 'DEUDA') generado = round2(generado + e.monto);
+    else abonado = round2(abonado - e.monto);
+  }
+  return {
+    ok: true,
+    cliente: { idCliente: cli.ID_CLIENTE, nombre: cli.NOMBRE || '', direccion: cli.DIRECCION || '', zona: cli.ZONA || '', telefono: cli.TELEFONO || '', vendedorNombre: cli.VENDEDOR_NOMBRE || '' },
+    saldoActual: round2(toNum(cli.SALDO_PENDIENTE)),
+    saldoCalculado: saldo,
+    eventos,
+    movimientos,
+    totales: { generado, abonado }
+  };
+}
+
 export async function cobrarDeudas(payload) {
   const user = await requireAuth(payload);
   if (!user.puedeCobrarDeudas) throw new Error('No tienes autorización para cobrar deudas. Solicita autorización al administrador.');
@@ -126,7 +231,10 @@ export async function cobrarDeudas(payload) {
   const met = payload.cobroDeudasMetodos || {};
   const cobroEf = round2(toNum(met.efectivo)), cobroYa = round2(toNum(met.yape)), cobroTr = round2(toNum(met.transferencia));
   const totalMet = round2(cobroEf + cobroYa + cobroTr);
-  const totalSel = round2(cobros.reduce((a,b)=>a+toNum(b.monto),0));
+  const sinDeudaIn = payload.cobroSinDeuda || {};
+  const montoSinDeuda = round2(toNum(sinDeudaIn.monto));
+  if (montoSinDeuda < 0 || montoSinDeuda > 1000000) throw new Error('Monto de cobro sin deuda inválido.');
+  const totalSel = round2(cobros.reduce((a,b)=>a+toNum(b.monto),0) + montoSinDeuda);
   if (!idCliente) throw new Error('Falta el identificador del cliente.');
   if (totalSel <= 0) throw new Error('Selecciona al menos una deuda para abonar.');
   if (Math.abs(totalMet - totalSel) > 0.011) throw new Error('El desglose del cobro no coincide con el total a abonar.');
@@ -138,12 +246,18 @@ export async function cobrarDeudas(payload) {
   const tx = new sql.Transaction(pool);
   await tx.begin();
   try {
-    const detalle = await aplicarAbonosDeudaTx(tx, idCliente, clienteNombre, cobros, { efectivo:cobroEf,yape:cobroYa,transferencia:cobroTr }, {
+    let idDeudaSinDeuda = null;
+    const cobrosEfectivos = [...cobros];
+    if (montoSinDeuda > 0) {
+      idDeudaSinDeuda = await crearDeudaTx(tx, { idCliente, clienteNombre, monto: montoSinDeuda, vencimiento: toDateStr(sinDeudaIn.vencimiento) || todayISO(), fechaOrigen: todayISO(), observacion: 'Cobro sin deuda registrada previamente' + (String(sinDeudaIn.observacion || '').trim() ? ': ' + String(sinDeudaIn.observacion).trim().slice(0, 400) : ''), creadoPor: user.nombre || user.id });
+      cobrosEfectivos.push({ idDeuda: idDeudaSinDeuda, monto: montoSinDeuda });
+    }
+    const detalle = await aplicarAbonosDeudaTx(tx, idCliente, clienteNombre, cobrosEfectivos, { efectivo:cobroEf,yape:cobroYa,transferencia:cobroTr }, {
       idRuta: String(payload.idRuta || ''), idEntrega: '', usuario: user.nombre || user.id
     });
     await actualizarSaldoClienteTx(tx, idCliente);
     await tx.commit();
-    return { ok: true, idCliente, totalCobrado: totalSel, detalle };
+    return { ok: true, idCliente, totalCobrado: totalSel, detalle, idDeudaSinDeuda };
   } catch (e) {
     await tx.rollback();
     throw e;

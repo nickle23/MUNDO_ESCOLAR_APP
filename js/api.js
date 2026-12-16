@@ -118,6 +118,8 @@
     finalizarRuta: (data) => request("finalizarRuta", data),
     listDeudores: (params) => request("listDeudores", params),
     cobrarDeudas: (data) => request("cobrarDeudas", data),
+    registrarDeudaManual: (data) => request("registrarDeudaManual", data),
+    clienteEstadoCuenta: (data) => request("clienteEstadoCuenta", data),
     adminDashboard: (params) => request("adminDashboard", params),
     adminListRutas: (params) => request("adminListRutas", params),
     adminRouteDetail: (params) => request("adminRouteDetail", params),
