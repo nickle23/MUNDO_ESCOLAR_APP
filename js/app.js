@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v139"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v140"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -1730,6 +1730,30 @@
     closePinModal(null);
     const vd = qs("#view-detail"); if (vd) vd.classList.add("hidden");
   }
+  // Desplegables de sugerencias: se cierran al salir del campo, con Enter/Escape o al tocar fuera; nunca quedan pegados tapando otros campos
+  function hideOtherSuggestions(exceptEl) {
+    qsa(".ar-suggestions").forEach(el => { if (el !== exceptEl && !el.classList.contains("hidden")) { el.classList.add("hidden"); el.innerHTML = ""; } });
+  }
+  function bindSugAutoClose(input, sug, closeFn) {
+    if (!input || !sug || input.dataset.sugBound) return;
+    input.dataset.sugBound = "1";
+    const close = closeFn || (() => { sug.classList.add("hidden"); sug.innerHTML = ""; });
+    const dismiss = () => { input.dataset.sugDismissed = "1"; close(); };
+    input.addEventListener("input", () => { delete input.dataset.sugDismissed; });
+    input.addEventListener("blur", () => {
+      setTimeout(() => {
+        const ae = document.activeElement;
+        if (ae === input || (ae && sug.contains(ae))) return;
+        dismiss();
+      }, 220);
+    });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); dismiss(); }
+      else if (e.key === "Enter") { dismiss(); }
+    });
+    document.addEventListener("click", (e) => { if (e.target !== input && !sug.contains(e.target)) dismiss(); }, true);
+  }
+
   function bindEnterToSave(scope, buttonSelector, opts = {}) {
     if (!scope) return;
     scope.addEventListener("keydown", (e) => {
@@ -2171,18 +2195,19 @@
       // autocompletar cliente
       const neSug = qs('#adm-ne-suggestions'), neSearch = qs('#adm-ne-cliente');
       const closeNeSug = ()=>{ if(neSug){ neSug.classList.add('hidden'); neSug.innerHTML=''; } };
+      bindSugAutoClose(neSearch, neSug, closeNeSug);
       neSearch?.addEventListener('input', ()=>{
         const idcEl=qs('#adm-ne-idcliente'); if(idcEl) idcEl.value='';
         const term=(neSearch.value||'').toLowerCase().trim();
         if(!term){ closeNeSug(); return; }
         const matches = adminClientesCache.filter(c => (`${c.nombre} ${c.idCliente} ${c.direccion||''} ${c.vendedorNombre||''}`).toLowerCase().includes(term)).slice(0,6);
         if(!neSug) return;
-        if(!matches.length){ neSug.innerHTML='<div class="ar-sug-empty">Sin coincidencias</div>'; neSug.classList.remove('hidden'); return; }
+        if(!matches.length){ neSug.innerHTML='<div class="ar-sug-empty">Sin coincidencias</div>'; hideOtherSuggestions(neSug); neSug.classList.remove('hidden'); return; }
         neSug.innerHTML = matches.map(c=>`<button type="button" class="ar-sug-item" data-cid="${esc(c.idCliente)}"><strong>${esc(c.nombre)}</strong><span>${esc(c.idCliente)} · ${esc(c.direccion||'-')}${c.vendedorNombre?` · Vend: ${esc(c.vendedorNombre)}`:''}</span></button>`).join('');
-        neSug.classList.remove('hidden');
+        hideOtherSuggestions(neSug); neSug.classList.remove('hidden');
         qsa('.ar-sug-item', neSug).forEach(btn=>btn.addEventListener('click', ()=>{ const c=getAdminClienteById(btn.getAttribute('data-cid')); if(c){ qs('#adm-ne-idcliente').value=c.idCliente||''; qs('#adm-ne-cliente').value=c.nombre||''; qs('#adm-ne-dir').value=c.direccion||''; const z=qs('#adm-ne-zona'); if(z) z.value=c.zona||''; neSearch.value=c.nombre||''; const v=qs('#adm-ne-vend'); if(v && c.vendedorNombre){ let op=[...v.options].find(o=>o.value.toUpperCase()===String(c.vendedorNombre).toUpperCase()); if(!op){ op=document.createElement('option'); op.value=c.vendedorNombre; op.textContent=c.vendedorNombre+' (cliente)'; v.appendChild(op);} v.value=c.vendedorNombre; } } closeNeSug(); }));
       });
-      document.addEventListener('click', (ev)=>{ if(neSug && neSearch && !neSug.contains(ev.target) && ev.target!==neSearch) closeNeSug(); }, {capture:true});
+      // cierre fuera del campo cubierto por bindSugAutoClose (blur/Enter/Escape/toque fuera)
 
 qs('#adm-ne-save')?.addEventListener('click', async () => {
         const msg = qs('#adm-ne-msg'); if(msg){msg.textContent='Guardando...'; msg.className='msg muted';}
@@ -2326,7 +2351,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
             ? `<div class="item-addr muted">Desconectado · ${esc(u.ultimaSesionDispositivo || "Dispositivo")} · inició ${esc(fmtFechaLocal(u.ultimaSesionConectadaEn, true))} · última actividad ${esc(fmtFechaLocal(u.ultimaSesionUltimaVez, true))}${u.ultimaSesionDesconectadoEn ? ` · se desconectó ${esc(fmtFechaLocal(u.ultimaSesionDesconectadoEn, true))}` : ""}</div>`
             : `<div class="item-addr muted">Sin sesiones registradas</div>`);
         const geoTxt = (u.sesionLatitud != null && u.sesionLongitud != null)
-          ? `<div class="item-addr">📍 <a href="https://www.google.com/maps?q=${encodeURIComponent(u.sesionLatitud + "," + u.sesionLongitud)}" target="_blank" rel="noopener">Ver ubicación</a>${u.sesionUbicacionEn ? ` · ${esc(fmtFechaLocal(u.sesionUbicacionEn))}` : ""}${u.sesionPrecisionM ? ` · ±${esc(Math.round(u.sesionPrecisionM))} m` : ""}</div>`
+          ? `<div class="item-addr"><a href="https://www.google.com/maps?q=${encodeURIComponent(u.sesionLatitud + "," + u.sesionLongitud)}" target="_blank" rel="noopener">Ver ubicación</a>${u.sesionUbicacionEn ? ` · ${esc(fmtFechaLocal(u.sesionUbicacionEn))}` : ""}${u.sesionPrecisionM ? ` · ±${esc(Math.round(u.sesionPrecisionM))} m` : ""}</div>`
           : "";
         return `<div class="item"><div class="item-head"><div><div class="item-name">${esc(u.nombre)} (${esc(u.rol)})${esYo ? " · Tú" : ""}${u.esAdminMaestro ? ' <span class="badge st-REPROGRAMADO">ADMIN MAESTRO</span>' : ""}</div><div class="item-addr">ID: ${esc(u.idUsuario)} · PIN: ${esc(u.pin)} · ${u.activo?"Activo":"Inactivo"} ${u.puedeCobrarDeudas?"· Cobra deudas":""}</div>${sesTxt}${geoTxt}</div><div class="item-actions">${u.esAdminMaestro && !esYo ? "" : `<button class="btn btn-light btn-small" data-edit-user="${esc(u.idUsuario)}">Editar</button>`}${u.sesionActiva && !esYo && !u.esAdminMaestro ? `<button class="btn btn-danger btn-small" data-kick-user="${esc(u.idUsuario)}">Desconectar</button>` : ""}${!esYo && !u.esAdminMaestro ? `<button class="btn btn-light btn-small" data-toggle-user="${esc(u.idUsuario)}">${u.activo ? "Desactivar" : "Activar"}</button>` : ""}</div></div></div>`;
       }).join("") || '<div class="empty card" style="margin:0">Sin usuarios.</div>';
@@ -2623,6 +2648,9 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     if (!(state.admin.usuarios || []).length) {
       try { await loadAdminUsuarios({ silent: true }); } catch (e) {}
     }
+    if (!Array.isArray(adminClientesCache) || !adminClientesCache.length) {
+      try { await loadAdminClientes({ silent: true }); } catch (e) {}
+    }
     clearAdminRutaForm();
     const f = qs("#adm-r-fecha"); if (f) f.value = adminFecha() || todayISO();
     ensureAdminRouteForm();
@@ -2683,8 +2711,8 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     }
   }
 
-  const PHONE_TYPES = [["movil","📱 Móvil"],["casa","🏠 Casa"],["trabajo","💼 Trabajo"],["whatsapp","WhatsApp"],["otro","☎️ Otro"]];
-  const ADDR_TYPES = [["casa","🏠 Casa"],["trabajo","💼 Trabajo"],["tienda","🏪 Tienda"],["entrega","📦 Entrega"],["otro","📍 Otro"]];
+  const PHONE_TYPES = [["movil","Móvil"],["casa","Casa"],["trabajo","Trabajo"],["whatsapp","WhatsApp"],["otro","Otro"]];
+  const ADDR_TYPES = [["casa","Casa"],["trabajo","Trabajo"],["tienda","Tienda"],["entrega","Entrega"],["otro","Otro"]];
   function typeOptions(list, cur){ return list.map(([v,l])=>`<option value="${v}" ${cur===v?"selected":""}>${l}</option>`).join(""); }
   function ensurePhoneRows(containerId, values=[]) {
     const box = qs("#"+containerId); if (!box) return; box.innerHTML = "";
@@ -2737,9 +2765,9 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       const term = String(q||"").toLowerCase().trim();
       if (!term) return close();
       const matches = adminClientesCache.filter(c => (`${c.nombre} ${c.idCliente} ${c.direccion||""} ${c.zona||""} ${c.vendedorNombre||""} ${c.telefono||""}`).toLowerCase().includes(term)).slice(0, 6);
-      if (!matches.length) { sug.innerHTML = `<div class="ar-sug-empty">Sin coincidencias. Puedes escribir manual o usar “Cliente rápido”.</div>`; sug.classList.remove("hidden"); return; }
+      if (!matches.length) { sug.innerHTML = `<div class="ar-sug-empty">Sin coincidencias. Puedes escribir manual o usar “Cliente rápido”.</div>`; hideOtherSuggestions(sug); sug.classList.remove("hidden"); return; }
       sug.innerHTML = matches.map(c => `<button type="button" class="ar-sug-item" data-cid="${esc(c.idCliente)}"><strong>${esc(c.nombre)}</strong><span>${esc(c.idCliente)} · ${esc(c.direccion||"-")}${c.zona?` · ${esc(c.zona)}`:''}${c.vendedorNombre?` · Vend: ${esc(c.vendedorNombre)}`:''}${c.telefono?` · Tel: ${esc(c.telefono)}`:''}</span></button>`).join("");
-      sug.classList.remove("hidden");
+      hideOtherSuggestions(sug); sug.classList.remove("hidden");
       qsa(".ar-sug-item", sug).forEach(btn => btn.addEventListener("click", () => {
         const c = getAdminClienteById(btn.getAttribute("data-cid"));
         fillEntregaRowFromCliente(row, c); close();
@@ -2749,7 +2777,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     input.addEventListener("focus", (e) => renderSug(e.target.value));
     input.addEventListener("keydown", (e) => {
       const items = qsa(".ar-sug-item", sug);
-      if (e.key === "Escape") { close(); return; }
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); return; }
       if (!items.length) return;
       let idx = items.findIndex(x => x.classList.contains("active"));
       if (e.key === "ArrowDown") { e.preventDefault(); idx = (idx + 1) % items.length; }
@@ -2759,7 +2787,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       items.forEach((x, i) => x.classList.toggle("active", i === idx));
       items[idx].scrollIntoView({ block: "nearest" });
     });
-    document.addEventListener("click", (e) => { if (!row.contains(e.target)) close(); });
+    bindSugAutoClose(input, sug, close);
   }
   function getVendedorOptions(selected='') {
     const vend = Array.isArray(state.admin.vendedores) ? state.admin.vendedores : [];
@@ -3560,11 +3588,12 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         const hidDm = qs("#dm-idcliente"); if (hidDm) hidDm.value = "";
         clearTimeout(dmTimer);
         dmTimer = setTimeout(() => {
+          if (document.activeElement !== dmInp || dmInp.dataset.sugDismissed) return;
           const term = dmInp.value.toLowerCase().trim();
           if (!term) { dmSug.classList.add("hidden"); dmSug.innerHTML = ""; return; }
           const matches = adminClientesCache.filter(c => (`${c.nombre} ${c.idCliente} ${c.direccion || ''} ${c.zona || ''} ${c.vendedorNombre || ''}`).toLowerCase().includes(term)).slice(0, 6);
           dmSug.innerHTML = matches.length ? matches.map(c => `<button type="button" class="ar-sug-item" data-dm-cid="${esc(c.idCliente)}"><strong>${esc(c.nombre)}</strong><span>${esc(c.idCliente)} · ${esc(c.direccion || '-')}${c.vendedorNombre ? ` · Vend: ${esc(c.vendedorNombre)}` : ''}</span></button>`).join("") : `<div class="ar-sug-empty">Sin coincidencias. Elige un cliente registrado de la lista.</div>`;
-          dmSug.classList.remove("hidden");
+          hideOtherSuggestions(dmSug); dmSug.classList.remove("hidden");
           qsa("[data-dm-cid]", dmSug).forEach(b => b.addEventListener("click", () => {
             const c = getAdminClienteById(b.getAttribute("data-dm-cid")); if (!c) return;
             _dmClienteId = c.idCliente || "";
@@ -3575,7 +3604,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
           }));
         }, 160);
       });
-      document.addEventListener("click", (ev) => { if (!dmSug.contains(ev.target) && ev.target !== dmInp) dmSug.classList.add("hidden"); });
+      bindSugAutoClose(dmInp, dmSug, () => { dmSug.classList.add("hidden"); dmSug.innerHTML = ""; });
     }
     qs("#dm-save")?.addEventListener("click", async () => {
       const msgDm = qs("#dm-msg");
@@ -3657,6 +3686,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const quickHide = qs("#btn-admin-hide-quick-client"); if (quickHide) quickHide.addEventListener("click", () => { qs("#admin-quick-client-body")?.classList.add("hidden"); qcClienteExistente = null; const b = qs("#btn-admin-quick-save-client"); if (b) b.textContent = "Guardar y agregar a ruta"; const s0 = qs("#adm-qc-suggestions"); if (s0) { s0.classList.add("hidden"); s0.innerHTML = ""; } });
     const quickSave = qs("#btn-admin-quick-save-client"); if (quickSave) quickSave.addEventListener("click", saveQuickClienteAndAddToRuta);
     const qcNombre = qs("#adm-qc-nombre");
+    bindSugAutoClose(qcNombre, qs("#adm-qc-suggestions"), () => { const s = qs("#adm-qc-suggestions"); if (s) { s.classList.add("hidden"); s.innerHTML = ""; } });
     if (qcNombre) qcNombre.addEventListener("input", () => {
       if (qcClienteExistente && qcNombre.value.trim() !== qcClienteExistente.nombre) { qcClienteExistente = null; const b = qs("#btn-admin-quick-save-client"); if (b) b.textContent = "Guardar y agregar a ruta"; }
       clearTimeout(_qcTimer);
@@ -3665,12 +3695,14 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       if (!sug) return;
       if (term.length < 2) { sug.classList.add("hidden"); sug.innerHTML = ""; return; }
       _qcTimer = setTimeout(async () => {
+        if (document.activeElement !== qcNombre || qcNombre.dataset.sugDismissed) return;
         try {
           const res = await API.adminListClientes({ pin: state.session.pin, q: term });
+          if (document.activeElement !== qcNombre || qcNombre.dataset.sugDismissed) return;
           qcSugerencias = (res && res.ok && Array.isArray(res.clientes)) ? res.clientes : [];
-          if (!qcSugerencias.length) { sug.innerHTML = `<div class="ar-sug-empty">Sin coincidencias. Se creará un cliente nuevo.</div>`; sug.classList.remove("hidden"); return; }
+          if (!qcSugerencias.length) { sug.innerHTML = `<div class="ar-sug-empty">Sin coincidencias. Se creará un cliente nuevo.</div>`; hideOtherSuggestions(sug); sug.classList.remove("hidden"); return; }
           sug.innerHTML = qcSugerencias.slice(0, 6).map(c => `<button type="button" class="ar-sug-item" data-qcid="${esc(c.idCliente)}"><strong>${esc(c.nombre)}</strong><span>${esc(c.idCliente)} · ${esc(c.direccion || "-")}${c.zona ? ` · ${esc(c.zona)}` : ""}</span></button>`).join("");
-          sug.classList.remove("hidden");
+          hideOtherSuggestions(sug); sug.classList.remove("hidden");
           qsa("[data-qcid]", sug).forEach(btn => btn.addEventListener("click", () => {
             const c = qcSugerencias.find(x => String(x.idCliente) === String(btn.getAttribute("data-qcid")));
             if (!c) return;
