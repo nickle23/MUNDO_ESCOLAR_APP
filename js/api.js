@@ -149,6 +149,7 @@
     adminSaveCargaAutoventa: (data) => request("adminSaveCargaAutoventa", data),
     registrarVentaAutoventa: (data) => request("registrarVentaAutoventa", data),
     anularVentaAutoventa: (data) => request("anularVentaAutoventa", data),
+    buscarClientes: (params) => request("buscarClientes", params),
     adminAddEntrega: (data) => request("adminAddEntrega", data),
     adminDeleteEntrega: (data) => request("adminDeleteEntrega", data),
     adminReorderEntregas: (data) => request("adminReorderEntregas", data),

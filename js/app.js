@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v141"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v142"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -425,13 +425,19 @@
     if (state.routeTotals) {
       const ef = num(st.efectivo), ya = num(st.yape), tr = num(st.transferencia);
       const cobroEf = num(st.cobroDeudaEfectivo), cobroYa = num(st.cobroDeudaYape), cobroTr = num(st.cobroDeudaTransferencia);
+      const tav = state.autoventa?.totales || {};
+      const avEf = st.autoventaEfectivo != null ? num(st.autoventaEfectivo) : num(tav.efectivo);
+      const avYa = st.autoventaYape != null ? num(st.autoventaYape) : num(tav.yape);
+      const avTr = st.autoventaTransferencia != null ? num(st.autoventaTransferencia) : num(tav.transferencia);
+      const avTotal = st.autoventaTotal != null ? num(st.autoventaTotal) : num(tav.totalVendido);
       return {
         bultos: roundMoney(num(st.bultos)), monto: roundMoney(num(st.monto)),
         ef: roundMoney(ef), ya: roundMoney(ya), tr: roundMoney(tr),
         cobroEf: roundMoney(cobroEf), cobroYa: roundMoney(cobroYa), cobroTr: roundMoney(cobroTr),
         entregasTotal: roundMoney(ef+ya+tr), cobroTotal: roundMoney(cobroEf+cobroYa+cobroTr),
-        totalEf: roundMoney(ef+cobroEf), totalYa: roundMoney(ya+cobroYa), totalTr: roundMoney(tr+cobroTr),
-        general: roundMoney(num(st.recaudadoTotal) || (ef+ya+tr+cobroEf+cobroYa+cobroTr))
+        avEf: roundMoney(avEf), avYa: roundMoney(avYa), avTr: roundMoney(avTr), avTotal: roundMoney(avTotal), avNVentas: Number(st.autoventaNVentas ?? tav.nVentas ?? 0),
+        totalEf: roundMoney(ef+cobroEf+avEf), totalYa: roundMoney(ya+cobroYa+avYa), totalTr: roundMoney(tr+cobroTr+avTr),
+        general: roundMoney(st.recaudadoTotal != null ? num(st.recaudadoTotal) : (ef+ya+tr+cobroEf+cobroYa+cobroTr+avTotal))
       };
     }
     const t = { ef:0, ya:0, tr:0, cobroEf:0, cobroYa:0, cobroTr:0, bultos:0, monto:0 };
@@ -446,7 +452,10 @@
     t.cobroEf=r(t.cobroEf); t.cobroYa=r(t.cobroYa); t.cobroTr=r(t.cobroTr);
     t.entregasTotal = r(t.ef+t.ya+t.tr);
     t.cobroTotal = r(t.cobroEf+t.cobroYa+t.cobroTr);
-    t.totalEf = r(t.ef+t.cobroEf); t.totalYa = r(t.ya+t.cobroYa); t.totalTr = r(t.tr+t.cobroTr);
+    const tav2 = state.autoventa?.totales || {};
+    t.avEf = r(num(tav2.efectivo)); t.avYa = r(num(tav2.yape)); t.avTr = r(num(tav2.transferencia));
+    t.avTotal = r(num(tav2.totalVendido)); t.avNVentas = Number(tav2.nVentas || 0);
+    t.totalEf = r(t.ef+t.cobroEf+t.avEf); t.totalYa = r(t.ya+t.cobroYa+t.avYa); t.totalTr = r(t.tr+t.cobroTr+t.avTr);
     t.general = r(t.totalEf+t.totalYa+t.totalTr);
     return t;
   }
@@ -474,6 +483,7 @@
       <div class="totals-sub">
         <span>Pedidos: Efectivo ${money(t.ef)} · Yape ${money(t.ya)} · Transf. ${money(t.tr)} = <strong>${money(t.entregasTotal)}</strong></span>
         <span>Cobro deudas: Efectivo ${money(t.cobroEf)} · Yape ${money(t.cobroYa)} · Transf. ${money(t.cobroTr)} = <strong>${money(t.cobroTotal)}</strong></span>
+        ${num(t.avTotal) > 0 ? `<span>Autoventa (${esc(t.avNVentas || 0)} ventas): Efectivo ${money(t.avEf)} · Yape ${money(t.avYa)} · Transf. ${money(t.avTr)} = <strong>${money(t.avTotal)}</strong></span>` : ""}
       </div>`;
   }
 
@@ -747,13 +757,13 @@
     const t = getRouteTotals();
     const tav = state.autoventa?.totales || {};
     const montoAv = roundMoney(num(tav.totalVendido));
-    const resumen = `Efectivo: ${money(t.totalEf)}\nYape: ${money(t.totalYa)}\nTransferencia: ${money(t.totalTr)}${montoAv > 0 ? `\nAUTOVENTA: ${money(montoAv)} (${tav.nVentas || 0} ventas — Ef ${money(tav.efectivo || 0)} · Ya ${money(tav.yape || 0)} · Tr ${money(tav.transferencia || 0)})` : ""}\nTOTAL GENERAL A RENDIR: ${money(roundMoney(num(t.general) + montoAv))}`;
+    const resumen = `Pedidos: Efectivo ${money(t.ef)} · Yape ${money(t.ya)} · Transf. ${money(t.tr)} = ${money(t.entregasTotal)}\nCobro de deudas: Efectivo ${money(t.cobroEf)} · Yape ${money(t.cobroYa)} · Transf. ${money(t.cobroTr)} = ${money(t.cobroTotal)}${montoAv > 0 ? `\nAutoventa (${tav.nVentas || 0} ventas): Efectivo ${money(t.avEf)} · Yape ${money(t.avYa)} · Transf. ${money(t.avTr)} = ${money(montoAv)}` : ""}\nTOTAL GENERAL A RENDIR: ${money(t.general)}`;
     if (!confirm(`¿Finalizar la ruta?\n\nTotal recaudado:\n${resumen}\n\nDespués de finalizar no podrás modificar cobros de entregas.`)) return;
     try {
       showLoading(true);
       const res = await API.finalizarRuta({ pin: state.session.pin, ruta: { idRuta: state.route.idRuta } });
       if (!res || !res.ok) throw new Error(res && res.error || "No se pudo finalizar la ruta.");
-      toast(`Ruta finalizada. Total a rendir: ${money(roundMoney(num(t.general) + montoAv))}`, 4000);
+      toast(`Ruta finalizada. Total a rendir: ${money(t.general)}`, 4000);
       await loadRoute();
       loadCalendar("rep", { force: true });
     } catch (e) {
@@ -3062,6 +3072,43 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
 
 
   // ===== Autoventa: carga que lleva el repartidor para vender en ruta =====
+  // Buscador de cliente registrado en la venta: sugiere coincidencias; si no es registrado, se vende con el nombre manual (direccion/zona/telefono opcionales)
+  function bindAvClienteSearch(row) {
+    const input = row.querySelector(".av-cliente");
+    const sug = row.querySelector(".ar-suggestions");
+    if (!input || !sug) return;
+    let timer = null;
+    const close = () => { sug.classList.add("hidden"); sug.innerHTML = ""; };
+    bindSugAutoClose(input, sug, close);
+    input.addEventListener("input", () => {
+      row.dataset.clienteId = "";
+      clearTimeout(timer);
+      const term = input.value.trim();
+      if (term.length < 2) { close(); return; }
+      timer = setTimeout(async () => {
+        if (document.activeElement !== input || input.dataset.sugDismissed) return;
+        try {
+          const res = await API.buscarClientes({ pin: state.session.pin, q: term });
+          if (document.activeElement !== input || input.dataset.sugDismissed) return;
+          const clientes = (res && res.ok && Array.isArray(res.clientes)) ? res.clientes : [];
+          if (!clientes.length) { sug.innerHTML = `<div class="ar-sug-empty">Sin coincidencias. Puedes registrar la venta con el nombre tal como lo escribiste.</div>`; hideOtherSuggestions(sug); sug.classList.remove("hidden"); return; }
+          sug.innerHTML = clientes.map(c => `<button type="button" class="ar-sug-item" data-avcid="${esc(c.idCliente)}"><strong>${esc(c.nombre)}</strong><span>${esc(c.idCliente)} · ${esc(c.direccion || "-")}${c.zona ? ` · ${esc(c.zona)}` : ""}${c.telefono ? ` · Tel: ${esc(c.telefono)}` : ""}</span></button>`).join("");
+          hideOtherSuggestions(sug); sug.classList.remove("hidden");
+          qsa("[data-avcid]", sug).forEach(btn => btn.addEventListener("click", () => {
+            const c = clientes.find(x => String(x.idCliente) === String(btn.getAttribute("data-avcid")));
+            if (!c) return;
+            input.value = c.nombre || "";
+            row.dataset.clienteId = c.idCliente || "";
+            const dEl = row.querySelector(".av-dir"); if (dEl) dEl.value = c.direccion || "";
+            const zEl = row.querySelector(".av-zona"); if (zEl) zEl.value = c.zona || "";
+            const tEl = row.querySelector(".av-tel"); if (tEl) tEl.value = c.telefono || "";
+            close();
+          }));
+        } catch (e) { close(); }
+      }, 250);
+    });
+  }
+
   function renderAutoventaRep() {
     const card = qs("#autoventa-card"); const body = qs("#autoventa-body");
     if (!card || !body) return;
@@ -3079,8 +3126,13 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
           <div class="item-name">${esc(it.producto)} <span class="muted small">· ${money(it.precioUnitario)} c/u</span></div>
           <div class="item-addr">Llevas <strong>${esc(it.cantidad)}</strong> · Vendidos <strong>${esc(it.cantidadVendida)}</strong> · Quedan <strong>${esc(it.quedan)}</strong></div>
         </div></div>
-        ${finalizada ? "" : `<div class="grid3 mt" style="align-items:end">
-          <div><label>Cliente (opcional)</label><input class="av-cliente" placeholder="Nombre del cliente"></div>
+        ${finalizada ? "" : `<div class="mt"><label>Cliente *</label><div class="ar-search-wrap"><input class="av-cliente" placeholder="Escribe el nombre del cliente…" autocomplete="off"><div class="ar-suggestions hidden"></div></div></div>
+        <div class="grid3 mt">
+          <div><label>Dirección (opcional)</label><input class="av-dir" placeholder="Dirección"></div>
+          <div><label>Zona (opcional)</label><input class="av-zona" placeholder="Zona"></div>
+          <div><label>Teléfono (opcional)</label><input class="av-tel" placeholder="Teléfono"></div>
+        </div>
+        <div class="grid2 mt" style="align-items:end">
           <div><label>Cantidad</label><input class="av-cant" type="number" step="0.01" min="0" value="1"></div>
           <div><label>Método de pago</label><select class="av-metodo"><option value="efectivo">Efectivo</option><option value="yape">Yape</option><option value="transferencia">Transferencia</option></select></div>
         </div><div class="item-actions mt"><span class="muted small">Total: <strong class="av-total">${money(it.precioUnitario)}</strong></span><button type="button" class="btn btn-primary btn-small" data-av-vender>Registrar venta</button></div>`}
@@ -3088,7 +3140,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const ventasHtml = (Array.isArray(av.ventas) ? av.ventas : []).slice().reverse().map(v => `
       <div class="item" style="margin-bottom:8px"><div class="item-head"><div>
         <div class="item-name">${esc(v.producto)} × ${esc(v.cantidad)} <span class="muted small">· ${money(v.monto)}</span> ${v.estado === 'ANULADA' ? '<span class="badge st-RECHAZADO">ANULADA</span>' : ''}</div>
-        <div class="item-addr">${esc(fmtFechaLocal(v.fechaHora, true))} · ${esc(v.clienteNombre || 'Cliente de paso')} · ${v.efectivo > 0 ? 'Efectivo' : v.yape > 0 ? 'Yape' : 'Transferencia'} · ${esc(v.usuario || '')}</div>
+        <div class="item-addr">${esc(fmtFechaLocal(v.fechaHora, true))} · ${esc(v.clienteNombre || 'Sin nombre')}${v.direccion ? ` · ${esc(v.direccion)}` : ""}${v.zona ? ` · Zona: ${esc(v.zona)}` : ""}${v.telefono ? ` · Tel: ${esc(v.telefono)}` : ""} · ${v.efectivo > 0 ? 'Efectivo' : v.yape > 0 ? 'Yape' : 'Transferencia'} · ${esc(v.usuario || '')}</div>
       </div>${(v.estado !== 'ANULADA' && !finalizada) ? `<div class="item-actions"><button type="button" class="btn btn-light btn-small" data-av-anular="${esc(v.idVenta)}">Anular</button></div>` : ""}</div></div>`).join("");
     body.innerHTML = itemsHtml + `<div class="muted small mt"><strong>Total vendido: ${money(tot.totalVendido || 0)}</strong> · Efectivo ${money(tot.efectivo || 0)} · Yape ${money(tot.yape || 0)} · Transferencia ${money(tot.transferencia || 0)} · ${tot.nVentas || 0} venta(s)</div>`
       + (ventasHtml ? `<h4 style="margin:12px 0 8px">Ventas de autoventa</h4>${ventasHtml}` : `<p class="muted small mt">Aún no registras ventas de autoventa.</p>`);
@@ -3096,6 +3148,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       const cant = row.querySelector(".av-cant"), totEl = row.querySelector(".av-total");
       const precio = num(carga.find(c => String(c.idCarga) === String(row.getAttribute("data-idcarga")))?.precioUnitario);
       cant?.addEventListener("input", () => { if (totEl) totEl.textContent = money(roundMoney(num(cant.value) * precio)); });
+      bindAvClienteSearch(row);
     });
   }
 
@@ -3119,7 +3172,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       ventasBox.innerHTML = (ventas.length ? ventas.slice().reverse().map(v => `
         <div class="item" style="margin-bottom:8px"><div class="item-head"><div>
           <div class="item-name">${esc(v.producto)} × ${esc(v.cantidad)} <span class="muted small">· ${money(v.monto)}</span> ${v.estado === 'ANULADA' ? '<span class="badge st-RECHAZADO">ANULADA</span>' : ''}</div>
-          <div class="item-addr">${esc(fmtFechaLocal(v.fechaHora, true))} · ${esc(v.clienteNombre || 'Cliente de paso')} · Ef ${money(v.efectivo || 0)} · Ya ${money(v.yape || 0)} · Tr ${money(v.transferencia || 0)} · Usuario: <strong>${esc(v.usuario || '-')}</strong></div>
+          <div class="item-addr">${esc(fmtFechaLocal(v.fechaHora, true))} · ${esc(v.clienteNombre || 'Sin nombre')}${v.direccion ? ` · ${esc(v.direccion)}` : ""}${v.zona ? ` · Zona: ${esc(v.zona)}` : ""}${v.telefono ? ` · Tel: ${esc(v.telefono)}` : ""} · Ef ${money(v.efectivo || 0)} · Ya ${money(v.yape || 0)} · Tr ${money(v.transferencia || 0)} · Usuario: <strong>${esc(v.usuario || '-')}</strong></div>
         </div>${v.estado !== 'ANULADA' ? `<div class="item-actions"><button type="button" class="btn btn-danger btn-small" data-av-anular-adm="${esc(v.idVenta)}">Anular</button></div>` : ""}</div></div>`).join("") : `<p class="muted small">Sin ventas registradas.</p>`)
         + `<div class="muted small mt"><strong>Total vendido: ${money(tot.totalVendido || 0)}</strong> · Efectivo ${money(tot.efectivo || 0)} · Yape ${money(tot.yape || 0)} · Transferencia ${money(tot.transferencia || 0)} · ${tot.nVentas || 0} venta(s)</div>`;
     }
@@ -3345,6 +3398,10 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const totalYa = ents.reduce((a,e)=>a+Number(e.yape||0),0);
     const totalTr = ents.reduce((a,e)=>a+Number(e.transferencia||0),0);
     const totalPag = totalEf+totalYa+totalTr;
+    const totalCobro = ents.reduce((a,e)=>a+Number(e.cobroDeudaEfectivo||0)+Number(e.cobroDeudaYape||0)+Number(e.cobroDeudaTransferencia||0),0);
+    const avTotalesP = (route.autoventa?.totales) || (state.autoventa?.totales) || {};
+    const avTotalPrint = Number(avTotalesP.totalVendido || 0);
+    const totalGeneralPrint = totalPag + totalCobro + avTotalPrint;
     const detalleHeader = showAg ? "Detalle pedido (original + agregados)" : "Detalle pedido";
     const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Ruta ${idRuta}</title>
       <style>
@@ -3375,8 +3432,8 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       <h2>Detalle por entrega: zona/dirección, vendedor, pedido y pagos (si ya fueron registrados aparecen prellenados).</h2>
       <div class="meta"><div><strong>Ruta:</strong> ${idRuta}</div><div><strong>Fecha:</strong> ${fecha}</div><div><strong>Conductor:</strong> ${conductor}</div><div><strong>Hoja:</strong> ${hoja}</div><div><strong>Pedidos:</strong> ${ents.length}</div><div><strong>Estado:</strong> ${esc(r.estado||"-")}</div></div>
       <table><colgroup><col style="width:4%"><col style="width:24%"><col style="width:18%"><col style="width:5%"><col style="width:9%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:10%"></colgroup><thead><tr><th class="c">#</th><th>Cliente / Zona-Dirección / Vendedor</th><th>${detalleHeader}</th><th class="c">Bul<wbr>tos</th><th class="r">Monto</th><th class="r">Efectivo</th><th class="r">Yape</th><th class="r">Transfe<wbr>rencia</th><th class="r">Total pagado / Firma</th></tr></thead><tbody>${rows || `<tr><td colspan="9" class="c">Sin entregas</td></tr>`}</tbody></table>
-      <div class="totals"><div><strong>Total ruta: S/ ${totalMonto.toFixed(2)}</strong></div><div><strong>Efectivo: S/ ${totalEf.toFixed(2)}</strong></div><div><strong>Yape: S/ ${totalYa.toFixed(2)}</strong></div><div><strong>Transferencia: S/ ${totalTr.toFixed(2)}</strong></div><div><strong>Total pagado: S/ ${totalPag.toFixed(2)}</strong></div></div>
-      ${(() => { const av = route.autoventa || {}; const cg = Array.isArray(av.carga) ? av.carga : []; if (!cg.length) return ""; const rowsAv = cg.map((it, i) => `<tr><td class="c">${i + 1}</td><td><strong>${esc(it.producto)}</strong></td><td class="c">${esc(it.cantidad)}</td><td class="r">S/ ${Number(it.precioUnitario || 0).toFixed(2)}</td><td class="c tot-cell"><strong>${esc(it.cantidadVendida)}</strong></td><td class="c tot-cell"><strong>${esc(it.quedan)}</strong></td><td class="r tot-cell"><strong>S/ ${(Number(it.precioUnitario || 0) * Number(it.cantidadVendida || 0)).toFixed(2)}</strong></td></tr>`).join(""); return `<h2 style="margin-top:14pt"><strong>AUTOVENTA — Productos a bordo para vender en ruta</strong></h2><table><colgroup><col style="width:5%"><col style="width:34%"><col style="width:12%"><col style="width:14%"><col style="width:11%"><col style="width:11%"><col style="width:13%"></colgroup><thead><tr><th class="c">#</th><th>Producto</th><th class="c">Llevados</th><th class="r">Precio unit.</th><th class="c">Vendidos</th><th class="c">Quedan</th><th class="r">Total vendido</th></tr></thead><tbody>${rowsAv}</tbody></table><div class="totals"><div><strong>Autoventa vendida: S/ ${Number(av.totales?.totalVendido || 0).toFixed(2)}</strong></div><div><strong>Efectivo: S/ ${Number(av.totales?.efectivo || 0).toFixed(2)}</strong></div><div><strong>Yape: S/ ${Number(av.totales?.yape || 0).toFixed(2)}</strong></div><div><strong>Transferencia: S/ ${Number(av.totales?.transferencia || 0).toFixed(2)}</strong></div></div>`; })()}
+      <div class="totals"><div><strong>Total ruta: S/ ${totalMonto.toFixed(2)}</strong></div><div><strong>Efectivo: S/ ${totalEf.toFixed(2)}</strong></div><div><strong>Yape: S/ ${totalYa.toFixed(2)}</strong></div><div><strong>Transferencia: S/ ${totalTr.toFixed(2)}</strong></div><div><strong>Total pagado pedidos: S/ ${totalPag.toFixed(2)}</strong></div><div><strong>TOTAL GENERAL A RENDIR: S/ ${totalGeneralPrint.toFixed(2)}</strong></div></div><div class="sm" style="margin-top:2pt">Incluye: pedidos S/ ${totalPag.toFixed(2)}${totalCobro ? ` · cobro de deudas S/ ${totalCobro.toFixed(2)}` : ""}${avTotalPrint ? ` · autoventa S/ ${avTotalPrint.toFixed(2)}` : ""}</div>
+      ${(() => { const av = route.autoventa || {}; const cg = Array.isArray(av.carga) ? av.carga : []; if (!cg.length) return ""; const rowsAv = cg.map((it, i) => `<tr><td class="c">${i + 1}</td><td><strong>${esc(it.producto)}</strong></td><td class="c">${esc(it.cantidad)}</td><td class="r">S/ ${Number(it.precioUnitario || 0).toFixed(2)}</td><td class="c tot-cell"><strong>${esc(it.cantidadVendida)}</strong></td><td class="c tot-cell"><strong>${esc(it.quedan)}</strong></td><td class="r tot-cell"><strong>S/ ${(Number(it.precioUnitario || 0) * Number(it.cantidadVendida || 0)).toFixed(2)}</strong></td></tr>`).join(""); return `<h2 style="margin-top:14pt"><strong>AUTOVENTA — Productos a bordo para vender en ruta</strong></h2><table><colgroup><col style="width:5%"><col style="width:34%"><col style="width:12%"><col style="width:14%"><col style="width:11%"><col style="width:11%"><col style="width:13%"></colgroup><thead><tr><th class="c">#</th><th>Producto</th><th class="c">Llevados</th><th class="r">Precio unit.</th><th class="c">Vendidos</th><th class="c">Quedan</th><th class="r">Total vendido</th></tr></thead><tbody>${rowsAv}</tbody></table><div class="totals"><div><strong>Autoventa vendida: S/ ${Number(av.totales?.totalVendido || 0).toFixed(2)} (incluido en el TOTAL GENERAL A RENDIR)</strong></div><div><strong>Efectivo: S/ ${Number(av.totales?.efectivo || 0).toFixed(2)}</strong></div><div><strong>Yape: S/ ${Number(av.totales?.yape || 0).toFixed(2)}</strong></div><div><strong>Transferencia: S/ ${Number(av.totales?.transferencia || 0).toFixed(2)}</strong></div></div>`; })()}
       <div class="foot"><div><strong>Entregas:</strong> ${ents.length}</div><div><strong>Generado:</strong> ${esc(fmtFechaLocal(new Date().toISOString(), true))}</div></div>
       <div class="sign">Firma responsable</div>
       </body></html>`;
@@ -3531,14 +3588,16 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         const cantidad = roundMoney(num(row.querySelector(".av-cant")?.value));
         const metodo = row.querySelector(".av-metodo")?.value || "efectivo";
         const clienteNombre = (row.querySelector(".av-cliente")?.value || "").trim();
+        const idClienteAv = row.dataset.clienteId || "";
+        if (!clienteNombre && !idClienteAv) { toast("El nombre del cliente es obligatorio para registrar la venta de autoventa.", 3500); row.querySelector(".av-cliente")?.focus({ preventScroll: true }); return; }
         if (!(cantidad > 0)) { toast("Ingresa una cantidad mayor que cero.", 3000); return; }
         const montoV = roundMoney(cantidad * precioIt);
-        if (!confirm(`Registrar venta de autoventa por ${money(montoV)}?`)) return;
+        if (!confirm(`Registrar venta de autoventa por ${money(montoV)} a ${clienteNombre || "cliente registrado"}?`)) return;
         const pagoAv = { efectivo: 0, yape: 0, transferencia: 0 };
         pagoAv[metodo] = montoV;
         try {
           showLoading(true);
-          const res = await API.registrarVentaAutoventa({ pin: state.session.pin, idRuta: state.route.idRuta, idCarga, cantidad, clienteNombre, pagoHoy: pagoAv });
+          const res = await API.registrarVentaAutoventa({ pin: state.session.pin, idRuta: state.route.idRuta, idCarga, cantidad, idCliente: idClienteAv, clienteNombre, direccion: (row.querySelector(".av-dir")?.value || "").trim(), zona: (row.querySelector(".av-zona")?.value || "").trim(), telefono: (row.querySelector(".av-tel")?.value || "").trim(), pagoHoy: pagoAv });
           if (!res || !res.ok) throw new Error(res?.error || "No se pudo registrar la venta.");
           toast("Venta de autoventa registrada.");
           await loadRoute({ silent: true, quiet: true });

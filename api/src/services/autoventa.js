@@ -33,8 +33,9 @@ export async function getAutoventaRuta(pool, idRuta) {
     if (!has) return vacio;
     const cr = await pool.request().input('idRuta', sql.NVarChar(100), idRuta)
       .query('SELECT ID_CARGA, PRODUCTO, CANTIDAD, PRECIO_UNITARIO, CANTIDAD_VENDIDA FROM dbo.CARGA_AUTOVENTA WHERE ID_RUTA=@idRuta ORDER BY CREADO_EN ASC, ID_CARGA ASC');
+    const cv = (await pool.request().query("SELECT COL_LENGTH('dbo.VENTAS_AUTOVENTA','DIRECCION') AS d, COL_LENGTH('dbo.VENTAS_AUTOVENTA','ZONA') AS z, COL_LENGTH('dbo.VENTAS_AUTOVENTA','TELEFONO') AS t")).recordset[0] || {};
     const vr = await pool.request().input('idRuta', sql.NVarChar(100), idRuta)
-      .query('SELECT ID_VENTA, ID_CARGA, PRODUCTO, ID_CLIENTE, CLIENTE_NOMBRE, CANTIDAD, PRECIO_UNITARIO, MONTO, EFECTIVO, YAPE, TRANSFERENCIA, ESTADO, USUARIO, ID_USUARIO, OBSERVACION, FECHA_HORA FROM dbo.VENTAS_AUTOVENTA WHERE ID_RUTA=@idRuta ORDER BY FECHA_HORA ASC, ID_VENTA ASC');
+      .query(`SELECT ID_VENTA, ID_CARGA, PRODUCTO, ID_CLIENTE, CLIENTE_NOMBRE, ${cv.d != null ? 'DIRECCION' : 'NULL AS DIRECCION'}, ${cv.z != null ? 'ZONA' : 'NULL AS ZONA'}, ${cv.t != null ? 'TELEFONO' : 'NULL AS TELEFONO'}, CANTIDAD, PRECIO_UNITARIO, MONTO, EFECTIVO, YAPE, TRANSFERENCIA, ESTADO, USUARIO, ID_USUARIO, OBSERVACION, FECHA_HORA FROM dbo.VENTAS_AUTOVENTA WHERE ID_RUTA=@idRuta ORDER BY FECHA_HORA ASC, ID_VENTA ASC`);
     const carga = cr.recordset.map(r => ({
       idCarga: r.ID_CARGA,
       producto: r.PRODUCTO || '',
@@ -46,6 +47,7 @@ export async function getAutoventaRuta(pool, idRuta) {
     const ventas = vr.recordset.map(r => ({
       idVenta: r.ID_VENTA, idCarga: r.ID_CARGA, producto: r.PRODUCTO || '',
       idCliente: r.ID_CLIENTE || '', clienteNombre: r.CLIENTE_NOMBRE || '',
+      direccion: r.DIRECCION || '', zona: r.ZONA || '', telefono: r.TELEFONO || '',
       cantidad: round2(toNum(r.CANTIDAD)), precioUnitario: round2(toNum(r.PRECIO_UNITARIO)), monto: round2(toNum(r.MONTO)),
       efectivo: round2(toNum(r.EFECTIVO)), yape: round2(toNum(r.YAPE)), transferencia: round2(toNum(r.TRANSFERENCIA)),
       estado: r.ESTADO || 'VENDIDA', usuario: r.USUARIO || '', idUsuario: r.ID_USUARIO || '',
@@ -150,17 +152,21 @@ export async function registrarVentaAutoventa(params) {
   if (efectivo < 0 || yape < 0 || transferencia < 0) throw new Error('Los montos de pago no pueden ser negativos.');
   const idCliente = cleanStr(params.idCliente, 50);
   let clienteNombre = cleanStr(params.clienteNombre || params.cliente, 200);
+  const direccion = cleanStr(params.direccion, 300);
+  const zona = cleanStr(params.zona, 150);
+  const telefono = cleanStr(params.telefono, 50);
   const observacion = cleanStr(params.observacion, 500);
+  if (!clienteNombre && !idCliente) throw new Error('El nombre del cliente es obligatorio para registrar la venta de autoventa.');
   const pool = await getPool();
   const rr = await pool.request().input('idRuta', sql.NVarChar(100), idRuta).query('SELECT TOP 1 * FROM dbo.INDICE_RUTAS WHERE ID_RUTA=@idRuta');
   const route = rr.recordset[0];
   if (!route) throw new Error('Ruta no encontrada.');
   await assertRutaAsignada(pool, route, user);
   if (rutaFinalizada(route) || String(route.ESTADO || '').toUpperCase() === 'ANULADA') throw new Error('La ruta está cerrada: ya no se pueden registrar ventas de autoventa.');
-  if (idCliente && !clienteNombre) {
+  if (idCliente) {
     const cr = await pool.request().input('id', sql.NVarChar(50), idCliente).query('SELECT TOP 1 NOMBRE FROM dbo.CLIENTES WHERE ID_CLIENTE=@id');
     if (!cr.recordset[0]) throw new Error('El cliente indicado no existe.');
-    clienteNombre = cr.recordset[0].NOMBRE || '';
+    if (!clienteNombre) clienteNombre = cr.recordset[0].NOMBRE || '';
   }
   const tx = new sql.Transaction(pool);
   await tx.begin();
@@ -192,8 +198,14 @@ export async function registrarVentaAutoventa(params) {
       .input('usuario', sql.NVarChar(150), user.nombre || user.id)
       .input('idUsuario', sql.NVarChar(50), user.id)
       .input('obs', sql.NVarChar(500), observacion || null);
-    await rq.query(`INSERT INTO dbo.VENTAS_AUTOVENTA (ID_VENTA,ID_CARGA,ID_RUTA,ID_CLIENTE,CLIENTE_NOMBRE,PRODUCTO,CANTIDAD,PRECIO_UNITARIO,MONTO,EFECTIVO,YAPE,TRANSFERENCIA,ESTADO,USUARIO,ID_USUARIO,OBSERVACION)
-      VALUES (@idVenta,@idCarga,@idRuta,@idCliente,@clienteNombre,@producto,@cantidad,@precio,@monto,@ef,@ya,@tr,'VENDIDA',@usuario,@idUsuario,@obs)`);
+    const cvI = (await new sql.Request(tx).query("SELECT COL_LENGTH('dbo.VENTAS_AUTOVENTA','DIRECCION') AS d, COL_LENGTH('dbo.VENTAS_AUTOVENTA','ZONA') AS z, COL_LENGTH('dbo.VENTAS_AUTOVENTA','TELEFONO') AS t")).recordset[0] || {};
+    if (cvI.d != null) rq.input('dir', sql.NVarChar(300), direccion || null);
+    if (cvI.z != null) rq.input('zon', sql.NVarChar(150), zona || null);
+    if (cvI.t != null) rq.input('tel', sql.NVarChar(50), telefono || null);
+    const extraCols = (cvI.d != null ? ',DIRECCION' : '') + (cvI.z != null ? ',ZONA' : '') + (cvI.t != null ? ',TELEFONO' : '');
+    const extraVals = (cvI.d != null ? ',@dir' : '') + (cvI.z != null ? ',@zon' : '') + (cvI.t != null ? ',@tel' : '');
+    await rq.query(`INSERT INTO dbo.VENTAS_AUTOVENTA (ID_VENTA,ID_CARGA,ID_RUTA,ID_CLIENTE,CLIENTE_NOMBRE,PRODUCTO,CANTIDAD,PRECIO_UNITARIO,MONTO,EFECTIVO,YAPE,TRANSFERENCIA,ESTADO,USUARIO,ID_USUARIO,OBSERVACION${extraCols})
+      VALUES (@idVenta,@idCarga,@idRuta,@idCliente,@clienteNombre,@producto,@cantidad,@precio,@monto,@ef,@ya,@tr,'VENDIDA',@usuario,@idUsuario,@obs${extraVals})`);
     const uq = new sql.Request(tx);
     uq.input('idCarga', sql.NVarChar(100), idCarga).input('cant', sql.Decimal(12, 2), cantidad);
     await uq.query('UPDATE dbo.CARGA_AUTOVENTA SET CANTIDAD_VENDIDA=CANTIDAD_VENDIDA+@cant, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_CARGA=@idCarga');
@@ -251,3 +263,21 @@ export async function anularVentaAutoventa(params) {
 }
 
 function esAdminUser(user) { return String(user.rol || '').toUpperCase() === 'ADMIN'; }
+
+// Buscador de clientes registrados para la venta de autoventa: el admin ve todos; el repartidor, solo los de sus rutas
+export async function buscarClientes(params) {
+  const user = await requireAuth(params);
+  const q = cleanStr(params.q, 100);
+  if (q.length < 2) return { ok: true, clientes: [] };
+  const pool = await getPool();
+  const hasZona = ((await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','ZONA') AS c")).recordset[0]?.c != null);
+  const req = pool.request();
+  req.input('q', sql.NVarChar(120), `%${q}%`);
+  let scope = '1=1';
+  if (!esAdmin(user)) {
+    req.input('uid', sql.NVarChar(50), String(user.id || '')).input('cond', sql.NVarChar(150), String(user.conductorHoja || user.nombre || ''));
+    scope = `EXISTS (SELECT 1 FROM dbo.ENTREGAS e INNER JOIN dbo.INDICE_RUTAS r ON r.ID_RUTA = e.ID_RUTA WHERE e.ID_CLIENTE = c.ID_CLIENTE AND (r.ID_USUARIO = @uid OR (ISNULL(r.ID_USUARIO,'') = '' AND UPPER(LTRIM(RTRIM(r.CONDUCTOR))) = UPPER(LTRIM(RTRIM(@cond))))))`;
+  }
+  const r = await req.query(`SELECT TOP 8 c.ID_CLIENTE, c.NOMBRE, c.DIRECCION, ${hasZona ? 'c.ZONA' : 'NULL AS ZONA'}, c.TELEFONO FROM dbo.CLIENTES c WHERE ISNULL(c.ACTIVO,1) = 1 AND ${scope} AND (c.NOMBRE LIKE @q OR c.ID_CLIENTE LIKE @q OR c.DIRECCION LIKE @q${hasZona ? ' OR c.ZONA LIKE @q' : ''} OR c.TELEFONO LIKE @q) ORDER BY c.NOMBRE`);
+  return { ok: true, clientes: r.recordset.map(c => ({ idCliente: c.ID_CLIENTE, nombre: c.NOMBRE || '', direccion: c.DIRECCION || '', zona: c.ZONA || '', telefono: c.TELEFONO || '' })) };
+}

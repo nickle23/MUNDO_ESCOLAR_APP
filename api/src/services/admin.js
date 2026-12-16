@@ -82,6 +82,13 @@ export async function adminDashboard(params) {
     FROM dbo.DEUDAS
   `);
 
+  // Autoventa por ruta del dia: su recaudado tambien forma parte del total a rendir de cada ruta
+  const avDashboard = {};
+  try {
+    const avrD = await pool.request().input('fecha', sql.Date, fecha).query(`SELECT v.ID_RUTA, ISNULL(SUM(v.MONTO),0) AS TOT, ISNULL(SUM(v.EFECTIVO),0) AS EF, ISNULL(SUM(v.YAPE),0) AS YA, ISNULL(SUM(v.TRANSFERENCIA),0) AS TR FROM dbo.VENTAS_AUTOVENTA v INNER JOIN dbo.INDICE_RUTAS r ON r.ID_RUTA = v.ID_RUTA WHERE r.FECHA = @fecha AND v.ESTADO <> 'ANULADA' GROUP BY v.ID_RUTA`);
+    avrD.recordset.forEach(x => { avDashboard[String(x.ID_RUTA)] = x; });
+  } catch (e) {}
+
   const cobrosHoy = await pool.request().input('fecha', sql.Date, fecha).query(`
     SELECT ISNULL(SUM(MONTO_APLICADO),0) AS TOTAL, ISNULL(SUM(EFECTIVO),0) AS EFECTIVO, ISNULL(SUM(YAPE),0) AS YAPE, ISNULL(SUM(TRANSFERENCIA),0) AS TRANSFERENCIA
     FROM dbo.MOVIMIENTOS
@@ -101,14 +108,18 @@ export async function adminDashboard(params) {
     ok: true,
     fecha,
     enLinea,
-    rutas: rutas.recordset.map(r => ({
-      idRuta: r.ID_RUTA, fecha: toDateStr(r.FECHA), conductor: r.CONDUCTOR, idUsuario: r.ID_USUARIO,
-      hoja: r.HOJA, estado: r.ESTADO, totalEntregas: r.TOTAL_ENTREGAS,
-      totalBultos: round2(toNum(r.TOTAL_BULTOS)), montoTotal: round2(toNum(r.MONTO_TOTAL)),
-      recaudado: round2(toNum(r.RECAUDADO)), efectivo: round2(toNum(r.EFECTIVO)),
-      yape: round2(toNum(r.YAPE)), transferencia: round2(toNum(r.TRANSFERENCIA)),
-      cobroDeuda: round2(toNum(r.COBRO_DEUDA))
-    })),
+    rutas: rutas.recordset.map(r => {
+      const avD = avDashboard[String(r.ID_RUTA)] || {};
+      const avTotD = round2(toNum(avD.TOT));
+      return {
+        idRuta: r.ID_RUTA, fecha: toDateStr(r.FECHA), conductor: r.CONDUCTOR, idUsuario: r.ID_USUARIO,
+        hoja: r.HOJA, estado: r.ESTADO, totalEntregas: r.TOTAL_ENTREGAS,
+        totalBultos: round2(toNum(r.TOTAL_BULTOS)), montoTotal: round2(toNum(r.MONTO_TOTAL)),
+        recaudado: round2(toNum(r.RECAUDADO) + avTotD), efectivo: round2(toNum(r.EFECTIVO) + toNum(avD.EF)),
+        yape: round2(toNum(r.YAPE) + toNum(avD.YA)), transferencia: round2(toNum(r.TRANSFERENCIA) + toNum(avD.TR)),
+        cobroDeuda: round2(toNum(r.COBRO_DEUDA)), autoventaTotal: avTotD
+      };
+    }),
     resumenDeudas: { cantidad: deudas.recordset[0].CANT, saldoTotal: round2(toNum(deudas.recordset[0].SALDO)) },
     cobrosHoy: {
       total: round2(toNum(cobrosHoy.recordset[0].TOTAL)),
@@ -160,9 +171,14 @@ export async function adminListRutas(params) {
     ) e
     ORDER BY r.FECHA DESC, r.CREADO_EN DESC
   `);
+  const avList = {};
+  try {
+    const avrL = await pool.request().query(`SELECT ID_RUTA, ISNULL(SUM(MONTO),0) AS TOT FROM dbo.VENTAS_AUTOVENTA WHERE ESTADO <> 'ANULADA' GROUP BY ID_RUTA`);
+    avrL.recordset.forEach(x => { avList[String(x.ID_RUTA)] = round2(toNum(x.TOT)); });
+  } catch (e) {}
   return { ok: true, rutas: rr.recordset.map(r => ({
     idRuta: r.ID_RUTA, fecha: toDateStr(r.FECHA), conductor: r.CONDUCTOR, idUsuario: r.ID_USUARIO,
-    hoja: r.HOJA, estado: r.ESTADO, recaudado: round2(toNum(r.RECAUDADO)), montoTotal: round2(toNum(r.MONTO_TOTAL))
+    hoja: r.HOJA, estado: r.ESTADO, recaudado: round2(toNum(r.RECAUDADO) + (avList[String(r.ID_RUTA)] || 0)), montoTotal: round2(toNum(r.MONTO_TOTAL)), autoventaTotal: avList[String(r.ID_RUTA)] || 0
   })) };
 }
 

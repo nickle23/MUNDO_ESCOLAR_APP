@@ -118,6 +118,15 @@ async function getRoutePayloadByRow(pool, routeRow, user) {
   });
   const ids = [...new Set(entregas.map(e => e.idCliente).filter(Boolean))];
   const deudasPorCliente = (ids.length && user.puedeVerDeudas !== false) ? await getDebtsForClients(pool, ids) : {};
+  const autoventa = await getAutoventaRuta(pool, routeRow.ID_RUTA);
+  const totales = calcTotales(entregas);
+  // La autoventa recaudada tambien es dinero de la ruta: suma al total general, con su desglose propio
+  totales.autoventaEfectivo = round2(autoventa.totales.efectivo || 0);
+  totales.autoventaYape = round2(autoventa.totales.yape || 0);
+  totales.autoventaTransferencia = round2(autoventa.totales.transferencia || 0);
+  totales.autoventaTotal = round2(autoventa.totales.totalVendido || 0);
+  totales.autoventaNVentas = Number(autoventa.totales.nVentas || 0);
+  totales.recaudadoTotal = round2(totales.recaudadoTotal + totales.autoventaTotal);
   return {
     ok: true,
     usuario: user,
@@ -128,8 +137,8 @@ async function getRoutePayloadByRow(pool, routeRow, user) {
     },
     entregas,
     deudasPorCliente,
-    totales: calcTotales(entregas),
-    autoventa: await getAutoventaRuta(pool, routeRow.ID_RUTA),
+    totales,
+    autoventa,
   };
 }
 
