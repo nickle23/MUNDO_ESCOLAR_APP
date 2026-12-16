@@ -6,13 +6,14 @@ import { requireAuth, loginUser, logoutUser, reportarUbicacion } from './service
 import { getRouteToday, listRoutes, listRouteDates, getRouteById } from './services/routes.js';
 import { saveEntrega, finalizarRuta } from './services/saveEntrega.js';
 import { getClientDebts, listDeudores, cobrarDeudas, registrarDeudaManual, clienteEstadoCuenta } from './services/debts.js';
+import { adminSaveCargaAutoventa, registrarVentaAutoventa, anularVentaAutoventa } from './services/autoventa.js';
 import { adminDashboard, adminListRutas, adminRouteDetail, adminDeudas, adminMovimientos, adminListUsuarios, adminSaveUsuario, adminKickUsuario, adminListClientes, adminSaveCliente, adminDeleteCliente, adminDeleteRuta, adminReopenRuta, adminCreateRuta, adminUpdateRuta, adminAddEntrega, adminDeleteEntrega, adminReorderEntregas, adminFinalizarRuta, adminListVendedores, adminSaveVendedor, adminBackup, adminRestore, adminPresencia, adminBackupListar, adminBackupCrear, adminBackupArchivo } from './services/admin.js';
 
 dotenv.config();
 if (!process.env.TZ) process.env.TZ = 'America/Lima';
 
 // Debe coincidir con APP_VERSION en js/app.js y con CACHE en sw.js (subir los tres juntos en cada release)
-const APP_VERSION = 'v122';
+const APP_VERSION = 'v123';
 
 const app = express();
 app.disable('x-powered-by');
@@ -97,6 +98,9 @@ async function dispatch(action, params) {
     case 'cobrarDeudas': return await cobrarDeudas(params);
     case 'registrarDeudaManual': return await registrarDeudaManual(params);
     case 'clienteEstadoCuenta': return await clienteEstadoCuenta(params);
+    case 'adminSaveCargaAutoventa': return await adminSaveCargaAutoventa(params);
+    case 'registrarVentaAutoventa': return await registrarVentaAutoventa(params);
+    case 'anularVentaAutoventa': return await anularVentaAutoventa(params);
     case 'adminDashboard': return await adminDashboard(params);
     case 'adminListRutas': return await adminListRutas(params);
     case 'adminRouteDetail': return await adminRouteDetail(params);

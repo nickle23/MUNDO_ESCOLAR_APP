@@ -95,6 +95,17 @@
           </div>
         </div>
 
+        <div id="autoventa-card" class="card hidden">
+          <div class="detail-head" style="margin-bottom:0">
+            <div style="flex:1">
+              <h3 style="margin:0">🛒 Autoventa</h3>
+              <p class="muted small" style="margin:4px 0 0">Productos adicionales que llevas para vender en esta ruta.</p>
+            </div>
+            <span id="autoventa-total-badge" class="badge st-PAGADO"></span>
+          </div>
+          <div id="autoventa-body" class="mt"></div>
+        </div>
+
         <div class="filters card">
           <label>Filtrar por estado</label>
           <select id="f-estado">
@@ -469,6 +480,18 @@
               </div>
               <div id="admin-quick-client-msg" class="msg"></div>
             </div>
+          </div>
+          <div class="form-section">
+            <div class="form-section-head">
+              <div style="flex:1;min-width:220px">
+                <div class="form-section-title" style="margin:0">Autoventa (carga opcional)</div>
+                <p class="muted small" style="margin:2px 0 0">Productos extra que llevará el repartidor para vender en la ruta, a tu precio.</p>
+              </div>
+              <div class="item-actions" style="margin-top:0">
+                <button id="btn-admin-add-avc" class="btn btn-light" type="button">+ Agregar producto</button>
+              </div>
+            </div>
+            <div id="admin-autoventa-items"></div>
           </div>
           <div id="admin-ruta-msg" class="msg"></div>
           <div class="form-actions">

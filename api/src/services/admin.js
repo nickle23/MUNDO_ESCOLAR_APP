@@ -3,6 +3,7 @@ import { requireAuth } from './auth.js';
 import { toNum, round2, toDateStr, todayISO, parseAgregados, calcAgregadosTotals } from '../utils.js';
 import { actualizarSaldoClienteTx } from './debts.js';
 import { exportarTablas, crearBackupJSON, listarBackups, resolverArchivoBackup } from './backup.js';
+import { getAutoventaRuta } from './autoventa.js';
 
 function requireAdmin(user) {
   const rol = String(user.rol || '').toUpperCase();
@@ -193,7 +194,7 @@ export async function adminRouteDetail(params) {
       agregadosJson: r.AGREGADOS_JSON || null
     };
   });
-  return { ok: true, ruta: { idRuta: route.ID_RUTA, fecha: toDateStr(route.FECHA), conductor: route.CONDUCTOR, idUsuario: route.ID_USUARIO || null, estado: route.ESTADO, hoja: route.HOJA }, entregas };
+  return { ok: true, ruta: { idRuta: route.ID_RUTA, fecha: toDateStr(route.FECHA), conductor: route.CONDUCTOR, idUsuario: route.ID_USUARIO || null, estado: route.ESTADO, hoja: route.HOJA }, entregas, autoventa: await getAutoventaRuta(pool, idRuta) };
 }
 
 export async function adminDeudas(params) {
@@ -687,6 +688,25 @@ export async function adminCreateRuta(params) {
            VALUES (@idEntrega,@idRuta,@rowNum,@direccion,@cliente,@idCliente,@totB,@totMont,@montoCobrar,@vend,@obs,@agregados,@estado${valsSolo})`);
     }
 
+    const avItems = Array.isArray(params.autoventa) ? params.autoventa : [];
+    if (avItems.length > 50) throw new Error('Máximo 50 productos de autoventa por ruta.');
+    for (const it of avItems) {
+      const producto = cleanStr(it?.producto, 200);
+      const cantidad = round2(toNum(it?.cantidad));
+      const precio = round2(toNum(it?.precioUnitario ?? it?.precio));
+      if (!producto && !(cantidad > 0) && !(precio > 0)) continue;
+      if (!producto) throw new Error('Autoventa: falta el nombre del producto.');
+      if (!(cantidad > 0)) throw new Error(`Autoventa "${producto}": la cantidad debe ser mayor que cero.`);
+      if (precio < 0) throw new Error(`Autoventa "${producto}": el precio no puede ser negativo.`);
+      const rqAv = new sql.Request(tx);
+      rqAv.input('idCarga', sql.NVarChar(100), makeId('CAV'))
+        .input('idRuta', sql.NVarChar(100), idRuta)
+        .input('producto', sql.NVarChar(200), producto)
+        .input('cantidad', sql.Decimal(12, 2), cantidad)
+        .input('precio', sql.Decimal(12, 2), precio);
+      await rqAv.query('INSERT INTO dbo.CARGA_AUTOVENTA (ID_CARGA,ID_RUTA,PRODUCTO,CANTIDAD,PRECIO_UNITARIO,CANTIDAD_VENDIDA) VALUES (@idCarga,@idRuta,@producto,@cantidad,@precio,0)');
+    }
+
     await tx.commit();
     return { ok: true, idRuta, totalEntregas: prepared.length, warning: rutaWarning };
   } catch (err) {
@@ -1012,7 +1032,7 @@ export async function adminFinalizarRuta(params) {
 
 // ===== ADMIN: RESPALDOS =====
 const BACKUP_TABLAS = ['CONFIG', 'USUARIOS', 'VENDEDORES', 'CLIENTES', 'INDICE_RUTAS', 'ENTREGAS', 'DEUDAS', 'MOVIMIENTOS', 'SESIONES_USUARIO'];
-const BACKUP_ORDEN_BORRADO = ['SESIONES_USUARIO', 'MOVIMIENTOS', 'DEUDAS', 'ENTREGAS', 'INDICE_RUTAS', 'CLIENTES', 'VENDEDORES', 'USUARIOS', 'CONFIG'];
+const BACKUP_ORDEN_BORRADO = ['VENTAS_AUTOVENTA', 'CARGA_AUTOVENTA', 'SESIONES_USUARIO', 'MOVIMIENTOS', 'DEUDAS', 'ENTREGAS', 'INDICE_RUTAS', 'CLIENTES', 'VENDEDORES', 'USUARIOS', 'CONFIG'];
 
 export async function adminBackup(params) {
   const user = await requireAuth(params);

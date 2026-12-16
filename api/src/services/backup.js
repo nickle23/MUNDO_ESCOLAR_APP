@@ -5,7 +5,7 @@ import { getPool } from '../db.js';
 // Servicio compartido de respaldos: lo usan el cron diario (scripts/backup.mjs) y el panel admin.
 // Capa JSON: un archivo por respaldo en BACKUP_DIR (conserva los ultimos 30).
 // Capa nativa .bak: la genera el servidor cada 15 min en /opt/backups/mundo_escolar (solo se lista/descarga aqui).
-export const BACKUP_TABLAS = ['CONFIG', 'USUARIOS', 'VENDEDORES', 'CLIENTES', 'INDICE_RUTAS', 'ENTREGAS', 'DEUDAS', 'MOVIMIENTOS', 'SESIONES_USUARIO'];
+export const BACKUP_TABLAS = ['CONFIG', 'USUARIOS', 'VENDEDORES', 'CLIENTES', 'INDICE_RUTAS', 'ENTREGAS', 'DEUDAS', 'MOVIMIENTOS', 'SESIONES_USUARIO', 'CARGA_AUTOVENTA', 'VENTAS_AUTOVENTA'];
 const RETIENE_JSON = 30;
 
 export function backupJsonDirs() {

@@ -2,6 +2,7 @@ import { getPool, sql } from '../db.js';
 import { requireAuth } from './auth.js';
 import { toNum, round2, norm, toDateStr, todayISO, parseAgregados, calcAgregadosTotals } from '../utils.js';
 import { getDebtsForClients } from './debts.js';
+import { getAutoventaRuta } from './autoventa.js';
 
 function cleanStr(v, max = 0) {
   let s = String(v ?? '').trim();
@@ -128,6 +129,7 @@ async function getRoutePayloadByRow(pool, routeRow, user) {
     entregas,
     deudasPorCliente,
     totales: calcTotales(entregas),
+    autoventa: await getAutoventaRuta(pool, routeRow.ID_RUTA),
   };
 }
 

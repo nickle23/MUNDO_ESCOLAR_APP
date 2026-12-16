@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v122"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v123"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -18,6 +18,7 @@
     adminRouteId: null,
     routeTotals: null,
     rutasHoy: [],
+    autoventa: null,
     routeDate: "",
     isAdmin: false,
     admin: { fecha: "", dashboard: null, deudas: [], movimientos: [], section: "dashboard", usuarios: [], vendedores: [], clientes: [] },
@@ -303,7 +304,7 @@
       }
     } catch (e) {}
     detenerSeguimiento();
-    state.session = null; state.route = null; state.entregas = []; state.current = null; state.debtsByClient = {}; state.deudores = []; state.puedeCobrarDeudas = false; state.puedeVerDeudas = true; state.sinPermisoDeudas = false; state.sinPermisoRuta = null; state.returnTo = "route"; state.debtBackTo = "deudores"; state.routeHistory = []; state.viewingHistory = false; state.activeRouteId = null; state.routeTotals = null; state.rutasHoy = [];
+    state.session = null; state.route = null; state.entregas = []; state.current = null; state.debtsByClient = {}; state.deudores = []; state.puedeCobrarDeudas = false; state.puedeVerDeudas = true; state.sinPermisoDeudas = false; state.sinPermisoRuta = null; state.returnTo = "route"; state.debtBackTo = "deudores"; state.routeHistory = []; state.viewingHistory = false; state.activeRouteId = null; state.routeTotals = null; state.rutasHoy = []; state.autoventa = null;
     state.isAdmin = false; state.admin = { fecha: "", dashboard: null, deudas: [], movimientos: [], section: "dashboard", usuarios: [], vendedores: [], clientes: [] };
     state.cal = { rep: { cursor: todayISO().slice(0, 7), map: {} }, adm: { cursor: todayISO().slice(0, 7), map: {} } };
     closeAllModals();
@@ -319,6 +320,8 @@
 
   function applyRouteResponse(res, { silent } = {}) {
     state.route = res.ruta || null;
+    state.autoventa = res.autoventa || null;
+    if (state.route) state.route.autoventa = state.autoventa;
     state.entregas = Array.isArray(res.entregas) ? res.entregas : [];
     state.routeTotals = res.totales || null;
     if (Array.isArray(res.rutasHoy)) state.rutasHoy = res.rutasHoy;
@@ -499,6 +502,7 @@
       btnFin.disabled = !r || finalizada || isOldDate || viewingHistory;
       btnFin.textContent = isOldDate || viewingHistory ? "Solo lectura" : (finalizada ? "Ruta finalizada" : "Finalizar ruta");
     }
+    renderAutoventaRep();
 
     const total = state.entregas.length;
     const pagados = state.entregas.filter(e => ["PAGADO", "ENTREGADO"].includes((e.estadoEntrega || "").toUpperCase())).length;
@@ -725,13 +729,15 @@
   async function finalizarRutaActual() {
     if (!state.route) return;
     const t = getRouteTotals();
-    const resumen = `Efectivo: ${money(t.totalEf)}\nYape: ${money(t.totalYa)}\nTransferencia: ${money(t.totalTr)}\nTOTAL GENERAL: ${money(t.general)}`;
+    const tav = state.autoventa?.totales || {};
+    const montoAv = roundMoney(num(tav.totalVendido));
+    const resumen = `Efectivo: ${money(t.totalEf)}\nYape: ${money(t.totalYa)}\nTransferencia: ${money(t.totalTr)}${montoAv > 0 ? `\nAUTOVENTA: ${money(montoAv)} (${tav.nVentas || 0} ventas — Ef ${money(tav.efectivo || 0)} · Ya ${money(tav.yape || 0)} · Tr ${money(tav.transferencia || 0)})` : ""}\nTOTAL GENERAL A RENDIR: ${money(roundMoney(num(t.general) + montoAv))}`;
     if (!confirm(`¿Finalizar la ruta?\n\nTotal recaudado:\n${resumen}\n\nDespués de finalizar no podrás modificar cobros de entregas.`)) return;
     try {
       showLoading(true);
       const res = await API.finalizarRuta({ pin: state.session.pin, ruta: { idRuta: state.route.idRuta } });
       if (!res || !res.ok) throw new Error(res && res.error || "No se pudo finalizar la ruta.");
-      toast(`Ruta finalizada. Total: ${money(t.general)}`, 4000);
+      toast(`Ruta finalizada. Total a rendir: ${money(roundMoney(num(t.general) + montoAv))}`, 4000);
       await loadRoute();
       loadCalendar("rep", { force: true });
     } catch (e) {
@@ -1769,7 +1775,7 @@
       const r = res.ruta || {}; const ents = Array.isArray(res.entregas) ? res.entregas : [];
       const finalizada = String(r.estado||'').toUpperCase() === 'FINALIZADA';
       box.innerHTML = `
-        <div class="item" style="margin-bottom:10px"><div class="item-head"><div><div class="item-name">${esc(r.conductor||"-")} · ${esc(r.hoja||r.idRuta||"")}</div><div class="item-addr">${esc(fmtFechaCorta(r.fecha))} · Estado: <strong>${esc(r.estado||"")}</strong> · ${ents.length} entregas/clientes</div><div class="muted small" style="margin-top:4px">Organiza el orden de visita arrastrando la fila o usando las flechas. Luego pulsa <strong>Guardar orden</strong>.</div></div><div class="item-actions" style="justify-content:flex-end"><button class="btn btn-primary" id="btn-admin-add-entrega-detail">+ Agregar pedido</button><button class="btn btn-light" id="btn-admin-add-cobro-detail">+ Pedido solo cobro</button><button class="btn btn-light" id="btn-admin-edit-ruta">✎ Editar ruta</button><button class="btn btn-light" id="btn-admin-print-ruta2">Imprimir</button>${finalizada ? '<button class="btn btn-light" id="btn-admin-reopen-ruta">Reabrir ruta</button>' : '<button class="btn btn-danger" id="btn-admin-finalizar-ruta">Finalizar ruta</button>'}<button class="btn btn-danger" id="btn-admin-delete-ruta">Eliminar ruta</button></div></div></div>
+        <div class="item" style="margin-bottom:10px"><div class="item-head"><div><div class="item-name">${esc(r.conductor||"-")} · ${esc(r.hoja||r.idRuta||"")}</div><div class="item-addr">${esc(fmtFechaCorta(r.fecha))} · Estado: <strong>${esc(r.estado||"")}</strong> · ${ents.length} entregas/clientes</div><div class="muted small" style="margin-top:4px">Organiza el orden de visita arrastrando la fila o usando las flechas. Luego pulsa <strong>Guardar orden</strong>.</div></div><div class="item-actions" style="justify-content:flex-end"><button class="btn btn-primary" id="btn-admin-add-entrega-detail">+ Agregar pedido</button><button class="btn btn-light" id="btn-admin-add-cobro-detail">+ Pedido solo cobro</button><button class="btn btn-light" id="btn-admin-autoventa">🛒 Autoventa</button><button class="btn btn-light" id="btn-admin-edit-ruta">✎ Editar ruta</button><button class="btn btn-light" id="btn-admin-print-ruta2">Imprimir</button>${finalizada ? '<button class="btn btn-light" id="btn-admin-reopen-ruta">Reabrir ruta</button>' : '<button class="btn btn-danger" id="btn-admin-finalizar-ruta">Finalizar ruta</button>'}<button class="btn btn-danger" id="btn-admin-delete-ruta">Eliminar ruta</button></div></div></div>
         <div id="admin-edit-ruta-wrap" class="hidden card" style="margin:10px 0;padding:12px">
           <h4 style="margin-bottom:8px">Editar ruta ${esc(r.idRuta||"")} <span class="muted small">(fecha, repartidor y hoja se pueden cambiar; los pedidos no se mueven)</span></h4>
           <div class="grid3">
@@ -1780,6 +1786,15 @@
           <div class="muted small mt">Estado actual: <strong>${esc(r.estado||"-")}</strong> · ${ents.length} pedido(s). Cambiar la fecha o el repartidor no altera pagos, deudas ni el orden de visita.</div>
           <div class="item-actions mt"><button class="btn btn-primary" id="adm-er-save">Guardar cambios de ruta</button><button class="btn btn-light" id="adm-er-cancel">Cancelar</button></div>
           <div id="adm-er-msg" class="msg"></div>
+        </div>
+        <div id="admin-autoventa-wrap" class="hidden card" style="margin:10px 0;padding:12px">
+          <h4 style="margin-bottom:8px">🛒 Autoventa — carga que lleva el repartidor</h4>
+          <div class="muted small" style="margin-bottom:4px">Productos adicionales que el repartidor lleva para vender en esta ruta, a tu precio. Los vendidos se descuentan solos.</div>
+          <div id="admin-autoventa-items-adm"></div>
+          <div class="item-actions mt"><button class="btn btn-light" id="adm-av-add">+ Agregar producto</button><button class="btn btn-primary" id="adm-av-save">Guardar carga</button></div>
+          <div id="adm-av-msg" class="msg"></div>
+          <h4 style="margin:14px 0 8px">Ventas registradas</h4>
+          <div id="adm-av-ventas"></div>
         </div>
         <div id="admin-add-entrega-wrap" class="hidden card" style="margin:10px 0;padding:12px">
           <h4 style="margin-bottom:8px">Nuevo pedido / cliente en la ruta</h4>
@@ -1867,6 +1882,40 @@
         erSel.value = curId;
       }
       qs("#btn-admin-edit-ruta")?.addEventListener("click", () => { qs("#admin-edit-ruta-wrap", box)?.classList.toggle("hidden"); });
+      r.autoventa = res.autoventa || null;
+      renderAdminAutoventa(res.autoventa, finalizada);
+      qs("#btn-admin-autoventa")?.addEventListener("click", () => { qs("#admin-autoventa-wrap", box)?.classList.toggle("hidden"); });
+      qs("#adm-av-add")?.addEventListener("click", () => {
+        const wrapItems = qs("#admin-autoventa-items-adm", box); if (!wrapItems) return;
+        const row = document.createElement("div");
+        row.className = "grid2 adm-av-row mt";
+        row.innerHTML = `<div><label>Producto</label><input class="adm-av-producto" placeholder="Ej.: Gaseosa 500ml"></div><div><label>Cantidad que lleva</label><input class="adm-av-cant" type="number" step="0.01" min="0" placeholder="0"></div><div><label>Precio unitario (S/)</label><input class="adm-av-precio" type="number" step="0.01" min="0" placeholder="0.00"></div><div style="display:flex;align-items:flex-end"><button type="button" class="btn btn-light adm-av-remove">Quitar</button></div>`;
+        row.querySelector(".adm-av-remove").addEventListener("click", () => row.remove());
+        wrapItems.appendChild(row);
+        row.querySelector(".adm-av-producto")?.focus({ preventScroll: true });
+      });
+      qs("#adm-av-save")?.addEventListener("click", async () => {
+        const itemsAv = qsa(".adm-av-row", box).map(rw => ({ idCarga: rw.getAttribute("data-idcarga") || "", producto: (rw.querySelector(".adm-av-producto")?.value || "").trim(), cantidad: num(rw.querySelector(".adm-av-cant")?.value), precioUnitario: num(rw.querySelector(".adm-av-precio")?.value) })).filter(x => x.producto || x.cantidad > 0 || x.precioUnitario > 0);
+        try {
+          showLoading(true);
+          const rr4 = await API.adminSaveCargaAutoventa({ pin: state.session.pin, idRuta: r.idRuta, items: itemsAv });
+          if (!rr4 || !rr4.ok) throw new Error(rr4?.error || "No se pudo guardar la carga.");
+          toast("Carga de autoventa guardada.");
+          await loadAdminRouteDetail(r.idRuta);
+        } catch (e) { toast(e.message || String(e), 4500); const mAv = qs("#adm-av-msg", box); if (mAv) { mAv.textContent = e.message || String(e); mAv.className = "msg err"; } }
+        finally { showLoading(false); }
+      });
+      qsa("[data-av-anular-adm]", box).forEach(b => b.addEventListener("click", async () => {
+        if (!confirm("¿Anular esta venta de autoventa? El stock volverá a estar disponible.")) return;
+        try {
+          showLoading(true);
+          const rr5 = await API.anularVentaAutoventa({ pin: state.session.pin, idVenta: b.getAttribute("data-av-anular-adm") });
+          if (!rr5 || !rr5.ok) throw new Error(rr5?.error || "No se pudo anular la venta.");
+          toast("Venta anulada.");
+          await loadAdminRouteDetail(r.idRuta);
+        } catch (e) { toast(e.message || String(e), 4500); }
+        finally { showLoading(false); }
+      }));
       qs("#adm-er-cancel")?.addEventListener("click", () => qs("#admin-edit-ruta-wrap", box)?.classList.add("hidden"));
       qs("#adm-er-save")?.addEventListener("click", async () => {
         const msgE = qs("#adm-er-msg", box);
@@ -2800,6 +2849,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const f=qs("#adm-r-fecha"); if(f && !f.value) f.value=todayISO();
     const sel=qs("#adm-r-usuario"); if(sel) sel.value="";
     const box=qs("#admin-ruta-entregas"); if(box) box.innerHTML="";
+    const avBox=qs("#admin-autoventa-items"); if(avBox) avBox.innerHTML="";
     addAdminEntregaRow();
     const msg=qs("#admin-ruta-msg"); if(msg){msg.textContent=""; msg.className="msg";}
   }
@@ -2876,6 +2926,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         };
       }).filter(e => e.cliente || e.direccion || e.observacion || e.vend || String(e.baseMonto).trim() !== "" || String(e.baseBultos).trim() !== "" || (e.agregados||[]).length>0);
 
+      const autoventaAv = qsa("#admin-autoventa-items .avc-row").map(rw => ({ producto: (rw.querySelector(".avc-producto")?.value || "").trim(), cantidad: num(rw.querySelector(".avc-cant")?.value), precioUnitario: num(rw.querySelector(".avc-precio")?.value) })).filter(x => x.producto || x.cantidad > 0 || x.precioUnitario > 0);
       const res = await API.adminCreateRuta({
         pin: state.session.pin,
         fecha,
@@ -2883,7 +2934,8 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         conductor,
         hoja: qs("#adm-r-hoja").value.trim(),
         idRuta: qs("#adm-r-id").value.trim(),
-        entregas
+        entregas,
+        autoventa: autoventaAv
       });
       if (!res || !res.ok) throw new Error(res?.error || "No se pudo crear ruta.");
       toast(`Ruta creada: ${res.idRuta} (${res.totalEntregas} pedidos)`, 3200);
@@ -2957,6 +3009,85 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
 
 
 
+
+  // ===== Autoventa: carga que lleva el repartidor para vender en ruta =====
+  function renderAutoventaRep() {
+    const card = qs("#autoventa-card"); const body = qs("#autoventa-body");
+    if (!card || !body) return;
+    const av = state.autoventa || { carga: [], ventas: [], totales: {} };
+    const carga = Array.isArray(av.carga) ? av.carga : [];
+    if (!carga.length) { card.classList.add("hidden"); body.innerHTML = ""; return; }
+    card.classList.remove("hidden");
+    const tot = av.totales || {};
+    const badge = qs("#autoventa-total-badge");
+    if (badge) badge.textContent = `Vendido: ${money(tot.totalVendido || 0)}`;
+    const finalizada = routeIsFinalizada();
+    const itemsHtml = carga.map(it => `
+      <div class="item av-item" data-idcarga="${esc(it.idCarga)}" style="margin-bottom:8px">
+        <div class="item-head"><div>
+          <div class="item-name">${esc(it.producto)} <span class="muted small">· ${money(it.precioUnitario)} c/u</span></div>
+          <div class="item-addr">Llevas <strong>${esc(it.cantidad)}</strong> · Vendidos <strong>${esc(it.cantidadVendida)}</strong> · Quedan <strong>${esc(it.quedan)}</strong></div>
+        </div></div>
+        ${finalizada ? "" : `<div class="grid3 mt" style="align-items:end">
+          <div><label>Cliente (opcional)</label><input class="av-cliente" placeholder="Nombre del cliente"></div>
+          <div><label>Cantidad</label><input class="av-cant" type="number" step="0.01" min="0" value="1"></div>
+          <div><label>Método de pago</label><select class="av-metodo"><option value="efectivo">Efectivo</option><option value="yape">Yape</option><option value="transferencia">Transferencia</option></select></div>
+        </div><div class="item-actions mt"><span class="muted small">Total: <strong class="av-total">${money(it.precioUnitario)}</strong></span><button type="button" class="btn btn-primary btn-small" data-av-vender>Registrar venta</button></div>`}
+      </div>`).join("");
+    const ventasHtml = (Array.isArray(av.ventas) ? av.ventas : []).slice().reverse().map(v => `
+      <div class="item" style="margin-bottom:8px"><div class="item-head"><div>
+        <div class="item-name">${esc(v.producto)} × ${esc(v.cantidad)} <span class="muted small">· ${money(v.monto)}</span> ${v.estado === 'ANULADA' ? '<span class="badge st-RECHAZADO">ANULADA</span>' : ''}</div>
+        <div class="item-addr">${esc(fmtFechaLocal(v.fechaHora, true))} · ${esc(v.clienteNombre || 'Cliente de paso')} · ${v.efectivo > 0 ? 'Efectivo' : v.yape > 0 ? 'Yape' : 'Transferencia'} · ${esc(v.usuario || '')}</div>
+      </div>${(v.estado !== 'ANULADA' && !finalizada) ? `<div class="item-actions"><button type="button" class="btn btn-light btn-small" data-av-anular="${esc(v.idVenta)}">Anular</button></div>` : ""}</div></div>`).join("");
+    body.innerHTML = itemsHtml + `<div class="muted small mt"><strong>Total vendido: ${money(tot.totalVendido || 0)}</strong> · Efectivo ${money(tot.efectivo || 0)} · Yape ${money(tot.yape || 0)} · Transferencia ${money(tot.transferencia || 0)} · ${tot.nVentas || 0} venta(s)</div>`
+      + (ventasHtml ? `<h4 style="margin:12px 0 8px">Ventas de autoventa</h4>${ventasHtml}` : `<p class="muted small mt">Aún no registras ventas de autoventa.</p>`);
+    qsa(".av-item", body).forEach(row => {
+      const cant = row.querySelector(".av-cant"), totEl = row.querySelector(".av-total");
+      const precio = num(carga.find(c => String(c.idCarga) === String(row.getAttribute("data-idcarga")))?.precioUnitario);
+      cant?.addEventListener("input", () => { if (totEl) totEl.textContent = money(roundMoney(num(cant.value) * precio)); });
+    });
+  }
+
+  function renderAdminAutoventa(av, finalizada) {
+    const boxItems = qs("#admin-autoventa-items-adm");
+    if (!boxItems) return;
+    const carga = Array.isArray(av?.carga) ? av.carga : [];
+    const dis = finalizada ? "disabled" : "";
+    boxItems.innerHTML = carga.map(it => `
+      <div class="grid2 adm-av-row mt" data-idcarga="${esc(it.idCarga)}">
+        <div><label>Producto</label><input class="adm-av-producto" value="${esc(it.producto)}" ${dis}></div>
+        <div><label>Cantidad que lleva</label><input class="adm-av-cant" type="number" step="0.01" min="0" value="${esc(it.cantidad)}" ${dis}></div>
+        <div><label>Precio unitario (S/)</label><input class="adm-av-precio" type="number" step="0.01" min="0" value="${esc(it.precioUnitario)}" ${dis}></div>
+        <div style="display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap"><span class="muted small">Vendidos: <strong>${esc(it.cantidadVendida)}</strong> · Quedan: <strong>${esc(it.quedan)}</strong></span>${finalizada ? "" : `<button type="button" class="btn btn-light adm-av-remove">Quitar</button>`}</div>
+      </div>`).join("") || `<p class="muted small">Sin carga de autoventa en esta ruta.</p>`;
+    qsa(".adm-av-remove", boxItems).forEach(b => b.addEventListener("click", () => b.closest(".adm-av-row")?.remove()));
+    const ventasBox = qs("#adm-av-ventas");
+    if (ventasBox) {
+      const ventas = Array.isArray(av?.ventas) ? av.ventas : [];
+      const tot = av?.totales || {};
+      ventasBox.innerHTML = (ventas.length ? ventas.slice().reverse().map(v => `
+        <div class="item" style="margin-bottom:8px"><div class="item-head"><div>
+          <div class="item-name">${esc(v.producto)} × ${esc(v.cantidad)} <span class="muted small">· ${money(v.monto)}</span> ${v.estado === 'ANULADA' ? '<span class="badge st-RECHAZADO">ANULADA</span>' : ''}</div>
+          <div class="item-addr">${esc(fmtFechaLocal(v.fechaHora, true))} · ${esc(v.clienteNombre || 'Cliente de paso')} · Ef ${money(v.efectivo || 0)} · Ya ${money(v.yape || 0)} · Tr ${money(v.transferencia || 0)} · Usuario: <strong>${esc(v.usuario || '-')}</strong></div>
+        </div>${v.estado !== 'ANULADA' ? `<div class="item-actions"><button type="button" class="btn btn-danger btn-small" data-av-anular-adm="${esc(v.idVenta)}">Anular</button></div>` : ""}</div></div>`).join("") : `<p class="muted small">Sin ventas registradas.</p>`)
+        + `<div class="muted small mt"><strong>Total vendido: ${money(tot.totalVendido || 0)}</strong> · Efectivo ${money(tot.efectivo || 0)} · Yape ${money(tot.yape || 0)} · Transferencia ${money(tot.transferencia || 0)} · ${tot.nVentas || 0} venta(s)</div>`;
+    }
+    const saveBtn = qs("#adm-av-save"); if (saveBtn) saveBtn.classList.toggle("hidden", !!finalizada);
+    const addBtn = qs("#adm-av-add"); if (addBtn) addBtn.classList.toggle("hidden", !!finalizada);
+  }
+
+  function addAutoventaRow(data = {}) {
+    const box = qs("#admin-autoventa-items"); if (!box) return;
+    const row = document.createElement("div");
+    row.className = "grid2 avc-row mt";
+    row.innerHTML = `<div><label>Producto</label><input class="avc-producto" placeholder="Ej.: Gaseosa 500ml" value="${esc(data.producto || "")}"></div>
+      <div><label>Cantidad que lleva</label><input class="avc-cant" type="number" step="0.01" min="0" placeholder="0" value="${esc(data.cantidad ?? "")}"></div>
+      <div><label>Precio unitario (S/)</label><input class="avc-precio" type="number" step="0.01" min="0" placeholder="0.00" value="${esc(data.precioUnitario ?? "")}"></div>
+      <div style="display:flex;align-items:flex-end"><button type="button" class="btn btn-light avc-remove">Quitar</button></div>`;
+    row.querySelector(".avc-remove").addEventListener("click", () => row.remove());
+    box.appendChild(row);
+    row.querySelector(".avc-producto")?.focus({ preventScroll: true });
+  }
 
   // ===== Estado de cuenta del cliente (deudas + abonos cronologicos con saldo corrido, imprimible) =====
   let _cuentaData = null;
@@ -3194,6 +3325,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       <div class="meta"><div><strong>Ruta:</strong> ${idRuta}</div><div><strong>Fecha:</strong> ${fecha}</div><div><strong>Conductor:</strong> ${conductor}</div><div><strong>Hoja:</strong> ${hoja}</div><div><strong>Pedidos:</strong> ${ents.length}</div><div><strong>Estado:</strong> ${esc(r.estado||"-")}</div></div>
       <table><colgroup><col style="width:4%"><col style="width:24%"><col style="width:18%"><col style="width:5%"><col style="width:9%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:10%"></colgroup><thead><tr><th class="c">#</th><th>Cliente / Zona-Dirección / Vendedor</th><th>${detalleHeader}</th><th class="c">Bul<wbr>tos</th><th class="r">Monto</th><th class="r">Efectivo</th><th class="r">Yape</th><th class="r">Transfe<wbr>rencia</th><th class="r">Total pagado / Firma</th></tr></thead><tbody>${rows || `<tr><td colspan="9" class="c">Sin entregas</td></tr>`}</tbody></table>
       <div class="totals"><div><strong>Total ruta: S/ ${totalMonto.toFixed(2)}</strong></div><div><strong>Efectivo: S/ ${totalEf.toFixed(2)}</strong></div><div><strong>Yape: S/ ${totalYa.toFixed(2)}</strong></div><div><strong>Transferencia: S/ ${totalTr.toFixed(2)}</strong></div><div><strong>Total pagado: S/ ${totalPag.toFixed(2)}</strong></div></div>
+      ${(() => { const av = route.autoventa || {}; const cg = Array.isArray(av.carga) ? av.carga : []; if (!cg.length) return ""; const rowsAv = cg.map((it, i) => `<tr><td class="c">${i + 1}</td><td><strong>${esc(it.producto)}</strong></td><td class="c">${esc(it.cantidad)}</td><td class="r">S/ ${Number(it.precioUnitario || 0).toFixed(2)}</td><td class="c tot-cell"><strong>${esc(it.cantidadVendida)}</strong></td><td class="c tot-cell"><strong>${esc(it.quedan)}</strong></td><td class="r tot-cell"><strong>S/ ${(Number(it.precioUnitario || 0) * Number(it.cantidadVendida || 0)).toFixed(2)}</strong></td></tr>`).join(""); return `<h2 style="margin-top:14pt"><strong>AUTOVENTA — Productos a bordo para vender en ruta</strong></h2><table><colgroup><col style="width:5%"><col style="width:34%"><col style="width:12%"><col style="width:14%"><col style="width:11%"><col style="width:11%"><col style="width:13%"></colgroup><thead><tr><th class="c">#</th><th>Producto</th><th class="c">Llevados</th><th class="r">Precio unit.</th><th class="c">Vendidos</th><th class="c">Quedan</th><th class="r">Total vendido</th></tr></thead><tbody>${rowsAv}</tbody></table><div class="totals"><div><strong>Autoventa vendida: S/ ${Number(av.totales?.totalVendido || 0).toFixed(2)}</strong></div><div><strong>Efectivo: S/ ${Number(av.totales?.efectivo || 0).toFixed(2)}</strong></div><div><strong>Yape: S/ ${Number(av.totales?.yape || 0).toFixed(2)}</strong></div><div><strong>Transferencia: S/ ${Number(av.totales?.transferencia || 0).toFixed(2)}</strong></div></div>`; })()}
       <div class="foot"><div><strong>Entregas:</strong> ${ents.length}</div><div><strong>Generado:</strong> ${esc(fmtFechaLocal(new Date().toISOString(), true))}</div></div>
       <div class="sign">Firma responsable</div>
       </body></html>`;
@@ -3323,7 +3455,44 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     ensureAddressRows("adm-v-dirs",[]); ensureAddressRows("adm-c-dirs",[]); ensureAddressRows("adm-u-dirs",[]);
     const btnPrintDeudores = qs("#btn-print-deudores"); if (btnPrintDeudores) btnPrintDeudores.addEventListener("click", () => { const d = state.admin?.deudas || []; if (!d.length) { toast("No hay deudas cargadas para imprimir. Abre Deudas/Mov. y espera que carguen.", 3500); return; } printDeudoresReport(d); });
     // Accesos delegados: estado de cuenta (Clientes/Deudores) y deuda manual desde Deudores
-    document.addEventListener("click", (ev) => {
+    document.addEventListener("click", async (ev) => {
+      const bv = ev.target.closest("[data-av-vender]");
+      if (bv) {
+        const row = bv.closest(".av-item");
+        if (!row || !state.route) return;
+        const idCarga = row.getAttribute("data-idcarga");
+        const precioIt = num((state.autoventa?.carga || []).find(c => String(c.idCarga) === String(idCarga))?.precioUnitario);
+        const cantidad = roundMoney(num(row.querySelector(".av-cant")?.value));
+        const metodo = row.querySelector(".av-metodo")?.value || "efectivo";
+        const clienteNombre = (row.querySelector(".av-cliente")?.value || "").trim();
+        if (!(cantidad > 0)) { toast("Ingresa una cantidad mayor que cero.", 3000); return; }
+        const montoV = roundMoney(cantidad * precioIt);
+        if (!confirm(`Registrar venta de autoventa por ${money(montoV)}?`)) return;
+        const pagoAv = { efectivo: 0, yape: 0, transferencia: 0 };
+        pagoAv[metodo] = montoV;
+        try {
+          showLoading(true);
+          const res = await API.registrarVentaAutoventa({ pin: state.session.pin, idRuta: state.route.idRuta, idCarga, cantidad, clienteNombre, pagoHoy: pagoAv });
+          if (!res || !res.ok) throw new Error(res?.error || "No se pudo registrar la venta.");
+          toast("Venta de autoventa registrada.");
+          await loadRoute({ silent: true, quiet: true });
+        } catch (e) { toast(e.message || String(e), 4500); }
+        finally { showLoading(false); }
+        return;
+      }
+      const ba = ev.target.closest("[data-av-anular]");
+      if (ba) {
+        if (!confirm("¿Anular esta venta de autoventa? El stock volverá a estar disponible.")) return;
+        try {
+          showLoading(true);
+          const res = await API.anularVentaAutoventa({ pin: state.session.pin, idVenta: ba.getAttribute("data-av-anular") });
+          if (!res || !res.ok) throw new Error(res?.error || "No se pudo anular la venta.");
+          toast("Venta anulada.");
+          await loadRoute({ silent: true, quiet: true });
+        } catch (e) { toast(e.message || String(e), 4500); }
+        finally { showLoading(false); }
+        return;
+      }
       const bc = ev.target.closest("[data-cuenta]");
       if (bc) { openEstadoCuenta(bc.getAttribute("data-cuenta")); return; }
       const bd = ev.target.closest("[data-deuda-manual]");
@@ -3432,6 +3601,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       finally { showLoading(false); }
     });
     ["btn-admin-add-entrega","btn-admin-add-entrega-b"].forEach(id => { const b = qs("#"+id); if (b) b.addEventListener("click", () => addOrFillAdminEntregaRow({}, { focus: true })); });
+    qs("#btn-admin-add-avc")?.addEventListener("click", () => addAutoventaRow({}));
     const adminCreateRutaBtn = qs("#btn-admin-create-ruta"); if (adminCreateRutaBtn) adminCreateRutaBtn.addEventListener("click", createAdminRuta);
     const adminClearRuta = qs("#btn-admin-clear-ruta"); if (adminClearRuta) adminClearRuta.addEventListener("click", clearAdminRutaForm);
     const showQuickClient = () => { const b = qs("#admin-quick-client-body"); if (!b) return; b.classList.remove("hidden"); b.scrollIntoView({ behavior: "smooth", block: "center" }); setTimeout(() => qs("#adm-qc-nombre")?.focus({ preventScroll: true }), 280); };
