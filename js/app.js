@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v144"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v145"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -657,6 +657,7 @@
     const agCard = qs("#agregados-card"); if (agCard) agCard.classList.toggle("hidden", isDebtMode || !state.isAdmin);
     const agRead = qs("#detail-agregados-readonly");
     if (agRead) agRead.classList.toggle("hidden", isDebtMode || !(!state.isAdmin && ((Array.isArray(state.current?.agregados)&&state.current.agregados.length) || num(state.current?.agregadosMonto)>0)));
+    tog("ajuste-wrap", isDebtMode || !!state.current?.esSoloCobro || noEntrega);
     tog("reprogramacion-wrap", isDebtMode || est !== "REPROGRAMADO");
     const fr = qs("#fecha-reprogramacion");
     if (fr) { if (!fr.value) { const d=new Date(); d.setDate(d.getDate()+1); fr.value = d.toISOString().slice(0,10); } fr.min = todayISO(); }
@@ -666,6 +667,8 @@
     setDis("p-efectivo", pagoDis); setDis("p-yape", pagoDis); setDis("p-transferencia", pagoDis); setDis("p-recibido", pagoDis);
     ["p-efectivo", "p-yape", "p-transferencia"].forEach(id => bindZeroClear(qs("#" + id)));
     setDis("genera-deuda", locked || isDebtMode || noEntrega); setDis("vence-deuda", locked || isDebtMode || noEntrega);
+    setDis("adj-tipo", pagoDis); setDis("adj-monto", pagoDis); setDis("adj-motivo", pagoDis);
+    ["adj-tipo", "adj-monto", "adj-motivo"].forEach(id => { const el = qs("#" + id); if (el && !el.dataset.adjBound) { el.dataset.adjBound = "1"; el.addEventListener("input", updateCalcs); el.addEventListener("change", updateCalcs); } });
     setDis("estado-entrega", locked || isDebtMode || !!state.current?.esSoloCobro); setDis("observacion", locked || isDebtMode); setDis("fecha-reprogramacion", locked || isDebtMode);
     // Observacion con texto: negrita + acento lateral para que resalte en el detalle
     const obEl = qs("#observacion");
@@ -751,6 +754,9 @@
     const cdt=qs("#cd-transferencia"); if(cdt) cdt.value = e.cobroDeudaTransferencia || "";
     const cdr=qs("#cd-recibido"); if(cdr) cdr.value = "";
     const cdsd=qs("#cd-sindeuda-monto"); if(cdsd) cdsd.value = "";
+    const adjT=qs("#adj-tipo"); if(adjT) adjT.value = e.ajusteTipo || (num(e.ajusteMonto) > 0 ? "CORRECCION" : num(e.ajusteMonto) < 0 ? "DESCUENTO" : "");
+    const adjM=qs("#adj-monto"); if(adjM) adjM.value = num(e.ajusteMonto) ? Math.abs(num(e.ajusteMonto)) : "";
+    const adjMo=qs("#adj-motivo"); if(adjMo) adjMo.value = e.ajusteMotivo || "";
     const sm=qs("#save-msg"); if(sm){sm.textContent=""; sm.className="msg";}
 
     const agData = { baseBultos: num(e.baseBultos ?? e.totB ?? 0), baseMonto: num(e.baseMonto ?? e.montoCobrar ?? e.totMont ?? 0), items: Array.isArray(e.agregados)?e.agregados:[], totB: e.totB, montoCobrar: e.montoCobrar, totMont: e.totMont };
@@ -1095,7 +1101,16 @@
     }
     const ag = (!isDebtMode && typeof getAgregadosFromUI === "function" && qs("#ag-base-monto")) ? getAgregadosFromUI() : null;
     if (ag) { e.montoCobrar = ag.totalMonto; e.totB = ag.totalBultos; e.baseBultos = ag.baseBultos; e.baseMonto = ag.baseMonto; e.agregados = ag.items; }
-    const monto = roundMoney(num(e.montoCobrar != null ? e.montoCobrar : e.totMont));
+    const adjTipoUI = qs("#adj-tipo")?.value || "";
+    const adjMontoUI = roundMoney(num(qs("#adj-monto")?.value));
+    const adjFirmadoUI = adjTipoUI === "CORRECCION" ? adjMontoUI : (adjTipoUI === "DESCUENTO" ? -adjMontoUI : 0);
+    const sinAjCalc = ag ? ag.totalMonto : roundMoney(num(e.montoCobrar != null ? e.montoCobrar : e.totMont) - num(e.ajusteMonto || 0));
+    const monto = roundMoney(sinAjCalc + adjFirmadoUI);
+    const adjResEl = qs("#adj-resumen");
+    if (adjResEl) {
+      const moA = (qs("#adj-motivo")?.value || "").trim();
+      adjResEl.textContent = (!adjTipoUI && !(adjMontoUI > 0)) ? "" : (adjMontoUI > 0 && moA ? `${adjTipoUI === "CORRECCION" ? "Corrección de precio" : "Descuento/reclamo"} ${adjTipoUI === "CORRECCION" ? "+" : "−"}${money(adjMontoUI)} — el monto a cobrar queda en ${money(monto)}.` : "Completa el tipo, el monto y el motivo del ajuste.");
+    }
     const ef = num(qs("#p-efectivo")?.value);
     const ya = num(qs("#p-yape")?.value);
     const tr = num(qs("#p-transferencia")?.value);
@@ -1275,7 +1290,15 @@
 
     const agSrc = (!noEntrega && typeof getAgregadosFromUI === "function" && qs("#ag-base-monto")) ? getAgregadosFromUI() : { totalMonto: roundMoney(monto), totalBultos: roundMoney(num(e.totB)), baseBultos: roundMoney(num(e.baseBultos ?? e.totB)), baseMonto: roundMoney(num(e.baseMonto ?? monto)), items: Array.isArray(e.agregados)?e.agregados:[] };
     const ag = state.isAdmin ? agSrc : { totalMonto: roundMoney(num(e.montoCobrar != null ? e.montoCobrar : e.totMont)), totalBultos: roundMoney(num(e.totB)), baseBultos: roundMoney(num(e.baseBultos ?? e.totB)), baseMonto: roundMoney(num(e.baseMonto ?? (e.montoCobrar!=null?e.montoCobrar:e.totMont))), items: Array.isArray(e.agregados)?e.agregados:[] };
-    const montoFinal = roundMoney(ag.totalMonto);
+    const adjTipoF = (!noEntrega && !e.esSoloCobro) ? (qs("#adj-tipo")?.value || "") : "";
+    const adjMontoF = adjTipoF ? roundMoney(num(qs("#adj-monto")?.value)) : 0;
+    const adjMotivoF = (qs("#adj-motivo")?.value || "").trim();
+    const ajFirmadoF = adjTipoF === "CORRECCION" ? adjMontoF : (adjTipoF === "DESCUENTO" ? -adjMontoF : 0);
+    if (adjTipoF && !(adjMontoF > 0)) { msg.textContent = "Ingresa el monto del ajuste mayor que cero, o elige Sin ajuste."; msg.classList.add("err"); return; }
+    if (adjTipoF && adjMontoF > 0 && !adjMotivoF) { msg.textContent = "Indica el motivo del " + (adjTipoF === "DESCUENTO" ? "descuento" : "la corrección de precio") + "."; msg.classList.add("err"); qs("#adj-motivo")?.focus({ preventScroll: true }); return; }
+    const montoSinAjusteFinal = noEntrega ? roundMoney(ag.totalMonto) : roundMoney(agSrc.totalMonto);
+    const montoFinal = roundMoney(montoSinAjusteFinal + ajFirmadoF);
+    if (!noEntrega && montoFinal < 0) { msg.textContent = "El descuento no puede superar el monto del pedido."; msg.classList.add("err"); return; }
     const totBFinal = roundMoney(ag.totalBultos);
     const totalPagadoFinal = noEntrega ? 0 : roundMoney(num(pago.efectivo)+num(pago.yape)+num(pago.transferencia));
     const saldoFinal = noEntrega ? 0 : Math.max(0, roundMoney(montoFinal - totalPagadoFinal));
@@ -1298,7 +1321,8 @@
         row: e.row,
         idCliente: e.idCliente || "",
         cliente: e.cliente || "",
-        montoCobrar: montoFinal,
+        montoCobrar: montoSinAjusteFinal,
+        ajuste: { tipo: adjTipoF, monto: adjMontoF, motivo: adjMotivoF },
         totB: totBFinal,
         baseBultos: roundMoney(ag.baseBultos),
         baseMonto: roundMoney(ag.baseMonto),
@@ -3401,6 +3425,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         } else {
           detalle += `<div class="sm">Sin agregados</div>`;
         }
+        if (num(e.ajusteMonto)) detalle += `<div class="sm"><strong>${e.ajusteTipo === 'CORRECCION' ? 'Corrección de precio' : 'Descuento/reclamo'}: ${num(e.ajusteMonto) > 0 ? '+' : '−'}S/ ${Math.abs(num(e.ajusteMonto)).toFixed(2)}</strong>${e.ajusteMotivo ? ` — ${esc(e.ajusteMotivo)}` : ""}</div>`;
         detalle += `<div class="sm"><strong>Total: ${esc(totalB)} bultos / S/ ${totalM.toFixed(2)}</strong></div>`;
       }
       const zona = e.zona ? ` | Zona: ${esc(e.zona)}` : '';

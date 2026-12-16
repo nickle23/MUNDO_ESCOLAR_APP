@@ -221,7 +221,8 @@ export async function adminRouteDetail(params) {
     return {
       idEntrega: r.ID_ENTREGA, row: r.ROW_NUM, cliente: r.CLIENTE, direccion, zona, idCliente: r.ID_CLIENTE,
       telefono,
-      totB: totals.totalBultos, montoCobrar: totals.totalMonto, totMont: totals.totalMonto,
+      totB: totals.totalBultos, montoCobrar: toNum(r.MONTO_COBRAR || totals.totalMonto), totMont: totals.totalMonto,
+      ajusteMonto: r.AJUSTE_MONTO != null ? toNum(r.AJUSTE_MONTO) : 0, ajusteTipo: r.AJUSTE_TIPO || '', ajusteMotivo: r.AJUSTE_MOTIVO || '',
       baseBultos: totals.baseBultos, baseMonto: totals.baseMonto, agregados: ag.items,
       efectivo: toNum(r.EFECTIVO), yape: toNum(r.YAPE), transferencia: toNum(r.TRANSFERENCIA),
       totalPagadoHoy: toNum(r.TOTAL_PAGADO_HOY), saldoEntregaHoy: toNum(r.SALDO_ENTREGA_HOY),

@@ -578,6 +578,16 @@
                   </div>
                   <div id="calc-vuelto-wrap" class="hidden text-success">Cambio a devolver: <strong id="calc-vuelto">S/ 0.00</strong></div>
                 </div>
+                <div id="ajuste-wrap" class="mt" style="border-top:1px dashed var(--border-strong);padding-top:10px">
+                  <h4 style="margin:0 0 4px">Descuento / reclamo o corrección de precio</h4>
+                  <p class="muted small" style="margin:0 0 8px">Si el cliente no acepta un producto (descuento) o el precio estaba mal cobrado (corrección), regístrelo aquí: cambia el monto real a cobrar y queda con su motivo en el historial y en la hoja de ruta.</p>
+                  <div class="grid3">
+                    <div><label for="adj-tipo">Tipo de ajuste</label><select id="adj-tipo"><option value="">Sin ajuste</option><option value="DESCUENTO">Descuento / reclamo</option><option value="CORRECCION">Corrección de precio</option></select></div>
+                    <div><label for="adj-monto">Monto del ajuste (S/)</label><input id="adj-monto" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0.00" /></div>
+                    <div><label for="adj-motivo">Motivo *</label><input id="adj-motivo" placeholder="Ej.: no aceptó un producto / precio mal cobrado" /></div>
+                  </div>
+                  <div id="adj-resumen" class="muted small mt"></div>
+                </div>
               </div>
 
               <div class="card" id="credito-card">

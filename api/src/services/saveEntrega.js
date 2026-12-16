@@ -94,7 +94,7 @@ export async function saveEntrega(payload) {
   const baseB = round2(toNum(entIn.baseBultos ?? agParsed.base?.bultos ?? ent.TOT_B));
   const baseM = round2(toNum(entIn.baseMonto ?? agParsed.base?.monto ?? ent.TOT_MONT ?? ent.MONTO_COBRAR));
   const agTotals = calcAgregadosTotals(baseB, baseM, agParsed.items);
-  const montoCobrar = round2(toNum(entIn.montoCobrar ?? agTotals.totalMonto ?? ent.MONTO_COBRAR ?? ent.TOT_MONT));
+  const montoSinAjuste = round2(toNum(entIn.montoCobrar ?? agTotals.totalMonto ?? ent.MONTO_COBRAR ?? ent.TOT_MONT));
   const totBFinal = round2(toNum(entIn.totB ?? agTotals.totalBultos ?? ent.TOT_B));
   const agregadosJson = (agTotals.items.length || agIn !== undefined) ? JSON.stringify({ base: { bultos: agTotals.baseBultos, monto: agTotals.baseMonto }, items: agTotals.items }) : (ent.AGREGADOS_JSON || null);
 
@@ -111,6 +111,31 @@ export async function saveEntrega(payload) {
   if (ent.ES_SOLO_COBRO && (estadoEntrada === 'REPROGRAMADO' || estadoEntrada === 'RECHAZADO')) {
     throw new Error('Un pedido solo de cobro no se puede reprogramar ni rechazar; registra el cobro o déjalo pendiente.');
   }
+
+  // Ajuste de entrega: descuento/reclamo (resta del monto a cobrar) o correccion de precio (suma), siempre con motivo obligatorio
+  const ajusteIn = (entIn.ajuste !== undefined ? entIn.ajuste : (payload.ajuste !== undefined ? payload.ajuste : undefined));
+  const ajustePresente = ajusteIn !== undefined && ajusteIn !== null;
+  let ajusteMonto = ajustePresente ? 0 : round2(toNum(ent.AJUSTE_MONTO || 0));
+  let ajusteTipoOut = ajustePresente ? null : (ent.AJUSTE_TIPO || null);
+  let ajusteMotivo = ajustePresente ? '' : String(ent.AJUSTE_MOTIVO || '');
+  if (ajustePresente) {
+    const tipoA = norm(ajusteIn.tipo || '');
+    const montoA = round2(toNum(ajusteIn.monto));
+    const motivoA = String(ajusteIn.motivo || '').trim().slice(0, 300);
+    if (tipoA || montoA > 0) {
+      if (ent.ES_SOLO_COBRO) throw new Error('Un pedido solo de cobro no puede tener descuento ni corrección de precio.');
+      if (esNoEntrega) throw new Error('Un pedido reprogramado o rechazado no puede tener descuento ni corrección de precio.');
+      if (!['DESCUENTO', 'CORRECCION'].includes(tipoA)) throw new Error('Indica el tipo de ajuste: descuento (reclamo) o corrección de precio.');
+      if (!(montoA > 0)) throw new Error('Ingresa el monto del ajuste mayor que cero, o déjalo en 0 para quitarlo.');
+      if (!motivoA) throw new Error('Indica el motivo del ' + (tipoA === 'DESCUENTO' ? 'descuento' : 'la corrección de precio') + ', por ejemplo: el cliente no aceptó un producto o el precio estaba mal cobrado.');
+      ajusteMonto = tipoA === 'CORRECCION' ? montoA : -montoA;
+      ajusteTipoOut = tipoA; ajusteMotivo = motivoA;
+    }
+  }
+  if (esNoEntrega) { ajusteMonto = 0; ajusteTipoOut = null; ajusteMotivo = ''; }
+  const montoCobrar = round2(montoSinAjuste + ajusteMonto);
+  if (montoCobrar < -0.001) throw new Error(`El descuento (S/ ${round2(Math.abs(ajusteMonto)).toFixed(2)}) no puede superar el monto del pedido (S/ ${montoSinAjuste.toFixed(2)}).`);
+  const obsAjuste = ajusteMonto !== 0 ? ` · ${ajusteTipoOut === 'CORRECCION' ? 'Corrección de precio' : 'Descuento/reclamo'} ${ajusteMonto > 0 ? '+' : '-'}S/ ${round2(Math.abs(ajusteMonto)).toFixed(2)}: ${ajusteMotivo}` : '';
 
   const pago = payload.pagoHoy || {};
   const efectivo = esNoEntrega ? 0 : round2(toNum(pago.efectivo));
@@ -187,7 +212,7 @@ export async function saveEntrega(payload) {
         tipo:'PAGO_ENTREGA', idCliente, clienteNombre, idRuta, idEntrega, idDeuda: idDeudaGenerada,
         montoAplicado: totalPagadoHoy, efectivo, yape, transferencia,
         resultado: saldoEntrega <= 0.009 ? 'PAGO_COMPLETO' : 'PAGO_PARCIAL_GENERA_DEUDA',
-        vencimientoNuevo, usuario: user.nombre || user.id, observacion: obsIn
+        vencimientoNuevo, usuario: user.nombre || user.id, observacion: (obsIn + obsAjuste).trim()
       });
     }
 
@@ -210,6 +235,7 @@ export async function saveEntrega(payload) {
     }
 
     const hasZonaEntrega = (await new sql.Request(tx).query("SELECT COL_LENGTH('dbo.ENTREGAS','ZONA') AS c")).recordset[0]?.c != null;
+    const hasAjusteCols = (await new sql.Request(tx).query("SELECT COL_LENGTH('dbo.ENTREGAS','AJUSTE_MONTO') AS c")).recordset[0]?.c != null;
     const u = new sql.Request(tx);
     u.input('idRuta', sql.NVarChar(100), idRuta).input('idEntrega', sql.NVarChar(100), idEntrega).input('idCliente', sql.NVarChar(50), idCliente || null);
     u.input('totB', sql.Decimal(12,2), totBFinal);
@@ -226,7 +252,8 @@ export async function saveEntrega(payload) {
      .input('clienteNombre', sql.NVarChar(200), clienteNombre || null)
      .input('direccion', sql.NVarChar(300), String(entIn.direccion || ent.DIRECCION || '').trim() || null)
      .input('zona', sql.NVarChar(150), String(entIn.zona || ent.ZONA || '').trim() || null)
-     .input('agregados', sql.NVarChar(sql.MAX), agregadosJson);
+     .input('agregados', sql.NVarChar(sql.MAX), agregadosJson)
+     .input('ajM', sql.Decimal(12,2), ajusteMonto).input('ajT', sql.NVarChar(20), ajusteTipoOut).input('ajMo', sql.NVarChar(300), ajusteMotivo || null);
     const zonaSet = hasZonaEntrega ? ', ZONA=COALESCE(@zona, ZONA)' : '';
     await u.query(`
       UPDATE dbo.ENTREGAS SET
@@ -234,7 +261,7 @@ export async function saveEntrega(payload) {
         TOT_B=@totB, TOT_MONT=@montoCobrar, MONTO_COBRAR=@montoCobrar, AGREGADOS_JSON=@agregados, EFECTIVO=@ef, YAPE=@ya, TRANSFERENCIA=@tr,
         TOTAL_PAGADO_HOY=@tph, SALDO_ENTREGA_HOY=@saldo, DEUDA_GENERADA_HOY=@dgh, VENCE_DEUDA=@venc,
         COBRO_DEUDA_ANTERIOR=@cda, COBRO_DEUDA_EFECTIVO=@cde, COBRO_DEUDA_YAPE=@cdy, COBRO_DEUDA_TRANSFERENCIA=@cdt,
-        DETALLE_COBRO_DEUDA=@det, ESTADO_ENTREGA=@est, ID_DEUDA_GENERADA=@idDeuda, OBSERVACION=@obs, VEND=@vend,
+        DETALLE_COBRO_DEUDA=@det, ESTADO_ENTREGA=@est, ID_DEUDA_GENERADA=@idDeuda, OBSERVACION=@obs, VEND=@vend${hasAjusteCols ? ', AJUSTE_MONTO=@ajM, AJUSTE_TIPO=@ajT, AJUSTE_MOTIVO=@ajMo' : ''},
         ULTIMA_EDICION=SYSDATETIME(), EDITADO_POR=@usr, ACTUALIZADO_EN=SYSDATETIME()
       WHERE ID_RUTA=@idRuta AND ID_ENTREGA=@idEntrega
     `);
@@ -256,7 +283,7 @@ export async function saveEntrega(payload) {
 
     await tx.commit();
 
-    return { ok: true, entrega: { idEntrega, totalPagadoHoy, saldoEntregaHoy: saldoEntrega, deudaGeneradaHoy: montoDeudaNueva, venceDeuda: vencimientoNuevo, estadoEntrega, idDeudaGenerada, cobroDeudaAnterior: totalCobroSel, fechaReprogramacion: fechaReprog || null }, reprogramacion };
+    return { ok: true, entrega: { idEntrega, totalPagadoHoy, saldoEntregaHoy: saldoEntrega, deudaGeneradaHoy: montoDeudaNueva, venceDeuda: vencimientoNuevo, estadoEntrega, idDeudaGenerada, cobroDeudaAnterior: totalCobroSel, fechaReprogramacion: fechaReprog || null, montoCobrar, ajusteMonto, ajusteTipo: ajusteTipoOut, ajusteMotivo }, reprogramacion };
   } catch (e) {
     try { await tx.rollback(); } catch (_) { /* la transacción ya pudo haberse cerrado */ }
     throw e;

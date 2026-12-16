@@ -43,6 +43,7 @@ function mapEntrega(r) {
     bo: r.BO || '', a1: r.A1 || '', a2: r.A2 || '', a3: r.A3 || '',
     totB: totals.totalBultos, totMont: totals.totalMonto,
     montoCobrar: toNum(r.MONTO_COBRAR || totals.totalMonto),
+    ajusteMonto: r.AJUSTE_MONTO != null ? toNum(r.AJUSTE_MONTO) : 0, ajusteTipo: r.AJUSTE_TIPO || '', ajusteMotivo: r.AJUSTE_MOTIVO || '',
     baseBultos: totals.baseBultos, baseMonto: totals.baseMonto,
     agregados: ag.items, agregadosBultos: totals.addBultos, agregadosMonto: totals.addMonto,
     vend: r.VEND || '',
