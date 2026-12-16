@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v147"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v148"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -1588,22 +1588,40 @@
     const totalBultos = roundMoney(rutas.reduce((a,r)=>a+num(r.totalBultos),0));
     if (sum) sum.innerHTML = `
       <div class="sum-item"><div class="n">${rutas.length}</div><div class="t">Rutas</div></div>
-      <div class="sum-item"><div class="n">${money(totalRecaudado)}</div><div class="t">Recaudado</div></div>
-      <div class="sum-item"><div class="n">${money(totalMonto)}</div><div class="t">Monto rutas</div></div>
+      <div class="sum-item"><div class="n">${money(totalRecaudado)}</div><div class="t">Recaudado rutas del día</div></div>
+      <div class="sum-item"><div class="n">${money(totalMonto)}</div><div class="t">Monto pedidos del día</div></div>
       <div class="sum-item"><div class="n">${esc(totalBultos)}</div><div class="t">Bultos</div></div>
       <div class="sum-item"><div class="n">${money(deu.saldoTotal||0)}</div><div class="t">Deuda pendiente</div></div>
       <div class="sum-item"><div class="n">${esc(res.enLinea||0)}</div><div class="t">En línea ahora</div></div>
     `;
+    const pagPedTot = roundMoney(rutas.reduce((a,r)=>a+roundMoney(num(r.recaudado)-num(r.cobroDeuda)-num(r.autoventaTotal)),0));
+    const cobRutTot = roundMoney(rutas.reduce((a,r)=>a+num(r.cobroDeuda),0));
+    const avRutTot = roundMoney(rutas.reduce((a,r)=>a+num(r.autoventaTotal),0));
+    const notaEl = qs("#admin-summary-note");
+    if (notaEl) notaEl.textContent = `Recaudado en las rutas de la fecha = pagos de pedidos ${money(pagPedTot)} + cobro de deudas en esas rutas ${money(cobRutTot)} + autoventa ${money(avRutTot)}. El monto de pedidos es el valor vendido de la fecha (cobrado o por cobrar); por eso el recaudado puede ser menor — o mayor si incluye cobros de deudas anteriores.`;
     if (tot) {
       tot.classList.remove("hidden");
       tot.innerHTML = `
-        <h4>Resumen cobros del día</h4>
+        <h4>Caja del día (cobros registrados en la fecha)</h4>
         <div class="totals-grid">
           <div class="totals-cell"><span class="k">Efectivo</span><strong>${money(cob.efectivo)}</strong></div>
           <div class="totals-cell"><span class="k">Yape</span><strong>${money(cob.yape)}</strong></div>
           <div class="totals-cell"><span class="k">Transferencia</span><strong>${money(cob.transferencia)}</strong></div>
-          <div class="totals-cell total"><span class="k">Total</span><strong>${money(cob.total)}</strong></div>
-        </div>`;
+          <div class="totals-cell total"><span class="k">Total caja del día</span><strong>${money(cob.total)}</strong></div>
+        </div>
+        <div class="muted small mt">Por concepto: pagos de pedidos ${money(cob.pagosPedidos||0)} · cobro de deudas ${money(cob.cobroDeudas||0)} · autoventa neto ${money(cob.autoventaNeta||0)}. La caja del día incluye cobros de deudas de días anteriores registrados hoy; no incluye el valor de pedidos vendidos aún no cobrados.</div>`;
+    }
+    // Cierre de caja diario (tarjeta + datos para impresion)
+    const cierreRows = rutas.map(r => {
+      const pagPedR = roundMoney(num(r.recaudado) - num(r.cobroDeuda) - num(r.autoventaTotal));
+      return { idRuta: r.idRuta, conductor: r.conductor || r.idUsuario || "-", hoja: r.hoja || "", estado: r.estado || "", montoPedidos: num(r.montoTotal), pagadoPedidos: pagPedR, cobroDeudas: num(r.cobroDeuda), autoventa: num(r.autoventaTotal), totalRuta: num(r.recaudado), efectivo: num(r.efectivo), yape: num(r.yape), transferencia: num(r.transferencia) };
+    });
+    state.admin.cierre = { fecha: res.fecha || adminFecha(), rutas: cierreRows, cobrosHoy: cob, totales: { montoPedidos: totalMonto, pagadoPedidos: pagPedTot, cobroDeudas: cobRutTot, autoventa: avRutTot, totalRutas: totalRecaudado } };
+    const cierreBody = qs("#cierre-body");
+    if (cierreBody) {
+      const filaC = (r) => `<tr><td><strong>${esc(r.conductor)}</strong> · ${esc(r.hoja || r.idRuta)}<div class="muted small">${esc(r.idRuta)} · ${esc(r.estado)}</div></td><td class="r">${money(r.montoPedidos)}</td><td class="r">${money(r.pagadoPedidos)}</td><td class="r">${money(r.cobroDeudas)}</td><td class="r">${money(r.autoventa)}</td><td class="r"><strong>${money(r.totalRuta)}</strong></td></tr>`;
+      cierreBody.innerHTML = (cierreRows.length ? `<div style="overflow-x:auto"><table class="cuadre-tabla"><thead><tr><th>Ruta</th><th class="r">Monto pedidos</th><th class="r">Pagado pedidos</th><th class="r">Cobro deudas</th><th class="r">Autoventa</th><th class="r">Total ruta</th></tr></thead><tbody>${cierreRows.map(filaC).join("")}<tr class="cuadre-total"><td>TOTAL RUTAS DEL DÍA</td><td class="r">${money(totalMonto)}</td><td class="r">${money(pagPedTot)}</td><td class="r">${money(cobRutTot)}</td><td class="r">${money(avRutTot)}</td><td class="r">${money(totalRecaudado)}</td></tr></tbody></table></div>` : `<div class="empty card" style="margin:0">Sin rutas en la fecha seleccionada.</div>`)
+        + `<div class="muted small mt">Caja registrada hoy por movimientos: pagos de pedidos <strong>${money(cob.pagosPedidos||0)}</strong> · cobro de deudas <strong>${money(cob.cobroDeudas||0)}</strong> · autoventa neto <strong>${money(cob.autoventaNeta||0)}</strong> = <strong>${money(cob.total)}</strong> (Efectivo ${money(cob.efectivo)} · Yape ${money(cob.yape)} · Transferencia ${money(cob.transferencia)}). Puede diferir del total por rutas cuando hoy se cobran deudas de rutas de otros días.</div>`;
     }
     const renderRutaList = (list) => {
       if (!list) return;
@@ -3433,6 +3451,53 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     if (!w) { toast("Permite ventanas emergentes para imprimir el reporte.", 4000); return; }
     w.document.open(); w.document.write(html); w.document.close(); w.focus();
   }
+  // Cierre de caja diario imprimible: rutas de la fecha + caja registrada hoy por movimientos
+  function printCierreCaja(cierre) {
+    const c = cierre || state.admin?.cierre;
+    if (!c) { toast("Primero carga el Resumen del día.", 3500); return; }
+    const fechaTxt = fmtFechaCorta(c.fecha || todayISO());
+    const t = c.totales || {};
+    const cob = c.cobrosHoy || {};
+    const rows = (c.rutas || []).map((r, i) => `<tr><td class="c">${i + 1}</td><td><strong>${esc(r.conductor)}</strong> · ${esc(r.hoja || r.idRuta)}<div class="sm">${esc(r.idRuta)} · ${esc(r.estado || "")}</div></td><td class="r">S/ ${num(r.montoPedidos).toFixed(2)}</td><td class="r">S/ ${num(r.pagadoPedidos).toFixed(2)}</td><td class="r">S/ ${num(r.cobroDeudas).toFixed(2)}</td><td class="r">S/ ${num(r.autoventa).toFixed(2)}</td><td class="r">S/ ${num(r.efectivo).toFixed(2)}</td><td class="r">S/ ${num(r.yape).toFixed(2)}</td><td class="r">S/ ${num(r.transferencia).toFixed(2)}</td><td class="r tot-cell"><strong>S/ ${num(r.totalRuta).toFixed(2)}</strong></td></tr>`).join("");
+    const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Cierre de caja ${esc(c.fecha || "")}</title>
+      <style>
+        @page { size: A4 landscape; margin: 10mm; }
+        *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+        body{font-family:Arial,Helvetica,sans-serif;color:#111;margin:0;font-size:9.5pt;line-height:1.35;font-variant-numeric:tabular-nums}
+        h1{margin:0;font-size:17pt} h2{margin:2pt 0 0;font-size:10pt;color:#444;font-weight:normal}
+        .meta{display:flex;flex-wrap:wrap;gap:4pt 14pt;margin:8pt 0 10pt;font-size:9.5pt}
+        table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:9pt}
+        thead{display:table-header-group}
+        th,td{border:0.6pt solid #333;padding:3pt 4pt;vertical-align:top;overflow-wrap:anywhere}
+        th{background:#f2f2f2;font-size:8.5pt;text-align:left}
+        tbody tr{break-inside:avoid}
+        .c{text-align:center} .r{text-align:right} .sm{font-size:8pt;color:#222;margin-top:1.5pt;line-height:1.3}
+        .tot-cell{font-weight:700}
+        .foot{margin-top:10pt;font-size:9pt;display:flex;justify-content:space-between;gap:12pt;flex-wrap:wrap}
+        .totals{margin-top:8pt;font-size:9.5pt;display:flex;justify-content:space-between;gap:12pt;flex-wrap:wrap}
+        .sign{margin-top:18mm;border-top:0.8pt solid #333;width:62mm;padding-top:3pt;font-size:9pt;break-inside:avoid}
+        @media screen{body{margin:16px}}
+        @media print{.noprint{display:none}}
+      </style></head><body>
+      <div class="noprint" style="margin-bottom:10px"><button onclick="window.print()" style="padding:8px 14px">Imprimir / Guardar PDF</button></div>
+      <h1>Mundo Escolar - Cierre de caja diario</h1>
+      <h2>Control por ruta de la fecha y caja registrada hoy (pagos, cobros de deuda y autoventa).</h2>
+      <div class="meta"><div><strong>Fecha:</strong> ${esc(fechaTxt)}</div><div><strong>Rutas:</strong> ${(c.rutas || []).length}</div><div><strong>Generado:</strong> ${esc(fmtFechaLocal(new Date().toISOString(), true))}</div></div>
+      <h2 style="margin-top:10pt"><strong>POR RUTA DE LA FECHA</strong></h2>
+      <table><colgroup><col style="width:4%"><col style="width:22%"><col style="width:11%"><col style="width:11%"><col style="width:10%"><col style="width:10%"><col style="width:9%"><col style="width:9%"><col style="width:9%"><col style="width:11%"></colgroup><thead><tr><th class="c">#</th><th>Repartidor / hoja</th><th class="r">Monto pedidos</th><th class="r">Pagado pedidos</th><th class="r">Cobro deudas</th><th class="r">Autoventa</th><th class="r">Efectivo</th><th class="r">Yape</th><th class="r">Transferencia</th><th class="r">Total ruta</th></tr></thead><tbody>${rows || `<tr><td colspan="10" class="c">Sin rutas en la fecha</td></tr>`}<tr><td colspan="2"><strong>TOTAL RUTAS DEL DÍA</strong></td><td class="r tot-cell"><strong>S/ ${num(t.montoPedidos).toFixed(2)}</strong></td><td class="r tot-cell"><strong>S/ ${num(t.pagadoPedidos).toFixed(2)}</strong></td><td class="r tot-cell"><strong>S/ ${num(t.cobroDeudas).toFixed(2)}</strong></td><td class="r tot-cell"><strong>S/ ${num(t.autoventa).toFixed(2)}</strong></td><td class="r tot-cell"><strong>S/ ${num(c.rutas?.reduce((a,r)=>a+num(r.efectivo),0)).toFixed(2)}</strong></td><td class="r tot-cell"><strong>S/ ${num(c.rutas?.reduce((a,r)=>a+num(r.yape),0)).toFixed(2)}</strong></td><td class="r tot-cell"><strong>S/ ${num(c.rutas?.reduce((a,r)=>a+num(r.transferencia),0)).toFixed(2)}</strong></td><td class="r tot-cell"><strong>S/ ${num(t.totalRutas).toFixed(2)}</strong></td></tr></tbody></table>
+      <h2 style="margin-top:14pt"><strong>CAJA DEL DÍA (cobros registrados en la fecha)</strong></h2>
+      <div class="totals"><div><strong>Pagos de pedidos: S/ ${num(cob.pagosPedidos).toFixed(2)}</strong></div><div><strong>Cobro de deudas: S/ ${num(cob.cobroDeudas).toFixed(2)}</strong></div><div><strong>Autoventa neto: S/ ${num(cob.autoventaNeta).toFixed(2)}</strong></div><div><strong>TOTAL CAJA DEL DÍA: S/ ${num(cob.total).toFixed(2)}</strong></div></div>
+      <div class="totals"><div>Efectivo: S/ ${num(cob.efectivo).toFixed(2)}</div><div>Yape: S/ ${num(cob.yape).toFixed(2)}</div><div>Transferencia: S/ ${num(cob.transferencia).toFixed(2)}</div></div>
+      <div class="sm" style="margin-top:4pt">Nota: la caja del día incluye cobros de deudas de días anteriores registrados hoy, por eso puede diferir del total por rutas de la fecha. El monto de pedidos es el valor vendido de la fecha (cobrado o por cobrar).</div>
+      <div class="foot"><div><strong>Generado:</strong> ${esc(fmtFechaLocal(new Date().toISOString(), true))}</div></div>
+      <div class="sign">Firma responsable</div>
+      </body></html>`;
+    const w = window.open("", "_blank");
+    if (!w) { toast("Permite ventanas emergentes para imprimir el cierre.", 4000); return; }
+    w.document.open(); w.document.write(html); w.document.close();
+    w.focus();
+  }
+
   function printRouteSheet(route, entregas) {
     const r = route || state.route || {};
     const ents = Array.isArray(entregas) ? entregas : (state.entregas || []);
@@ -3591,6 +3656,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     qsa("[data-cal-close]").forEach(el => el.addEventListener("click", () => closeCalModal()));
     qsa("[data-backup-close]").forEach(el => el.addEventListener("click", () => closeBackupModal()));
     qs("#btn-admin-backup-open")?.addEventListener("click", () => openBackupModal());
+    qs("#btn-print-cierre")?.addEventListener("click", () => printCierreCaja(state.admin?.cierre));
     qs("#btn-pin-ok")?.addEventListener("click", pinModalSubmit);
     qs("#pin-confirm-input")?.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); pinModalSubmit(); } });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && anyModalOpen()) { e.preventDefault(); closeTopModal(); } });

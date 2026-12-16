@@ -94,11 +94,22 @@ export async function adminDashboard(params) {
     avrD.recordset.forEach(x => { avDashboard[String(x.ID_RUTA)] = x; });
   } catch (e) {}
 
-  const cobrosHoy = await pool.request().input('fecha', sql.Date, fecha).query(`
-    SELECT ISNULL(SUM(MONTO_APLICADO),0) AS TOTAL, ISNULL(SUM(EFECTIVO),0) AS EFECTIVO, ISNULL(SUM(YAPE),0) AS YAPE, ISNULL(SUM(TRANSFERENCIA),0) AS TRANSFERENCIA
+  // Caja del dia por movimientos: SOLO dinero realmente cobrado (pagos de pedidos, abonos de deuda y neto de autoventa).
+  // Nunca incluye montos de movimientos informativos (ruta creada, pedido agregado, finalizada, etc.).
+  const cobrosHoyDet = await pool.request().input('fecha', sql.Date, fecha).query(`
+    SELECT TIPO, ISNULL(SUM(MONTO_APLICADO),0) AS TOT, ISNULL(SUM(EFECTIVO),0) AS EF, ISNULL(SUM(YAPE),0) AS YA, ISNULL(SUM(TRANSFERENCIA),0) AS TR
     FROM dbo.MOVIMIENTOS
     WHERE CAST(FECHA_HORA AS DATE) = @fecha
+      AND (TIPO = 'PAGO_ENTREGA' OR TIPO = 'COBRO_DEUDA' OR (TIPO = 'AUTOVENTA' AND RESULTADO IN ('VENTA_AUTOVENTA','VENTA_ANULADA')))
+    GROUP BY TIPO
   `);
+  const detPorTipo = {};
+  let cobEfT = 0, cobYaT = 0, cobTrT = 0, cobTotT = 0;
+  for (const r of cobrosHoyDet.recordset) {
+    detPorTipo[String(r.TIPO)] = { total: round2(toNum(r.TOT)), efectivo: round2(toNum(r.EF)), yape: round2(toNum(r.YA)), transferencia: round2(toNum(r.TR)) };
+    cobEfT = round2(cobEfT + toNum(r.EF)); cobYaT = round2(cobYaT + toNum(r.YA)); cobTrT = round2(cobTrT + toNum(r.TR)); cobTotT = round2(cobTotT + toNum(r.TOT));
+  }
+  const cobrosHoy = { recordset: [{ TOTAL: cobTotT, EFECTIVO: cobEfT, YAPE: cobYaT, TRANSFERENCIA: cobTrT }] };
 
   let enLinea = 0;
   try {
@@ -131,6 +142,10 @@ export async function adminDashboard(params) {
       efectivo: round2(toNum(cobrosHoy.recordset[0].EFECTIVO)),
       yape: round2(toNum(cobrosHoy.recordset[0].YAPE)),
       transferencia: round2(toNum(cobrosHoy.recordset[0].TRANSFERENCIA)),
+      pagosPedidos: detPorTipo['PAGO_ENTREGA']?.total || 0,
+      cobroDeudas: detPorTipo['COBRO_DEUDA']?.total || 0,
+      autoventaNeta: detPorTipo['AUTOVENTA']?.total || 0,
+      porTipo: detPorTipo
     }
   };
 }

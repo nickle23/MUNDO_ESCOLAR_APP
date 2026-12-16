@@ -194,8 +194,12 @@
             <button id="btn-admin-backup-open" class="btn btn-primary" type="button">Gestionar respaldos</button>
           </div>
         </div>
-        <div class="card"><h3>Resumen</h3><div id="admin-summary" class="summary"></div></div>
+        <div class="card"><h3>Resumen</h3><div id="admin-summary" class="summary"></div><div id="admin-summary-note" class="muted small" style="margin-top:8px"></div></div>
         <div id="admin-totals" class="card hidden"></div>
+        <div class="card" id="cierre-card">
+          <div class="detail-head" style="margin-bottom:8px"><div style="flex:1"><h3 style="margin:0">Cierre de caja diario</h3><p class="muted small" style="margin:4px 0 0">Control diario por cada ruta de la fecha seleccionada, más la caja registrada hoy. Se puede imprimir o guardar en PDF.</p></div><button id="btn-print-cierre" class="btn btn-primary" type="button">Imprimir cierre</button></div>
+          <div id="cierre-body" class="muted small">Cargando cierre de caja…</div>
+        </div>
         <div class="card"><div class="detail-head" style="margin-bottom:8px"><h3 style="margin:0">Rutas de la fecha</h3><button class="btn btn-light btn-small" type="button" data-cal-open="adm">Ver calendario de rutas</button></div><input id="adm-rutas-q" type="search" placeholder="Filtrar rutas por repartidor, hoja, ID o estado…" style="margin-bottom:10px" /><div id="admin-rutas" class="list"></div></div>
       </div>
 
