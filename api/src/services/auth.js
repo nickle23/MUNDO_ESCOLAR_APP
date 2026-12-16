@@ -141,6 +141,23 @@ export function modeloDesdeUA(ua) {
   return '';
 }
 
+// Chequeo ligero de sesion: si el admin expulsa al usuario, su siguiente chequeo (<=5s) detecta la sesion cerrada y la app lo desconecta al instante
+export async function sessionPing(params = {}) {
+  const user = await requireAuth(params);
+  return { ok: true, usuario: { id: user.id, nombre: user.nombre, rol: user.rol } };
+}
+
+// Registro de eventos de seguridad del cliente (intento de captura de pantalla, etc.)
+export async function registrarEventoSeguridad(params = {}) {
+  const user = await requireAuth(params);
+  const evento = String(params.evento || '').trim().toUpperCase().slice(0, 40);
+  const permitidos = ['CAPTURA_PANTALLA', 'MENU_CONTEXTO'];
+  if (!permitidos.includes(evento)) return { ok: true };
+  const detalle = String(params.detalle || '').trim().slice(0, 300);
+  await logMovAuth(user, 'SEGURIDAD', evento, detalle || evento);
+  return { ok: true };
+}
+
 export async function loginUser(params = {}) {
   const user = await verifyPin(params);
   const pool = await getPool();

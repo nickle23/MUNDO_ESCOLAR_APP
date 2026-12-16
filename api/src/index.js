@@ -3,7 +3,7 @@ import fs from 'fs';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import { ok, fail } from './utils.js';
-import { requireAuth, loginUser, logoutUser, reportarUbicacion } from './services/auth.js';
+import { requireAuth, loginUser, logoutUser, reportarUbicacion, sessionPing, registrarEventoSeguridad } from './services/auth.js';
 import { getRouteToday, listRoutes, listRouteDates, getRouteById } from './services/routes.js';
 import { saveEntrega, finalizarRuta } from './services/saveEntrega.js';
 import { getClientDebts, listDeudores, cobrarDeudas, registrarDeudaManual, clienteEstadoCuenta, clienteEstadoCuentaCSV } from './services/debts.js';
@@ -14,7 +14,7 @@ dotenv.config();
 if (!process.env.TZ) process.env.TZ = 'America/Lima';
 
 // Debe coincidir con APP_VERSION en js/app.js y con CACHE en sw.js (subir los tres juntos en cada release)
-const APP_VERSION = 'v152';
+const APP_VERSION = 'v153';
 
 const app = express();
 app.disable('x-powered-by');
@@ -88,6 +88,8 @@ async function dispatch(action, params) {
     case 'login': return ok({ usuario: await loginUser(params) });
     case 'logout': return await logoutUser(params);
     case 'reportarUbicacion': return await reportarUbicacion(params);
+    case 'sessionPing': return await sessionPing(params);
+    case 'registrarEventoSeguridad': return await registrarEventoSeguridad(params);
     case 'getRouteToday': return await getRouteToday(params);
     case 'listRoutes': return await listRoutes(params);
     case 'listRouteDates': return await listRouteDates(params);

@@ -396,7 +396,7 @@ body.dark .modal-head { background: var(--card); border-bottom-color: var(--bord
   .card { padding: 12px; }
 }
 
-@media print { .topbar, .admin-nav, .route-nav, .noprint, .app-footer { display:none !important; } body { background:#fff; } .card { box-shadow:none; border:1px solid #999; } }
+@media print { .topbar, .admin-nav, .route-nav, .noprint, .app-footer, #watermark, #content-shield { display:none !important; } body { background:#fff; } .card { box-shadow:none; border:1px solid #999; } }
 @media print {
   .btn, .btn-back, .item-actions, .filters, .toolbar, .admin-date-actions, .form-actions, .detail-actions, .order-bar, .toast, .loading, #app-splash { display: none !important; }
   .card, .item, .debt-row, .history-item { break-inside: avoid; }
@@ -691,3 +691,12 @@ body.dark .cuadre-tabla .cuadre-total td { background: #26313d; }
   .item { padding: 10px 12px; }
   .topbar .btn, .topbar .theme-toggle { min-height: 40px; }
 }
+
+/* Proteccion de contenido: marca de agua con usuario (atribucion) y escudo al salir de la app */
+#watermark { position: fixed; inset: 0; z-index: 25; pointer-events: none; background-repeat: repeat; background-size: 460px 190px; opacity: .55; }
+#content-shield { position: fixed; inset: 0; z-index: 130; display: flex; align-items: center; justify-content: center; background: rgba(18, 27, 36, 0.45); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); cursor: pointer; }
+#content-shield.hidden { display: none; }
+.shield-box { background: var(--card); color: var(--text-strong); border: 1px solid var(--border-strong); border-radius: 8px; padding: 22px 26px; display: flex; flex-direction: column; gap: 8px; align-items: center; text-align: center; max-width: calc(100vw - 32px); box-shadow: 0 10px 32px rgba(0,0,0,.35); }
+.shield-box strong { font-size: 17px; }
+.shield-box span { font-size: 13px; color: var(--muted); }
+body { -webkit-touch-callout: none; }

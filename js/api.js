@@ -110,6 +110,8 @@
     login: (pin, dispositivo) => request("login", { pin, dispositivo: dispositivo || "" }),
     logout: (data) => request("logout", data),
     reportarUbicacion: (data) => request("reportarUbicacion", data),
+    sessionPing: (data) => request("sessionPing", data || {}),
+    registrarEventoSeguridad: (data) => request("registrarEventoSeguridad", data),
     getRouteToday: (params) => request("getRouteToday", params),
     listRoutes: (params) => request("listRoutes", params),
     listRouteDates: (params) => request("listRouteDates", params),

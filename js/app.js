@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v152"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v153"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -52,6 +52,7 @@
     qs("#btn-deudores").classList.toggle("hidden", !logged || name === "login" || admin || state.puedeVerDeudas === false);
     qs("#btn-logout").classList.toggle("hidden", !logged);
     actualizarSaludo();
+    setWatermark();
   }
 
   // ===== Sincronizacion en vivo (sin recargar): presencia del admin + refrescos silenciosos y seguros =====
@@ -61,6 +62,60 @@
   let _lastDashSync = 0;
   let _lastRepSync = 0;
   let _lastBackupList = 0;
+
+  // ===== Seguridad de pantalla: marca de agua con el usuario, escudo al salir de la app y expulsion inmediata =====
+  let _shieldTimer = null;
+  let _segLogTs = 0;
+  function setWatermark() {
+    const wm = qs("#watermark"); if (!wm) return;
+    const u = state.session?.usuario;
+    if (!u) { wm.classList.add("hidden"); return; }
+    const texto = `${u.nombre || ""} · ${fmtFechaCorta(todayISO())}`;
+    const svgTxt = texto.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+    const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='460' height='190'><text x='10' y='105' font-family='Arial' font-size='17' font-weight='700' fill='%238a94a0' fill-opacity='0.22' transform='rotate(-24 230 95)'>${svgTxt}</text></svg>`;
+    wm.style.backgroundImage = `url("data:image/svg+xml,${encodeURIComponent(svg).replace(/'/g, "%27")}")`;
+    wm.classList.remove("hidden");
+  }
+  function shield(on) {
+    const sh = qs("#content-shield"); if (!sh) return;
+    sh.classList.toggle("hidden", !on);
+  }
+  async function logEventoSeguridad(evento, detalle) {
+    const now = Date.now();
+    if (now - _segLogTs < 60000) return;
+    _segLogTs = now;
+    if (!state.session) return;
+    try { await API.registrarEventoSeguridad({ pin: state.session.pin, evento, detalle }); } catch (e) {}
+  }
+  function initScreenSecurity() {
+    if (window.__screenSecInit) return; window.__screenSecInit = true;
+    qs("#content-shield")?.addEventListener("click", () => shield(false));
+    window.addEventListener("blur", () => { if (state.session) shield(true); });
+    window.addEventListener("focus", () => { clearTimeout(_shieldTimer); _shieldTimer = setTimeout(() => shield(false), 250); });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden" && state.session) shield(true);
+      else if (document.visibilityState === "visible") { clearTimeout(_shieldTimer); _shieldTimer = setTimeout(() => shield(false), 250); }
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "PrintScreen" && state.session) {
+        shield(true);
+        clearTimeout(_shieldTimer); _shieldTimer = setTimeout(() => shield(false), 4000);
+        logEventoSeguridad("CAPTURA_PANTALLA", "Tecla de captura de pantalla detectada en este dispositivo");
+      }
+    });
+    document.addEventListener("contextmenu", (e) => {
+      if (!state.session) return;
+      const t = e.target;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT")) return;
+      e.preventDefault();
+      logEventoSeguridad("MENU_CONTEXTO", "Menu contextual bloqueado en la app");
+    });
+    // Expulsion inmediata: chequeo de sesion cada 5s con la app visible; si el admin expulsa, esta app cierra sesion sola al instante
+    setInterval(async () => {
+      if (!state.session || document.visibilityState !== "visible") return;
+      try { await API.sessionPing({ pin: state.session.pin }); } catch (e) {}
+    }, 5000);
+  }
 
   function startLiveSync() {
     if (_liveStarted) return;
@@ -3170,8 +3225,8 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       state.admin.movimientos = movs;
       if (!box) return;
       if (!movs.length) { box.innerHTML = `<div class="empty card" style="margin:0">Sin movimientos.</div>`; return; }
-      const tipoLbl = (t) => ({ PAGO_ENTREGA: 'Pago de pedido', COBRO_DEUDA: 'Abono de deuda', DEUDA_MANUAL: 'Deuda registrada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', CARGA_AUTOVENTA: 'Carga de autoventa', AUTOVENTA: 'Venta de autoventa', USUARIO_GUARDADO: 'Usuario guardado', USUARIO_DESCONECTADO: 'Usuario desconectado', CLIENTE_GUARDADO: 'Cliente guardado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_GUARDADO: 'Vendedor guardado', SISTEMA_REINICIADO: 'Sistema reiniciado', SESION: 'Sesión', ENTREGA_GUARDADA: 'Pedido guardado', ENTREGA_ESTADO: 'Estado del pedido', RUTA_ORDEN: 'Orden de ruta', RESPALDO_CREADO: 'Respaldo creado', RESPALDO_DESCARGADO: 'Respaldo descargado', RESPALDO_RESTAURADO: 'Respaldo restaurado', DESCARGA: 'Descarga', MOVIMIENTO_ELIMINADO: 'Registro eliminado' }[String(t || '').toUpperCase()] || String(t || 'Movimiento'));
-      const resLbl = (r) => ({ PAGO_COMPLETO: 'Pago completo', PAGO_PARCIAL_GENERA_DEUDA: 'Pago parcial (genera deuda)', CANCELA_DEUDA: 'Deuda cancelada', ABONO_DEUDA: 'Abono a deuda', DEUDA_REGISTRADA: 'Deuda registrada', VENTA_AUTOVENTA: 'Venta registrada', VENTA_ANULADA: 'Venta anulada', CARGA_GUARDADA: 'Carga guardada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', USUARIO_CREADO: 'Usuario creado', USUARIO_ACTUALIZADO: 'Usuario actualizado', DESCONEXION_FORZADA: 'Desconexión forzada', CLIENTE_CREADO: 'Cliente creado', CLIENTE_ACTUALIZADO: 'Cliente actualizado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_CREADO: 'Vendedor creado', VENDEDOR_ACTUALIZADO: 'Vendedor actualizado', SESION_INICIADA: 'Sesión iniciada', SESION_CERRADA: 'Sesión cerrada', ORDEN_GUARDADO: 'Orden guardado', RESPALDO_CREADO: 'Respaldo creado', RESPALDO_RESTAURADO: 'Respaldo restaurado', SISTEMA_COMPLETO: 'Sistema completo', EXCEL_MOVIMIENTOS: 'Excel de movimientos', EXCEL_ESTADO_CUENTA: 'Excel de estado de cuenta', MOVIMIENTO_ELIMINADO: 'Registro eliminado' }[String(r || '').toUpperCase()] || String(r || '-'));
+      const tipoLbl = (t) => ({ PAGO_ENTREGA: 'Pago de pedido', COBRO_DEUDA: 'Abono de deuda', DEUDA_MANUAL: 'Deuda registrada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', CARGA_AUTOVENTA: 'Carga de autoventa', AUTOVENTA: 'Venta de autoventa', USUARIO_GUARDADO: 'Usuario guardado', USUARIO_DESCONECTADO: 'Usuario desconectado', CLIENTE_GUARDADO: 'Cliente guardado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_GUARDADO: 'Vendedor guardado', SISTEMA_REINICIADO: 'Sistema reiniciado', SESION: 'Sesión', ENTREGA_GUARDADA: 'Pedido guardado', ENTREGA_ESTADO: 'Estado del pedido', RUTA_ORDEN: 'Orden de ruta', RESPALDO_CREADO: 'Respaldo creado', RESPALDO_DESCARGADO: 'Respaldo descargado', RESPALDO_RESTAURADO: 'Respaldo restaurado', DESCARGA: 'Descarga', MOVIMIENTO_ELIMINADO: 'Registro eliminado', SEGURIDAD: 'Seguridad' }[String(t || '').toUpperCase()] || String(t || 'Movimiento'));
+      const resLbl = (r) => ({ PAGO_COMPLETO: 'Pago completo', PAGO_PARCIAL_GENERA_DEUDA: 'Pago parcial (genera deuda)', CANCELA_DEUDA: 'Deuda cancelada', ABONO_DEUDA: 'Abono a deuda', DEUDA_REGISTRADA: 'Deuda registrada', VENTA_AUTOVENTA: 'Venta registrada', VENTA_ANULADA: 'Venta anulada', CARGA_GUARDADA: 'Carga guardada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', USUARIO_CREADO: 'Usuario creado', USUARIO_ACTUALIZADO: 'Usuario actualizado', DESCONEXION_FORZADA: 'Desconexión forzada', CLIENTE_CREADO: 'Cliente creado', CLIENTE_ACTUALIZADO: 'Cliente actualizado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_CREADO: 'Vendedor creado', VENDEDOR_ACTUALIZADO: 'Vendedor actualizado', SESION_INICIADA: 'Sesión iniciada', SESION_CERRADA: 'Sesión cerrada', ORDEN_GUARDADO: 'Orden guardado', RESPALDO_CREADO: 'Respaldo creado', RESPALDO_RESTAURADO: 'Respaldo restaurado', SISTEMA_COMPLETO: 'Sistema completo', EXCEL_MOVIMIENTOS: 'Excel de movimientos', EXCEL_ESTADO_CUENTA: 'Excel de estado de cuenta', CAPTURA_PANTALLA: 'Intento de captura de pantalla', MENU_CONTEXTO: 'Menú contextual bloqueado', MOVIMIENTO_ELIMINADO: 'Registro eliminado', SEGURIDAD: 'Seguridad' }[String(r || '').toUpperCase()] || String(r || '-'));
       const esM = !!state.session?.usuario?.esAdminMaestro;
       box.innerHTML = movs.map(m => `
         <div class="item">
@@ -3680,6 +3735,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
 
   function bind() {
     initTheme();
+    initScreenSecurity();
     // Evitar que la rueda del mouse cambie montos/cantidades en inputs numéricos al hacer scroll
     document.addEventListener('wheel', (e) => {
       const el = e.target;
