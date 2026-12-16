@@ -32,6 +32,15 @@ function requireAdmin(user) {
   if (rol !== 'ADMIN') throw new Error('No autorizado: se requiere rol ADMIN.');
 }
 
+// FECHA_HORA se guarda en UTC-naive: los rangos por dia se calculan en hora de Peru (UTC-5)
+// y se envian como texto UTC para que el driver no los convierta a la hora local del proceso.
+function limaDayRangeUtc(fecha) {
+  const ini = new Date(fecha + 'T00:00:00-05:00');
+  const fin = new Date(ini.getTime() + 86400000);
+  const fmt = (d) => d.toISOString().slice(0, 19).replace('T', ' ');
+  return { ini: fmt(ini), fin: fmt(fin) };
+}
+
 function cleanStr(v, max = 200) { return String(v ?? '').trim().slice(0, max); }
 function fmtFechaISO(v) {
   // La BD del VPS guarda en UTC; se envia el instante en ISO y cada dispositivo lo muestra en su propia zona horaria
@@ -96,10 +105,12 @@ export async function adminDashboard(params) {
 
   // Caja del dia por movimientos: SOLO dinero realmente cobrado (pagos de pedidos, abonos de deuda y neto de autoventa).
   // Nunca incluye montos de movimientos informativos (ruta creada, pedido agregado, finalizada, etc.).
-  const cobrosHoyDet = await pool.request().input('fecha', sql.Date, fecha).query(`
+  // FECHA_HORA se guarda en UTC: la caja del dia se agrupa por fecha de Peru (UTC-5), no por fecha UTC
+  const rangoCaja = limaDayRangeUtc(fecha);
+  const cobrosHoyDet = await pool.request().input('ini', sql.NVarChar(30), rangoCaja.ini).input('fin', sql.NVarChar(30), rangoCaja.fin).query(`
     SELECT TIPO, ISNULL(SUM(MONTO_APLICADO),0) AS TOT, ISNULL(SUM(EFECTIVO),0) AS EF, ISNULL(SUM(YAPE),0) AS YA, ISNULL(SUM(TRANSFERENCIA),0) AS TR
     FROM dbo.MOVIMIENTOS
-    WHERE CAST(FECHA_HORA AS DATE) = @fecha
+    WHERE FECHA_HORA >= CAST(@ini AS DATETIME2) AND FECHA_HORA < CAST(@fin AS DATETIME2)
       AND (TIPO = 'PAGO_ENTREGA' OR TIPO = 'COBRO_DEUDA' OR (TIPO = 'AUTOVENTA' AND RESULTADO IN ('VENTA_AUTOVENTA','VENTA_ANULADA')))
     GROUP BY TIPO
   `);
@@ -303,6 +314,43 @@ export async function adminMovimientos(params) {
     resultado: r.RESULTADO, usuario: r.USUARIO, observacion: r.OBSERVACION || ''
   })) };
 }
+// Detalle que compone un total cobrado: movimientos de dinero real de las rutas de la fecha (alcance RUTAS)
+// o registrados en la fecha de Peru (alcance CAJA). Sirve para abrir el total y ver cada movimiento.
+export async function adminCajaDetalle(params) {
+  const user = await requireAuth(params);
+  requireAdmin(user);
+  const pool = await getPool();
+  const fecha = toDateStr(params.fecha) || todayISO();
+  const alcance = String(params.alcance || 'CAJA').toUpperCase() === 'RUTAS' ? 'RUTAS' : 'CAJA';
+  const moneyWhere = `(m.TIPO = 'PAGO_ENTREGA' OR m.TIPO = 'COBRO_DEUDA' OR (m.TIPO = 'AUTOVENTA' AND m.RESULTADO IN ('VENTA_AUTOVENTA','VENTA_ANULADA')))`;
+  const req = pool.request();
+  let where;
+  if (alcance === 'RUTAS') {
+    req.input('fecha', sql.Date, fecha);
+    where = `${moneyWhere} AND m.ID_RUTA IN (SELECT ID_RUTA FROM dbo.INDICE_RUTAS WHERE FECHA = @fecha)`;
+  } else {
+    const rango = limaDayRangeUtc(fecha);
+    req.input('ini', sql.NVarChar(30), rango.ini).input('fin', sql.NVarChar(30), rango.fin);
+    where = `${moneyWhere} AND m.FECHA_HORA >= CAST(@ini AS DATETIME2) AND m.FECHA_HORA < CAST(@fin AS DATETIME2)`;
+  }
+  const q = await req.query(`
+    SELECT TOP 500 m.ID_MOVIMIENTO, m.FECHA_HORA, m.TIPO, m.ID_CLIENTE, m.CLIENTE_NOMBRE, m.ID_RUTA, m.ID_ENTREGA, m.ID_DEUDA,
+           m.MONTO_APLICADO, m.EFECTIVO, m.YAPE, m.TRANSFERENCIA, m.RESULTADO, m.USUARIO, m.OBSERVACION
+    FROM dbo.MOVIMIENTOS m
+    WHERE ${where}
+    ORDER BY m.FECHA_HORA DESC, m.ID_MOVIMIENTO DESC
+  `);
+  const movimientos = q.recordset.map(r => ({
+    idMovimiento: r.ID_MOVIMIENTO, fechaHora: fmtFechaISO(r.FECHA_HORA), tipo: r.TIPO, idCliente: r.ID_CLIENTE,
+    clienteNombre: r.CLIENTE_NOMBRE, idRuta: r.ID_RUTA, idDeuda: r.ID_DEUDA,
+    montoAplicado: round2(toNum(r.MONTO_APLICADO)), efectivo: round2(toNum(r.EFECTIVO)),
+    yape: round2(toNum(r.YAPE)), transferencia: round2(toNum(r.TRANSFERENCIA)),
+    resultado: r.RESULTADO, usuario: r.USUARIO, observacion: r.OBSERVACION || ''
+  }));
+  const total = round2(movimientos.reduce((a, m) => a + m.montoAplicado, 0));
+  return { ok: true, fecha, alcance, total, movimientos };
+}
+
 // ===== ADMIN: USUARIOS =====
 // Descarga CSV de movimientos por rango de fechas (fechas del negocio, America/Lima)
 function csvEsc(v) {
@@ -327,14 +375,13 @@ export async function adminMovimientosCSV(params) {
   if (hasta < desde) throw new Error('La fecha hasta no puede ser anterior a la fecha desde.');
   const dias = Math.round((new Date(hasta + 'T12:00:00Z') - new Date(desde + 'T12:00:00Z')) / 86400000);
   if (dias > 366) throw new Error('El rango máximo de descarga es de 366 días. Divide el periodo en partes.');
-  const ini = new Date(desde + 'T00:00:00-05:00');
-  const fin = new Date(hasta + 'T00:00:00-05:00');
-  fin.setUTCDate(fin.getUTCDate() + 1);
+  const rangoCsv = limaDayRangeUtc(desde);
+  const rangoFinCsv = limaDayRangeUtc(hasta);
   const q = await pool.request()
-    .input('ini', sql.DateTime, ini)
-    .input('fin', sql.DateTime, fin)
+    .input('ini', sql.NVarChar(30), rangoCsv.ini)
+    .input('fin', sql.NVarChar(30), rangoFinCsv.fin)
     .query(`SELECT ID_MOVIMIENTO, FECHA_HORA, TIPO, RESULTADO, ID_CLIENTE, CLIENTE_NOMBRE, ID_RUTA, ID_ENTREGA, ID_DEUDA, MONTO_APLICADO, EFECTIVO, YAPE, TRANSFERENCIA, USUARIO, OBSERVACION
-            FROM dbo.MOVIMIENTOS WHERE FECHA_HORA >= @ini AND FECHA_HORA < @fin ORDER BY FECHA_HORA ASC, ID_MOVIMIENTO ASC`);
+            FROM dbo.MOVIMIENTOS WHERE FECHA_HORA >= CAST(@ini AS DATETIME2) AND FECHA_HORA < CAST(@fin AS DATETIME2) ORDER BY FECHA_HORA ASC, ID_MOVIMIENTO ASC`);
   const tipoLblCsv = (t) => ({ PAGO_ENTREGA: 'Pago de pedido', COBRO_DEUDA: 'Abono de deuda', DEUDA_MANUAL: 'Deuda registrada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', CARGA_AUTOVENTA: 'Carga de autoventa', AUTOVENTA: 'Venta de autoventa', USUARIO_GUARDADO: 'Usuario guardado', USUARIO_DESCONECTADO: 'Usuario desconectado', CLIENTE_GUARDADO: 'Cliente guardado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_GUARDADO: 'Vendedor guardado', SISTEMA_REINICIADO: 'Sistema reiniciado', SESION: 'Sesión', ENTREGA_GUARDADA: 'Pedido guardado', ENTREGA_ESTADO: 'Estado del pedido', RUTA_ORDEN: 'Orden de ruta', RESPALDO_CREADO: 'Respaldo creado', RESPALDO_DESCARGADO: 'Respaldo descargado', RESPALDO_RESTAURADO: 'Respaldo restaurado', DESCARGA: 'Descarga', MOVIMIENTO_ELIMINADO: 'Registro eliminado' }[String(t || '').toUpperCase()] || String(t || ''));
   const resLblCsv = (r) => ({ PAGO_COMPLETO: 'Pago completo', PAGO_PARCIAL_GENERA_DEUDA: 'Pago parcial (genera deuda)', CANCELA_DEUDA: 'Deuda cancelada', ABONO_DEUDA: 'Abono a deuda', DEUDA_REGISTRADA: 'Deuda registrada', VENTA_AUTOVENTA: 'Venta registrada', VENTA_ANULADA: 'Venta anulada', CARGA_GUARDADA: 'Carga guardada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', USUARIO_CREADO: 'Usuario creado', USUARIO_ACTUALIZADO: 'Usuario actualizado', DESCONEXION_FORZADA: 'Desconexión forzada', CLIENTE_CREADO: 'Cliente creado', CLIENTE_ACTUALIZADO: 'Cliente actualizado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_CREADO: 'Vendedor creado', VENDEDOR_ACTUALIZADO: 'Vendedor actualizado', SESION_INICIADA: 'Sesión iniciada', SESION_CERRADA: 'Sesión cerrada', ORDEN_GUARDADO: 'Orden guardado', RESPALDO_CREADO: 'Respaldo creado', RESPALDO_RESTAURADO: 'Respaldo restaurado', SISTEMA_COMPLETO: 'Sistema completo', EXCEL_MOVIMIENTOS: 'Excel de movimientos', EXCEL_ESTADO_CUENTA: 'Excel de estado de cuenta', MOVIMIENTO_ELIMINADO: 'Registro eliminado' }[String(r || '').toUpperCase()] || String(r || ''));
   const dineroCsv = (v) => round2(toNum(v)).toFixed(2).replace('.', ',');

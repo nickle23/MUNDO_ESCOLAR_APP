@@ -139,6 +139,7 @@
     adminRestore: (data) => request("adminRestore", data),
     adminResetSistema: (data) => request("adminResetSistema", data),
     adminDeleteMovimiento: (data) => request("adminDeleteMovimiento", data),
+    adminCajaDetalle: (params) => request("adminCajaDetalle", params),
     adminSistemaCompleto: (data) => descargarArchivo("adminSistemaCompleto", data),
     adminListClientes: (params) => request("adminListClientes", params),
     adminSaveCliente: (data) => request("adminSaveCliente", data),

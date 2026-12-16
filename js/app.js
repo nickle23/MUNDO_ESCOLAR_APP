@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v148"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v149"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -1577,6 +1577,27 @@
     } finally { if (!opts.silent) showLoading(false); }
   }
 
+  // Detalle al tocar un total cobrado: lista los movimientos exactos que lo componen
+  async function openCajaDetalle(alcance) {
+    const fecha = adminFecha();
+    openModal(alcance === "rutas" ? "Detalle del recaudado de las rutas del día" : "Detalle de la caja del día", `${fmtFechaCorta(fecha)} · ${alcance === "rutas" ? "Pagos y cobros registrados en las rutas de la fecha" : "Cobros registrados en la fecha (hora de Perú)"}`);
+    const box = qs("#admin-route-detail"); if (!box) return;
+    box.innerHTML = `<span class="muted small">Cargando movimientos…</span>`;
+    try {
+      const res = await API.adminCajaDetalle({ pin: state.session.pin, fecha, alcance: alcance === "rutas" ? "RUTAS" : "CAJA" });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudo cargar el detalle.");
+      const tLbl = (t) => ({ PAGO_ENTREGA: 'Pago de pedido', COBRO_DEUDA: 'Abono de deuda', AUTOVENTA: 'Venta de autoventa' }[String(t || '').toUpperCase()] || String(t || 'Movimiento'));
+      const items = (res.movimientos || []).map(m => `
+        <div class="item">
+          <div class="item-head"><div><div class="item-name">${esc(tLbl(m.tipo))}${m.clienteNombre ? ` · ${esc(m.clienteNombre)}` : ""}${m.idRuta ? ` · ${esc(m.idRuta)}` : ""}</div><div class="item-addr">${esc(fmtFechaLocal(m.fechaHora, true))} · Usuario: <strong>${esc(m.usuario || "-")}</strong></div></div><span class="badge st-PAGADO">${money(m.montoAplicado)}</span></div>
+          <div class="item-meta"><div><span class="label">Ef/Yape/Tr:</span> <strong>${money(m.efectivo)} / ${money(m.yape)} / ${money(m.transferencia)}</strong></div><div><span class="label">Resultado:</span> <strong>${esc(m.resultado || "-")}</strong></div></div>
+          ${m.observacion ? `<div class="muted small obs-strong"><strong>${esc(m.observacion)}</strong></div>` : ""}
+        </div>`).join("");
+      box.innerHTML = (items || `<div class="empty card" style="margin:0">Sin movimientos de dinero en este alcance.</div>`)
+        + `<div class="totals-grid mt"><div class="totals-cell total" style="grid-column:1/-1"><span class="k">Total de los movimientos listados</span><strong>${money(res.total)}</strong></div></div>`;
+    } catch (e) { box.innerHTML = `<span class="msg err">${esc(e.message || String(e))}</span>`; }
+  }
+
   function renderAdminDashboard(res) {
     const sum = qs("#admin-summary");
     const tot = qs("#admin-totals");
@@ -1588,7 +1609,7 @@
     const totalBultos = roundMoney(rutas.reduce((a,r)=>a+num(r.totalBultos),0));
     if (sum) sum.innerHTML = `
       <div class="sum-item"><div class="n">${rutas.length}</div><div class="t">Rutas</div></div>
-      <div class="sum-item"><div class="n">${money(totalRecaudado)}</div><div class="t">Recaudado rutas del día</div></div>
+      <div class="sum-item" data-caja-detalle="rutas" title="Toca para ver los movimientos que componen este total" style="cursor:pointer"><div class="n">${money(totalRecaudado)}</div><div class="t">Recaudado rutas del día</div></div>
       <div class="sum-item"><div class="n">${money(totalMonto)}</div><div class="t">Monto pedidos del día</div></div>
       <div class="sum-item"><div class="n">${esc(totalBultos)}</div><div class="t">Bultos</div></div>
       <div class="sum-item"><div class="n">${money(deu.saldoTotal||0)}</div><div class="t">Deuda pendiente</div></div>
@@ -1607,7 +1628,7 @@
           <div class="totals-cell"><span class="k">Efectivo</span><strong>${money(cob.efectivo)}</strong></div>
           <div class="totals-cell"><span class="k">Yape</span><strong>${money(cob.yape)}</strong></div>
           <div class="totals-cell"><span class="k">Transferencia</span><strong>${money(cob.transferencia)}</strong></div>
-          <div class="totals-cell total"><span class="k">Total caja del día</span><strong>${money(cob.total)}</strong></div>
+          <div class="totals-cell total" data-caja-detalle="caja" title="Toca para ver los movimientos que componen este total" style="cursor:pointer"><span class="k">Total caja del día</span><strong>${money(cob.total)}</strong></div>
         </div>
         <div class="muted small mt">Por concepto: pagos de pedidos ${money(cob.pagosPedidos||0)} · cobro de deudas ${money(cob.cobroDeudas||0)} · autoventa neto ${money(cob.autoventaNeta||0)}. La caja del día incluye cobros de deudas de días anteriores registrados hoy; no incluye el valor de pedidos vendidos aún no cobrados.</div>`;
     }
@@ -1623,6 +1644,7 @@
       cierreBody.innerHTML = (cierreRows.length ? `<div style="overflow-x:auto"><table class="cuadre-tabla"><thead><tr><th>Ruta</th><th class="r">Monto pedidos</th><th class="r">Pagado pedidos</th><th class="r">Cobro deudas</th><th class="r">Autoventa</th><th class="r">Total ruta</th></tr></thead><tbody>${cierreRows.map(filaC).join("")}<tr class="cuadre-total"><td>TOTAL RUTAS DEL DÍA</td><td class="r">${money(totalMonto)}</td><td class="r">${money(pagPedTot)}</td><td class="r">${money(cobRutTot)}</td><td class="r">${money(avRutTot)}</td><td class="r">${money(totalRecaudado)}</td></tr></tbody></table></div>` : `<div class="empty card" style="margin:0">Sin rutas en la fecha seleccionada.</div>`)
         + `<div class="muted small mt">Caja registrada hoy por movimientos: pagos de pedidos <strong>${money(cob.pagosPedidos||0)}</strong> · cobro de deudas <strong>${money(cob.cobroDeudas||0)}</strong> · autoventa neto <strong>${money(cob.autoventaNeta||0)}</strong> = <strong>${money(cob.total)}</strong> (Efectivo ${money(cob.efectivo)} · Yape ${money(cob.yape)} · Transferencia ${money(cob.transferencia)}). Puede diferir del total por rutas cuando hoy se cobran deudas de rutas de otros días.</div>`;
     }
+    qsa("[data-caja-detalle]").forEach(el => el.addEventListener("click", () => openCajaDetalle(el.getAttribute("data-caja-detalle"))));
     const renderRutaList = (list) => {
       if (!list) return;
       if (!rutas.length) { list.innerHTML = `<div class="empty card" style="margin:0">No hay rutas para la fecha.</div>`; return; }
