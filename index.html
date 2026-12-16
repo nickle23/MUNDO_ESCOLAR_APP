@@ -35,7 +35,7 @@
         <h1>Ingreso repartidor</h1>
         <p class="muted">Ingresa tu PIN para ver tu ruta del día.</p>
         <label for="pin">PIN</label>
-        <input id="pin" type="password" inputmode="numeric" autocomplete="one-time-code" placeholder="PIN" />
+        <input id="pin" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="PIN" />
         <button id="btn-login" class="btn btn-primary btn-block">Ingresar</button>
         <p class="muted small" style="margin:8px 0 0">Al ingresar, la app puede pedir tu ubicación para mostrársela al administrador.</p>
         <div id="login-error" class="error"></div>
@@ -385,7 +385,7 @@
             <div class="form-grid">
               <div class="span2"><label for="adm-u-nombre">Nombre completo *</label><input id="adm-u-nombre" placeholder="Ej: Juan Pérez" /></div>
               <div><label for="adm-u-conductor">Nombre en hoja / ruta</label><input id="adm-u-conductor" placeholder="Si está vacío, se usa el nombre" /></div>
-              <div><label for="adm-u-pin">PIN de acceso *</label><input id="adm-u-pin" inputmode="numeric" autocomplete="off" placeholder="Ej: 1234" /><p class="muted small" style="margin:4px 0 0">PIN único por usuario: no puede repetirse entre cuentas.</p></div>
+              <div><label for="adm-u-pin">PIN de acceso *</label><input id="adm-u-pin" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Ej: 1234 o clave con letras" /><p class="muted small" style="margin:4px 0 0">PIN único por usuario: no puede repetirse entre cuentas. Puede tener números, letras y símbolos.</p></div>
               <div><label for="adm-u-rol">Rol</label><select id="adm-u-rol"><option value="REPARTIDOR">Repartidor</option><option value="ADMIN">Administrador</option></select></div>
               <div><label for="adm-u-activo">Estado</label><select id="adm-u-activo"><option value="1">Activo</option><option value="0">Inactivo</option></select></div>
               <div><label for="adm-u-cumple">Cumpleaños</label><input id="adm-u-cumple" type="date" /></div>
@@ -842,7 +842,7 @@
       <div class="modal-body">
         <p id="pin-modal-text" class="small" style="margin-top:0"></p>
         <label for="pin-confirm-input">Tu contraseña (PIN de administrador)</label>
-        <input id="pin-confirm-input" type="password" inputmode="numeric" autocomplete="off" placeholder="Ingresa tu PIN" />
+        <input id="pin-confirm-input" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Ingresa tu PIN" />
         <div id="pin-modal-msg" class="msg"></div>
         <div class="form-actions">
           <button class="btn btn-light" type="button" id="btn-pin-cancel" data-pin-close>Cancelar</button>
@@ -857,9 +857,9 @@
   <div id="toast" class="toast hidden"></div>
   <div id="loading" class="loading hidden"><div class="spinner"></div><div>Cargando...</div></div>
 
-  <script src="js/config.js"></script>
-  <script src="js/api.js"></script>
-  <script src="js/ui.js"></script>
-  <script src="js/app.js"></script>
+  <script src="js/config.js" defer></script>
+  <script src="js/api.js" defer></script>
+  <script src="js/ui.js" defer></script>
+  <script src="js/app.js" defer></script>
 </body>
 </html>
