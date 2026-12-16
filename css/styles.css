@@ -618,8 +618,8 @@ body.dark * { scrollbar-color: #5a6165 transparent; }
 *::-webkit-scrollbar-track { background: transparent; }
 body.dark *::-webkit-scrollbar-thumb { background: #5a6165; border: 2px solid transparent; background-clip: padding-box; }
 
-/* Palabras largas de la interfaz: guion al partir (nunca corte seco a mitad de palabra) */
-.btn, .admin-nav-btn, .route-nav-btn, th, .totals-cell .k, .cal-dow, h1, h2, h3, h4 { hyphens: auto; }
+/* Sin separacion de silabas en botones/encabezados: las palabras se envuelven completas o el contenedor se ajusta */
+.btn, .admin-nav-btn, .route-nav-btn { overflow-wrap: normal; }
 
 /* Detalles finos de accesibilidad */
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }

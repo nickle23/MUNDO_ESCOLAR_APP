@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v136"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v137"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -32,6 +32,15 @@
     return t ? t.charAt(0).toUpperCase() + t.slice(1).toLowerCase() : "";
   }
 
+  function actualizarSaludo() {
+    const greetEl = qs("#user-greeting");
+    if (!greetEl) return;
+    const nmCorto = state.session?.usuario?.nombre ? nombreCorto(state.session.usuario.nombre) : "";
+    greetEl.textContent = nmCorto ? `Hola, ${nmCorto}` : "";
+    greetEl.classList.toggle("hidden", !nmCorto);
+    greetEl.title = state.session?.usuario?.nombre || "";
+  }
+
   function setView(name) {
     hideSplash();
     ["login", "route", "deudores", "admin"].forEach(v => { const el = qs(`#view-${v}`); if (el) el.classList.toggle("hidden", v !== name); });
@@ -42,13 +51,7 @@
     qs("#btn-refresh").classList.toggle("hidden", !logged || name === "login");
     qs("#btn-deudores").classList.toggle("hidden", !logged || name === "login" || admin || state.puedeVerDeudas === false);
     qs("#btn-logout").classList.toggle("hidden", !logged);
-    const greetEl = qs("#user-greeting");
-    if (greetEl) {
-      const nmCorto = logged && state.session?.usuario?.nombre ? nombreCorto(state.session.usuario.nombre) : "";
-      greetEl.textContent = nmCorto ? `Hola, ${nmCorto}` : "";
-      greetEl.classList.toggle("hidden", !nmCorto);
-      greetEl.title = state.session?.usuario?.nombre || "";
-    }
+    actualizarSaludo();
   }
 
   // ===== Sincronizacion en vivo (sin recargar): presencia del admin + refrescos silenciosos y seguros =====
@@ -2428,6 +2431,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         state.session.usuario.rol = rolNuevo;
         state.isAdmin = String(rolNuevo).toUpperCase() === "ADMIN";
         saveSession();
+        actualizarSaludo();
       }
       if (msg) { msg.textContent = "Usuario guardado: " + res.idUsuario; msg.className = "msg ok"; }
       resetUsuarioForm();
