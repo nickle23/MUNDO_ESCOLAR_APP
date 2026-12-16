@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v149"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v150"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -4034,11 +4034,29 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     ["btn-add-agregado","btn-add-agregado-bottom"].forEach(id => { const b = qs("#"+id); if (b) b.addEventListener("click", () => { addAgregadoRow({}, (qsa(".ag-row").length+1), { focus: true }); updateAgregadosTotals(); }); });
     ["ag-base-bultos","ag-base-monto"].forEach(id => { const el=qs("#"+id); if (el) el.addEventListener("input", updateAgregadosTotals); });
 
-    const reloadOnce = () => {
+    // Recarga por nueva version: AMABLE, nunca a mitad de una accion.
+    // - Solo recarga si estas libre (sin modal abierto, sin escribir en un campo y sin guardar en curso).
+    // - Solo una vez por version nueva (aunque el chequeo corra cada minuto, jamas entra en bucle).
+    // - Mientras tanto avisa una sola vez y reintenta cada 15s hasta poder recargar en un momento seguro.
+    let pendingReloadVersion = null;
+    const puedeRecargarYa = () => {
       try {
+        if (anyModalOpen()) return false;
+        const ae = document.activeElement;
+        if (ae && ["INPUT", "TEXTAREA", "SELECT"].includes(ae.tagName)) return false;
+        if (document.querySelector("#loading:not(.hidden)")) return false;
+        const saveBtn = qs("#btn-save"); if (saveBtn && saveBtn.disabled && saveBtn.textContent.includes("Guardando")) return false;
+      } catch (e) {}
+      return true;
+    };
+    const reloadOnce = (ver) => {
+      try {
+        const lastFor = sessionStorage.getItem("me_reload_for_version") || "";
+        if (ver && lastFor === ver) return;
         const last = Number(sessionStorage.getItem("me_sw_reload_ts") || 0);
         if (Date.now() - last < 15000) return;
         sessionStorage.setItem("me_sw_reload_ts", String(Date.now()));
+        if (ver) sessionStorage.setItem("me_reload_for_version", ver);
       } catch (e) {}
       if (window.__meSwReloaded) return;
       window.__meSwReloaded = true;
@@ -4047,11 +4065,27 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const checkAppVersion = async () => {
       try {
         const res = await API.ping();
-        if (res && res.ok && res.version && res.version !== APP_VERSION) reloadOnce();
+        if (res && res.ok && res.version && res.version !== APP_VERSION) {
+          let yaIntentado = "";
+          try { yaIntentado = sessionStorage.getItem("me_reload_for_version") || ""; } catch (e) {}
+          if (yaIntentado === res.version) { pendingReloadVersion = null; return; }
+          if (!puedeRecargarYa()) {
+            if (pendingReloadVersion !== res.version) {
+              pendingReloadVersion = res.version;
+              try { toast("Hay una nueva versión lista. Se aplicará sola cuando cierres lo que estás haciendo.", 5000); } catch (e) {}
+            }
+            return;
+          }
+          pendingReloadVersion = null;
+          reloadOnce(res.version);
+        } else if (res && res.ok) {
+          pendingReloadVersion = null;
+        }
       } catch (e) {}
     };
     checkAppVersion();
     setInterval(checkAppVersion, 60 * 1000);
+    setInterval(() => { if (pendingReloadVersion) checkAppVersion(); }, 15000);
     window.addEventListener("focus", checkAppVersion);
     // (La sincronizacion en vivo de presencia/usuarios/dashboard la hace startLiveSync cada 10s)
     // Año del pie: siempre el año actual del dispositivo (se actualiza solo al cambiar de año, sin recargar)
@@ -4077,7 +4111,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
           });
         });
       }).catch(() => {});
-      navigator.serviceWorker.addEventListener("controllerchange", reloadOnce);
+      navigator.serviceWorker.addEventListener("controllerchange", () => { checkAppVersion(); });
     }
   }
 
