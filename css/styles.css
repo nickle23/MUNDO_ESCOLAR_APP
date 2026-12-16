@@ -649,3 +649,19 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   #admin-clientes-list .item, #admin-users-list .item, #admin-vendedores-list .item, #admin-deudas .item, #admin-movs .item { margin: 0; }
   .card { padding: 14px 16px; }
 }
+
+/* ===== Encabezado en inicio de sesion: marca protagonista y tema comodo, sin huecos ni filas vacias ===== */
+body:has(#view-login:not(.hidden)) .topbar { padding: 14px 20px; gap: 16px; }
+body:has(#view-login:not(.hidden)) .topbar .brand { flex: 1 1 auto; min-width: 0; }
+body:has(#view-login:not(.hidden)) .brand .title { font-size: 22px; font-weight: 700; letter-spacing: .02em; }
+body:has(#view-login:not(.hidden)) .brand .subtitle { font-size: 13.5px; margin-top: 2px; }
+body:has(#view-login:not(.hidden)) .topbar .top-actions { flex: 0 0 auto; display: flex; flex-wrap: nowrap; }
+body:has(#view-login:not(.hidden)) .topbar .theme-toggle { width: 46px; height: 46px; padding: 0; font-size: 19px; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+body:has(#view-login:not(.hidden)) #view-login .card { padding: 22px 20px; }
+body:has(#view-login:not(.hidden)) #view-login .card h1 { font-size: 23px; }
+@media (max-width: 640px) {
+  body:has(#view-login:not(.hidden)) .topbar { flex-wrap: nowrap; padding: 12px 14px; }
+  body:has(#view-login:not(.hidden)) .brand .title { font-size: 19px; }
+  body:has(#view-login:not(.hidden)) .brand .subtitle { font-size: 12.5px; }
+  body:has(#view-login:not(.hidden)) .topbar .theme-toggle { width: 44px; height: 44px; font-size: 18px; }
+}
