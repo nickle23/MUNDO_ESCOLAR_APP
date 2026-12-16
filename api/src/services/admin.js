@@ -269,7 +269,7 @@ export async function adminMovimientos(params) {
 // Descarga CSV de movimientos por rango de fechas (fechas del negocio, America/Lima)
 function csvEsc(v) {
   const s = String(v ?? '');
-  return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  return /[";\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 function fmtFechaHoraLima(v) {
   if (!v) return '';
@@ -297,15 +297,22 @@ export async function adminMovimientosCSV(params) {
     .input('fin', sql.DateTime, fin)
     .query(`SELECT ID_MOVIMIENTO, FECHA_HORA, TIPO, RESULTADO, ID_CLIENTE, CLIENTE_NOMBRE, ID_RUTA, ID_ENTREGA, ID_DEUDA, MONTO_APLICADO, EFECTIVO, YAPE, TRANSFERENCIA, USUARIO, OBSERVACION
             FROM dbo.MOVIMIENTOS WHERE FECHA_HORA >= @ini AND FECHA_HORA < @fin ORDER BY FECHA_HORA ASC, ID_MOVIMIENTO ASC`);
-  const head = ['Fecha y hora', 'Tipo', 'Resultado', 'ID Cliente', 'Cliente', 'Ruta', 'Entrega', 'Deuda', 'Monto aplicado (S/)', 'Efectivo (S/)', 'Yape (S/)', 'Transferencia (S/)', 'Usuario', 'Observacion'];
-  const lines = [head.map(csvEsc).join(',')];
-  for (const m of q.recordset) {
+  const tipoLblCsv = (t) => ({ PAGO_ENTREGA: 'Pago de pedido', COBRO_DEUDA: 'Abono de deuda', DEUDA_MANUAL: 'Deuda registrada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', CARGA_AUTOVENTA: 'Carga de autoventa', AUTOVENTA: 'Venta de autoventa', USUARIO_GUARDADO: 'Usuario guardado', USUARIO_DESCONECTADO: 'Usuario desconectado', CLIENTE_GUARDADO: 'Cliente guardado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_GUARDADO: 'Vendedor guardado' }[String(t || '').toUpperCase()] || String(t || ''));
+  const resLblCsv = (r) => ({ PAGO_COMPLETO: 'Pago completo', PAGO_PARCIAL_GENERA_DEUDA: 'Pago parcial (genera deuda)', CANCELA_DEUDA: 'Deuda cancelada', ABONO_DEUDA: 'Abono a deuda', DEUDA_REGISTRADA: 'Deuda registrada', VENTA_AUTOVENTA: 'Venta registrada', VENTA_ANULADA: 'Venta anulada', CARGA_GUARDADA: 'Carga guardada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', USUARIO_CREADO: 'Usuario creado', USUARIO_ACTUALIZADO: 'Usuario actualizado', DESCONEXION_FORZADA: 'Desconexión forzada', CLIENTE_CREADO: 'Cliente creado', CLIENTE_ACTUALIZADO: 'Cliente actualizado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_CREADO: 'Vendedor creado', VENDEDOR_ACTUALIZADO: 'Vendedor actualizado' }[String(r || '').toUpperCase()] || String(r || ''));
+  const dineroCsv = (v) => round2(toNum(v)).toFixed(2).replace('.', ',');
+  const head = ['N°', 'Fecha y hora', 'Tipo', 'Resultado', 'Cliente', 'ID Cliente', 'Ruta', 'Entrega', 'Deuda', 'Monto aplicado (S/)', 'Efectivo (S/)', 'Yape (S/)', 'Transferencia (S/)', 'Usuario', 'Observación'];
+  const lines = [head.map(csvEsc).join(';')];
+  let sumM = 0, sumE = 0, sumY = 0, sumT = 0;
+  q.recordset.forEach((m, i) => {
+    const mA = round2(toNum(m.MONTO_APLICADO)), mE = round2(toNum(m.EFECTIVO)), mY = round2(toNum(m.YAPE)), mT = round2(toNum(m.TRANSFERENCIA));
+    sumM = round2(sumM + mA); sumE = round2(sumE + mE); sumY = round2(sumY + mY); sumT = round2(sumT + mT);
     lines.push([
-      fmtFechaHoraLima(m.FECHA_HORA), m.TIPO || '', m.RESULTADO || '', m.ID_CLIENTE || '', m.CLIENTE_NOMBRE || '', m.ID_RUTA || '', m.ID_ENTREGA || '', m.ID_DEUDA || '',
-      round2(toNum(m.MONTO_APLICADO)).toFixed(2), round2(toNum(m.EFECTIVO)).toFixed(2), round2(toNum(m.YAPE)).toFixed(2), round2(toNum(m.TRANSFERENCIA)).toFixed(2),
+      i + 1, fmtFechaHoraLima(m.FECHA_HORA), tipoLblCsv(m.TIPO), resLblCsv(m.RESULTADO), m.CLIENTE_NOMBRE || '', m.ID_CLIENTE || '', m.ID_RUTA || '', m.ID_ENTREGA || '', m.ID_DEUDA || '',
+      dineroCsv(mA), dineroCsv(mE), dineroCsv(mY), dineroCsv(mT),
       m.USUARIO || '', m.OBSERVACION || ''
-    ].map(csvEsc).join(','));
-  }
+    ].map(csvEsc).join(';'));
+  });
+  lines.push(['', '', 'TOTALES DEL PERIODO', '', '', '', '', '', '', dineroCsv(sumM), dineroCsv(sumE), dineroCsv(sumY), dineroCsv(sumT), '', `${q.recordset.length} movimiento(s)`].map(csvEsc).join(';'));
   return { csv: '﻿' + lines.join('\r\n'), nombre: `movimientos-${desde}-a-${hasta}.csv`, filas: q.recordset.length };
 }
 

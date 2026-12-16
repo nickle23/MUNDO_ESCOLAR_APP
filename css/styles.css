@@ -396,6 +396,10 @@ body.dark .modal-head { background: var(--card); border-bottom-color: var(--bord
 }
 
 @media print { .topbar, .admin-nav, .route-nav, .noprint, .app-footer { display:none !important; } body { background:#fff; } .card { box-shadow:none; border:1px solid #999; } }
+@media print {
+  .btn, .btn-back, .item-actions, .filters, .toolbar, .admin-date-actions, .form-actions, .detail-actions, .order-bar, .toast, .loading, #app-splash { display: none !important; }
+  .card, .item, .debt-row, .history-item { break-inside: avoid; }
+}
 
 /* Route order badge */
 .route-order-badge{min-width:30px;height:30px;border-radius:999px;background:rgba(10,110,209,.10);color:var(--primary);border:1px solid rgba(10,110,209,.22);display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;flex:0 0 30px;margin-top:2px}
