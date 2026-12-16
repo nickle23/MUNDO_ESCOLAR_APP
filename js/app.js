@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v134"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v135"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -27,6 +27,11 @@
 
   function hideSplash() { const s = qs("#app-splash"); if (s) s.style.display = "none"; }
 
+  function nombreCorto(nombre) {
+    const t = String(nombre || "").trim().split(/\s+/).filter(Boolean)[0] || "";
+    return t ? t.charAt(0).toUpperCase() + t.slice(1).toLowerCase() : "";
+  }
+
   function setView(name) {
     hideSplash();
     ["login", "route", "deudores", "admin"].forEach(v => { const el = qs(`#view-${v}`); if (el) el.classList.toggle("hidden", v !== name); });
@@ -37,6 +42,13 @@
     qs("#btn-refresh").classList.toggle("hidden", !logged || name === "login");
     qs("#btn-deudores").classList.toggle("hidden", !logged || name === "login" || admin || state.puedeVerDeudas === false);
     qs("#btn-logout").classList.toggle("hidden", !logged);
+    const greetEl = qs("#user-greeting");
+    if (greetEl) {
+      const nmCorto = logged && state.session?.usuario?.nombre ? nombreCorto(state.session.usuario.nombre) : "";
+      greetEl.textContent = nmCorto ? `Hola, ${nmCorto}` : "";
+      greetEl.classList.toggle("hidden", !nmCorto);
+      greetEl.title = state.session?.usuario?.nombre || "";
+    }
   }
 
   // ===== Sincronizacion en vivo (sin recargar): presencia del admin + refrescos silenciosos y seguros =====
@@ -289,6 +301,7 @@
       startLiveSync();
       if (state.isAdmin) await loadAdminDashboard();
       else await loadRoute();
+      if (state.session?.usuario?.nombre) toast(`Hola, ${nombreCorto(state.session.usuario.nombre)}`, 4000);
     } catch (e) {
       qs("#login-error").textContent = e.message || String(e);
     } finally {
