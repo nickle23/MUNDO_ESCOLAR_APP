@@ -579,8 +579,10 @@ body.dark .st-SOLO_COBRO { background: #4a3f22; color: #ffe3a3; border-color: #a
   #view-admin #admin-sec-deudas > .card { margin-bottom: 12px; }
 }
 @media (max-width: 760px) {
-  .admin-nav { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); flex-wrap: nowrap; overflow: visible; }
-  .admin-nav-btn, .route-nav-btn { white-space: normal; overflow-wrap: anywhere; text-align: center; padding: 9px 3px; font-size: 11.5px; min-width: 0; line-height: 1.25; }
+  /* Pestanas en una sola linea con desplazamiento horizontal propio: los textos nunca se parten a la mitad */
+  .admin-nav { display: flex; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; scrollbar-width: none; padding-bottom: 2px; }
+  .admin-nav::-webkit-scrollbar { display: none; }
+  .admin-nav-btn, .route-nav-btn { flex: 0 0 auto; white-space: nowrap; overflow-wrap: normal; word-break: keep-all; text-align: center; padding: 9px 7px; font-size: 11.5px; min-width: 0; line-height: 1.25; }
 }
 @media (max-width: 640px) {
   main { padding: 10px; }
@@ -610,6 +612,9 @@ body.dark * { scrollbar-color: #5a6165 transparent; }
 *::-webkit-scrollbar-thumb { background: #b9c0c4; border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
 *::-webkit-scrollbar-track { background: transparent; }
 body.dark *::-webkit-scrollbar-thumb { background: #5a6165; border: 2px solid transparent; background-clip: padding-box; }
+
+/* Palabras largas de la interfaz: guion al partir (nunca corte seco a mitad de palabra) */
+.btn, .admin-nav-btn, .route-nav-btn, th, .totals-cell .k, .cal-dow, h1, h2, h3, h4 { hyphens: auto; }
 
 /* ===== Escritorio: ocupar todo el ancho, sin huecos ni columnas vacias ===== */
 .route-hoja-cell { grid-column: span 2; }

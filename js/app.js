@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v128"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v129"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -1463,6 +1463,7 @@
     state.admin.section = allowed.includes(sec) ? sec : "dashboard";
     qsa(".admin-nav-btn[data-admin-sec]").forEach(b => b.classList.toggle("active", b.getAttribute("data-admin-sec") === state.admin.section));
     qsa(".admin-section").forEach(el => el.classList.toggle("hidden", el.id !== `admin-sec-${state.admin.section}`));
+    try { qs(`.admin-nav-btn[data-admin-sec="${state.admin.section}"]`)?.scrollIntoView({ block: "nearest", inline: "center" }); } catch (e) {}
   }
 
   async function loadAdminSection(sec, opts = {}) {
