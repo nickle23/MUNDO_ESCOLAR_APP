@@ -397,6 +397,13 @@ export async function adminSaveUsuario(params) {
   if (!nombre) throw new Error('Nombre es requerido.');
   if (!pinUsuario) throw new Error('PIN es requerido.');
   if (!['ADMIN','REPARTIDOR'].includes(rol)) throw new Error('Rol inválido.');
+  // PIN único por usuario: sin esto, dos cuentas con el mismo PIN se cruzan al ingresar
+  const pinDup = await pool.request().input('pin', sql.NVarChar(50), pinUsuario).input('id', sql.NVarChar(50), idUsuario)
+    .query('SELECT TOP 1 ID_USUARIO, NOMBRE, ACTIVO FROM dbo.USUARIOS WHERE PIN=@pin AND ID_USUARIO<>@id ORDER BY ACTIVO DESC, ID_USUARIO ASC');
+  if (pinDup.recordset[0]) {
+    const uDup = pinDup.recordset[0];
+    throw new Error(`Ese PIN ya está en uso por ${uDup.NOMBRE || uDup.ID_USUARIO}${uDup.ACTIVO ? '' : ' (usuario inactivo)'} (${uDup.ID_USUARIO}). Usa un PIN nuevo y único.`);
+  }
   const hasTel1 = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','TELEFONO') AS c")).recordset[0]?.c != null;
   const hasTel = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','TELEFONOS_JSON') AS c")).recordset[0]?.c != null;
   const hasDir = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','DIRECCION') AS c")).recordset[0]?.c != null;

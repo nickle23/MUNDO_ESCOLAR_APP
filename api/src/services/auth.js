@@ -13,7 +13,8 @@ async function verifyPin(params = {}) {
       .input('pin', sql.NVarChar(50), pin)
       .query(`
         SELECT TOP 1 ID_USUARIO, NOMBRE, CONDUCTOR_HOJA, ROL, PUEDE_COBRAR_DEUDAS, ACTIVO,
-               PUEDE_VER_RUTAS_ANTIGUAS, PUEDE_VER_RUTAS_FUTURAS, PUEDE_VER_DEUDAS
+               PUEDE_VER_RUTAS_ANTIGUAS, PUEDE_VER_RUTAS_FUTURAS, PUEDE_VER_DEUDAS,
+               (SELECT COUNT(*) FROM dbo.USUARIOS WHERE PIN = @pin AND ACTIVO = 1) AS NCONPIN
         FROM dbo.USUARIOS
         WHERE PIN = @pin AND ACTIVO = 1
       `);
@@ -21,13 +22,15 @@ async function verifyPin(params = {}) {
     r = await pool.request()
       .input('pin', sql.NVarChar(50), pin)
       .query(`
-        SELECT TOP 1 ID_USUARIO, NOMBRE, CONDUCTOR_HOJA, ROL, PUEDE_COBRAR_DEUDAS, ACTIVO
+        SELECT TOP 1 ID_USUARIO, NOMBRE, CONDUCTOR_HOJA, ROL, PUEDE_COBRAR_DEUDAS, ACTIVO,
+               (SELECT COUNT(*) FROM dbo.USUARIOS WHERE PIN = @pin AND ACTIVO = 1) AS NCONPIN
         FROM dbo.USUARIOS
         WHERE PIN = @pin AND ACTIVO = 1
       `);
   }
   const row = r.recordset[0];
   if (!row) throw new Error('PIN inválido o usuario inactivo.');
+  if (Number(row.NCONPIN || 0) > 1) throw new Error('Este PIN está asignado a más de un usuario. Contacta al administrador para corregirlo.');
   return {
     id: String(row.ID_USUARIO),
     nombre: String(row.NOMBRE || ''),
