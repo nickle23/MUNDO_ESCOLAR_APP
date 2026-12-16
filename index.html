@@ -20,7 +20,7 @@
       <div class="subtitle" id="subtitle">Rutas y Cobranza</div>
     </div>
     <div class="top-actions">
-      <button id="btn-theme" class="theme-toggle" title="Modo oscuro" aria-label="Modo oscuro">🌙</button>
+      <button id="btn-theme" class="theme-toggle" title="Modo oscuro" aria-label="Modo oscuro">☾</button>
       <button id="btn-admin" class="btn btn-light hidden" title="Administración">Admin</button>
       <button id="btn-deudores" class="btn btn-light hidden" title="Deudores">Deudores</button>
       <button id="btn-refresh" class="btn btn-light hidden" title="Actualizar">Actualizar</button>
@@ -52,7 +52,7 @@
         <div class="admin-nav" id="route-nav">
           <button class="route-nav-btn admin-nav-btn active" data-route-sec="hoy">Mi ruta</button>
           <button class="route-nav-btn admin-nav-btn" data-route-sec="historial">Historial</button>
-          <button class="route-nav-btn admin-nav-btn" id="btn-print-route" type="button">🖨 Imprimir ruta</button>
+          <button class="route-nav-btn admin-nav-btn" id="btn-print-route" type="button">Imprimir ruta</button>
         </div>
       </div>
 
@@ -66,7 +66,7 @@
             <div class="route-date-actions">
               <button id="btn-route-today" class="btn btn-light" type="button">Rutas de hoy</button>
               <button id="btn-route-load-date" class="btn btn-primary" type="button">Ver fecha</button>
-              <button id="btn-open-route-calendar" class="btn btn-light" type="button" data-cal-open="rep">🗓 Ver calendario de rutas</button>
+              <button id="btn-open-route-calendar" class="btn btn-light" type="button" data-cal-open="rep">Ver calendario de rutas</button>
             </div>
             <p class="muted small full" style="margin:0">Revisa rutas de cualquier fecha. Solo la del día actual se puede editar; las demás son de consulta.</p>
           </div>
@@ -98,7 +98,7 @@
         <div id="autoventa-card" class="card hidden">
           <div class="detail-head" style="margin-bottom:0">
             <div style="flex:1">
-              <h3 style="margin:0">🛒 Autoventa</h3>
+              <h3 style="margin:0">Autoventa</h3>
               <p class="muted small" style="margin:4px 0 0">Productos adicionales que llevas para vender en esta ruta.</p>
             </div>
             <span id="autoventa-total-badge" class="badge st-PAGADO"></span>
@@ -134,7 +134,7 @@
             </div>
             <button id="btn-history-close" class="btn-back">Ir a ruta de hoy</button>
           </div>
-          <input id="hist-q" type="search" placeholder="🔎 Buscar ruta por fecha, repartidor, hoja o estado…" style="margin-bottom:10px" />
+          <input id="hist-q" type="search" placeholder="Buscar ruta por fecha, repartidor, hoja o estado…" style="margin-bottom:10px" />
           <div id="history-list" class="history-list"></div>
         </div>
       </div>
@@ -190,12 +190,12 @@
               <p class="muted small" style="margin:4px 0 0">Copia nativa cada 15 minutos y respaldo diario en el servidor.</p>
               <div id="admin-backup-mini" class="muted small" style="margin-top:4px">Cargando estado de respaldos…</div>
             </div>
-            <button id="btn-admin-backup-open" class="btn btn-primary" type="button">💾 Gestionar respaldos</button>
+            <button id="btn-admin-backup-open" class="btn btn-primary" type="button">Gestionar respaldos</button>
           </div>
         </div>
         <div class="card"><h3>Resumen</h3><div id="admin-summary" class="summary"></div></div>
         <div id="admin-totals" class="card hidden"></div>
-        <div class="card"><div class="detail-head" style="margin-bottom:8px"><h3 style="margin:0">Rutas de la fecha</h3><button class="btn btn-light btn-small" type="button" data-cal-open="adm">🗓 Ver calendario de rutas</button></div><input id="adm-rutas-q" type="search" placeholder="🔎 Filtrar rutas por repartidor, hoja, ID o estado…" style="margin-bottom:10px" /><div id="admin-rutas" class="list"></div></div>
+        <div class="card"><div class="detail-head" style="margin-bottom:8px"><h3 style="margin:0">Rutas de la fecha</h3><button class="btn btn-light btn-small" type="button" data-cal-open="adm">Ver calendario de rutas</button></div><input id="adm-rutas-q" type="search" placeholder="Filtrar rutas por repartidor, hoja, ID o estado…" style="margin-bottom:10px" /><div id="admin-rutas" class="list"></div></div>
       </div>
 
       <div id="admin-sec-rutas" class="admin-section hidden">
@@ -206,7 +206,7 @@
               <p class="muted small" style="margin:4px 0 0">Crea una ruta nueva o abre el detalle para editar pedidos, ordenar e imprimir.</p>
             </div>
             <div class="item-actions" style="margin-top:0">
-              <button id="btn-open-admin-calendar" class="btn btn-light" type="button" data-cal-open="adm">🗓 Ver calendario de rutas</button>
+              <button id="btn-open-admin-calendar" class="btn btn-light" type="button" data-cal-open="adm">Ver calendario de rutas</button>
               <button id="btn-admin-new-ruta" class="btn btn-primary" type="button">+ Nueva ruta</button>
             </div>
           </div>
@@ -219,7 +219,7 @@
             </div>
             <button id="btn-admin-reload-rutas" class="btn btn-light" type="button">Actualizar</button>
           </div>
-          <input id="adm-rutas-q2" type="search" placeholder="🔎 Filtrar rutas por repartidor, hoja, ID o estado…" />
+          <input id="adm-rutas-q2" type="search" placeholder="Filtrar rutas por repartidor, hoja, ID o estado…" />
           <div id="admin-rutas-sec" class="list mt"></div>
         </div>
       </div>
@@ -256,24 +256,24 @@
             </div>
           </div>
           <div id="admin-users-msg" class="msg"></div>
-          <input id="adm-u-q" type="search" placeholder="🔎 Buscar usuario por nombre, ID, rol o dispositivo…" style="margin-bottom:10px" />
+          <input id="adm-u-q" type="search" placeholder="Buscar usuario por nombre, ID, rol o dispositivo…" style="margin-bottom:10px" />
           <div id="admin-users-list" class="list mt"></div>
         </div>
       </div>
 
       <div id="admin-sec-deudas" class="admin-section hidden">
         <div class="card">
-          <div class="detail-head"><div><h3 style="margin:0">Deudas pendientes</h3><p class="muted small" style="margin:4px 0 0">Cliente, vendedor, dirección y saldo pendiente.</p></div><div class="item-actions" style="margin-top:0"><button class="btn btn-primary" id="btn-admin-deuda-manual" type="button">＋ Registrar deuda anterior</button><button class="btn btn-light" id="btn-print-deudores" type="button">Imprimir deudores</button></div></div>
-          <input id="adm-deudas-q" type="search" placeholder="🔎 Buscar deudor por cliente, ID, vendedor o zona…" />
+          <div class="detail-head"><div><h3 style="margin:0">Deudas pendientes</h3><p class="muted small" style="margin:4px 0 0">Cliente, vendedor, dirección y saldo pendiente.</p></div><div class="item-actions" style="margin-top:0"><button class="btn btn-primary" id="btn-admin-deuda-manual" type="button">+ Registrar deuda anterior</button><button class="btn btn-light" id="btn-print-deudores" type="button">Imprimir deudores</button></div></div>
+          <input id="adm-deudas-q" type="search" placeholder="Buscar deudor por cliente, ID, vendedor o zona…" />
           <div id="admin-deudas" class="list mt"></div>
         </div>
         <div class="card"><h3>Movimientos recientes</h3>
           <div class="grid3" style="align-items:end;margin-bottom:10px">
             <div><label for="mov-desde">Desde</label><input id="mov-desde" type="date"></div>
             <div><label for="mov-hasta">Hasta</label><input id="mov-hasta" type="date"></div>
-            <div><button id="btn-mov-descargar" class="btn btn-primary btn-block" type="button">⬇ Descargar movimientos (CSV)</button></div>
+            <div><button id="btn-mov-descargar" class="btn btn-primary btn-block" type="button">Descargar movimientos (CSV)</button></div>
           </div>
-          <input id="adm-movs-q" type="search" placeholder="🔎 Buscar movimiento por cliente, tipo, usuario o ruta…" style="margin-bottom:10px" /><div id="admin-movs" class="list"></div>
+          <input id="adm-movs-q" type="search" placeholder="Buscar movimiento por cliente, tipo, usuario o ruta…" style="margin-bottom:10px" /><div id="admin-movs" class="list"></div>
           <p class="muted small" style="margin-top:8px">El historial completo del periodo (incluye eliminaciones y acciones del personal) se descarga en CSV para Excel. Los movimientos son inalterables: no se pueden borrar.</p>
         </div>
       </div>
@@ -291,7 +291,7 @@
             </div>
           </div>
           <div id="admin-vendedores-msg" class="msg"></div>
-          <input id="adm-v-q" type="search" placeholder="🔎 Buscar vendedor por nombre o ID…" style="margin-bottom:10px" />
+          <input id="adm-v-q" type="search" placeholder="Buscar vendedor por nombre o ID…" style="margin-bottom:10px" />
           <div id="admin-vendedores-list" class="list mt"></div>
         </div>
       </div>
@@ -732,7 +732,7 @@
       <div class="modal-body"><div id="cuenta-body"><span class="muted">Cargando…</span></div></div>
       <div class="form-actions">
         <button type="button" class="btn btn-light" data-cuenta-close>Volver</button>
-        <button type="button" class="btn btn-primary" id="btn-cuenta-print">🖨 Imprimir estado de cuenta</button>
+        <button type="button" class="btn btn-primary" id="btn-cuenta-print">Imprimir estado de cuenta</button>
       </div>
     </div>
   </div>
@@ -751,8 +751,8 @@
       <div class="modal-body">
         <p class="muted small" style="margin-top:0">Respaldo completo de TODOS los datos del sistema (usuarios, clientes, rutas, pedidos, deudas y movimientos). El servidor además guarda una copia nativa automática cada 15 minutos y un respaldo diario.</p>
         <div class="item-actions" style="margin-top:0">
-          <button id="btn-admin-backup-crear" class="btn btn-primary" type="button">💾 Crear respaldo ahora</button>
-          <button id="btn-admin-backup" class="btn btn-light" type="button">⬇ Descargar respaldo</button>
+          <button id="btn-admin-backup-crear" class="btn btn-primary" type="button">Crear respaldo ahora</button>
+          <button id="btn-admin-backup" class="btn btn-light" type="button">Descargar respaldo</button>
           <button id="btn-admin-restore" class="btn btn-danger" type="button">Restaurar respaldo…</button>
         </div>
         <input type="file" id="backup-file-input" accept=".json,application/json" class="hidden" />

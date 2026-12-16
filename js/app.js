@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v126"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v127"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -71,8 +71,8 @@
         }
       });
       if (_presenciaIds) {
-        usuarios.forEach(u => { if (!_presenciaIds.has(String(u.idUsuario))) toast(`🟢 ${u.nombre || u.idUsuario} se conectó${u.sesionDispositivo ? ' · ' + u.sesionDispositivo : ''}`, 5000); });
-        _presenciaIds.forEach(id => { if (!ids.has(id)) toast(`⚪ ${_presenciaPrev.get(id)?.nombre || id} se desconectó.`, 3500); });
+        usuarios.forEach(u => { if (!_presenciaIds.has(String(u.idUsuario))) toast(`${u.nombre || u.idUsuario} se conectó${u.sesionDispositivo ? ' · ' + u.sesionDispositivo : ''}`, 5000); });
+        _presenciaIds.forEach(id => { if (!ids.has(id)) toast(`${_presenciaPrev.get(id)?.nombre || id} se desconectó.`, 3500); });
       }
       _presenciaIds = ids;
       _presenciaPrev = new Map(usuarios.map(u => [String(u.idUsuario), u]));
@@ -781,7 +781,7 @@
           <span class="badge st-CREDITO">${money(d.saldoTotal)}</span>
         </div>
         <div class="item-meta"><div><span class="label">Deudas:</span> <strong>${(d.deudas||[]).length}</strong></div>${d.vendedorNombre ? `<div><span class="label">Vendedor:</span> <strong>${esc(d.vendedorNombre)}</strong></div>` : ""}</div>
-        <div class="item-actions"><button class="btn ${can ? "btn-primary":"btn-light"}" data-deudor="${esc(d.idCliente)}">${can ? "Cobrar" : "Ver"}</button><button class="btn btn-light" data-cuenta="${esc(d.idCliente)}">🧾 Historial</button>${can ? `<button class="btn btn-light" data-deuda-manual="${esc(d.idCliente)}">＋ Deuda anterior</button>` : ""}</div>
+        <div class="item-actions"><button class="btn ${can ? "btn-primary":"btn-light"}" data-deudor="${esc(d.idCliente)}">${can ? "Cobrar" : "Ver"}</button><button class="btn btn-light" data-cuenta="${esc(d.idCliente)}">Historial</button>${can ? `<button class="btn btn-light" data-deuda-manual="${esc(d.idCliente)}">+ Deuda anterior</button>` : ""}</div>
       </div>`).join("");
     qsa("[data-deudor]").forEach(btn => btn.addEventListener("click", () => openDeudor(btn.getAttribute("data-deudor"))));
   }
@@ -1775,7 +1775,7 @@
       const r = res.ruta || {}; const ents = Array.isArray(res.entregas) ? res.entregas : [];
       const finalizada = String(r.estado||'').toUpperCase() === 'FINALIZADA';
       box.innerHTML = `
-        <div class="item" style="margin-bottom:10px"><div class="item-head"><div><div class="item-name">${esc(r.conductor||"-")} · ${esc(r.hoja||r.idRuta||"")}</div><div class="item-addr">${esc(fmtFechaCorta(r.fecha))} · Estado: <strong>${esc(r.estado||"")}</strong> · ${ents.length} entregas/clientes</div><div class="muted small" style="margin-top:4px">Organiza el orden de visita arrastrando la fila o usando las flechas. Luego pulsa <strong>Guardar orden</strong>.</div></div><div class="item-actions" style="justify-content:flex-end"><button class="btn btn-primary" id="btn-admin-add-entrega-detail">+ Agregar pedido</button><button class="btn btn-light" id="btn-admin-add-cobro-detail">+ Pedido solo cobro</button><button class="btn btn-light" id="btn-admin-autoventa">🛒 Autoventa</button><button class="btn btn-light" id="btn-admin-edit-ruta">✎ Editar ruta</button><button class="btn btn-light" id="btn-admin-print-ruta2">Imprimir</button>${finalizada ? '<button class="btn btn-light" id="btn-admin-reopen-ruta">Reabrir ruta</button>' : '<button class="btn btn-danger" id="btn-admin-finalizar-ruta">Finalizar ruta</button>'}<button class="btn btn-danger" id="btn-admin-delete-ruta">Eliminar ruta</button></div></div></div>
+        <div class="item" style="margin-bottom:10px"><div class="item-head"><div><div class="item-name">${esc(r.conductor||"-")} · ${esc(r.hoja||r.idRuta||"")}</div><div class="item-addr">${esc(fmtFechaCorta(r.fecha))} · Estado: <strong>${esc(r.estado||"")}</strong> · ${ents.length} entregas/clientes</div><div class="muted small" style="margin-top:4px">Organiza el orden de visita arrastrando la fila o usando las flechas. Luego pulsa <strong>Guardar orden</strong>.</div></div><div class="item-actions" style="justify-content:flex-end"><button class="btn btn-primary" id="btn-admin-add-entrega-detail">+ Agregar pedido</button><button class="btn btn-light" id="btn-admin-add-cobro-detail">+ Pedido solo cobro</button><button class="btn btn-light" id="btn-admin-autoventa">Autoventa</button><button class="btn btn-light" id="btn-admin-edit-ruta">Editar ruta</button><button class="btn btn-light" id="btn-admin-print-ruta2">Imprimir</button>${finalizada ? '<button class="btn btn-light" id="btn-admin-reopen-ruta">Reabrir ruta</button>' : '<button class="btn btn-danger" id="btn-admin-finalizar-ruta">Finalizar ruta</button>'}<button class="btn btn-danger" id="btn-admin-delete-ruta">Eliminar ruta</button></div></div></div>
         <div id="admin-edit-ruta-wrap" class="hidden card" style="margin:10px 0;padding:12px">
           <h4 style="margin-bottom:8px">Editar ruta ${esc(r.idRuta||"")} <span class="muted small">(fecha, repartidor y hoja se pueden cambiar; los pedidos no se mueven)</span></h4>
           <div class="grid3">
@@ -1788,7 +1788,7 @@
           <div id="adm-er-msg" class="msg"></div>
         </div>
         <div id="admin-autoventa-wrap" class="hidden card" style="margin:10px 0;padding:12px">
-          <h4 style="margin-bottom:8px">🛒 Autoventa — carga que lleva el repartidor</h4>
+          <h4 style="margin-bottom:8px">Autoventa — carga que lleva el repartidor</h4>
           <div class="muted small" style="margin-bottom:4px">Productos adicionales que el repartidor lleva para vender en esta ruta, a tu precio. Los vendidos se descuentan solos.</div>
           <div id="admin-autoventa-items-adm"></div>
           <div class="item-actions mt"><button class="btn btn-light" id="adm-av-add">+ Agregar producto</button><button class="btn btn-primary" id="adm-av-save">Guardar carga</button></div>
@@ -1827,7 +1827,7 @@
           <div id="ac-msg" class="msg"></div>
         </div>
         <div class="muted small" style="margin:8px 0 6px">Arrastra las filas o usa las flechas para ordenar. Al terminar pulsa <strong>Guardar orden</strong>.</div>
-        <div style="display:flex;gap:8px;align-items:center;margin:8px 0"><input id="adm-route-filter" type="search" placeholder="🔎 Filtrar pedidos por cliente, ID, zona o vendedor…" style="flex:1"></div>
+        <div style="display:flex;gap:8px;align-items:center;margin:8px 0"><input id="adm-route-filter" type="search" placeholder="Filtrar pedidos por cliente, ID, zona o vendedor…" style="flex:1"></div>
         <div class="order-bar"><div class="actions-left"><button class="btn btn-primary btn-small" id="btn-admin-add-entrega-detail-2">+ Agregar pedido</button></div><button class="btn btn-primary btn-small" id="btn-admin-save-order">Guardar orden</button><span id="adm-order-msg" class="muted small"></span></div>
         <div class="admin-table-wrap"><table class="admin-table admin-route-table-compact" id="admin-route-table"><thead><tr><th style="width:84px">Orden</th><th>Cliente / Zona</th><th>Vendedor</th><th>Pedido</th><th>Pago</th><th>Estado</th><th>Acciones</th></tr></thead><tbody id="admin-route-tbody">
           ${ents.map((e, idx) => {
@@ -2304,7 +2304,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       if (box) box.innerHTML = users.map(u => {
         const esYo = state.session && String(state.session.usuario.id || "") === String(u.idUsuario);
         const sesTxt = u.sesionActiva
-          ? `<div class="item-addr">${u.enLinea ? "🟢 En línea" : "🟡 Sesión activa"} · ${esc(u.sesionDispositivo || "Dispositivo")} · desde ${esc(fmtFechaLocal(u.sesionConectadaEn))}${u.sesionUltimaVez ? ` · última vez ${esc(fmtFechaLocal(u.sesionUltimaVez))}` : ""}</div>`
+          ? `<div class="item-addr">${u.enLinea ? "En línea" : "🟡 Sesión activa"} · ${esc(u.sesionDispositivo || "Dispositivo")} · desde ${esc(fmtFechaLocal(u.sesionConectadaEn))}${u.sesionUltimaVez ? ` · última vez ${esc(fmtFechaLocal(u.sesionUltimaVez))}` : ""}</div>`
           : `<div class="item-addr muted">Sin sesión activa en este momento</div>`;
         const geoTxt = (u.sesionLatitud != null && u.sesionLongitud != null)
           ? `<div class="item-addr">📍 <a href="https://www.google.com/maps?q=${encodeURIComponent(u.sesionLatitud + "," + u.sesionLongitud)}" target="_blank" rel="noopener">Ver ubicación</a>${u.sesionUbicacionEn ? ` · ${esc(fmtFechaLocal(u.sesionUbicacionEn))}` : ""}${u.sesionPrecisionM ? ` · ±${esc(Math.round(u.sesionPrecisionM))} m` : ""}</div>`
@@ -2513,7 +2513,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       if (!q) adminClientesCache = clientes;
       clientes.forEach(c => { const i = adminClientesCache.findIndex(x=>String(x.idCliente)===String(c.idCliente)); if (i>=0) adminClientesCache[i]=c; else adminClientesCache.push(c); });
             if (box) box.innerHTML = clientes.map(c => `
-        <div class="item"><div class="item-head"><div><div class="item-name">${esc(c.nombre)} ${c.activo?"":'<span class="muted small">(INACTIVO)</span>'}</div><div class="item-addr">ID: ${esc(c.idCliente)}${c.zona ? `· ${esc(c.zona)}` : ""}${c.direccion ? `· ${esc(c.direccion)}` : ""}</div>${c.telefono?`<div class="muted small">Tel: ${esc(c.telefono)}</div>`:""}</div><div class="item-actions"><button class="btn btn-light" data-cuenta="${esc(c.idCliente)}">🧾 Estado de cuenta</button><button class="btn btn-light" data-edit-cli="${esc(c.idCliente)}">Editar</button><button class="btn btn-primary" data-use-cli="${esc(c.idCliente)}">Usar en ruta</button><button class="btn btn-danger btn-small" data-del-cli="${esc(c.idCliente)}">Eliminar</button></div></div></div>`).join("") || '<div class="empty card" style="margin:0">Sin clientes.</div>';
+        <div class="item"><div class="item-head"><div><div class="item-name">${esc(c.nombre)} ${c.activo?"":'<span class="muted small">(INACTIVO)</span>'}</div><div class="item-addr">ID: ${esc(c.idCliente)}${c.zona ? `· ${esc(c.zona)}` : ""}${c.direccion ? `· ${esc(c.direccion)}` : ""}</div>${c.telefono?`<div class="muted small">Tel: ${esc(c.telefono)}</div>`:""}</div><div class="item-actions"><button class="btn btn-light" data-cuenta="${esc(c.idCliente)}">Estado de cuenta</button><button class="btn btn-light" data-edit-cli="${esc(c.idCliente)}">Editar</button><button class="btn btn-primary" data-use-cli="${esc(c.idCliente)}">Usar en ruta</button><button class="btn btn-danger btn-small" data-del-cli="${esc(c.idCliente)}">Eliminar</button></div></div></div>`).join("") || '<div class="empty card" style="margin:0">Sin clientes.</div>';
       qsa("[data-edit-cli]", box || document).forEach(b => b.addEventListener("click", () => {
         const c = (clientes.find(x => String(x.idCliente) === String(b.getAttribute("data-edit-cli"))) || getAdminClienteById(b.getAttribute("data-edit-cli")));
         if (!c) return;
@@ -2663,7 +2663,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     }
   }
 
-  const PHONE_TYPES = [["movil","📱 Móvil"],["casa","🏠 Casa"],["trabajo","💼 Trabajo"],["whatsapp","🟢 WhatsApp"],["otro","☎️ Otro"]];
+  const PHONE_TYPES = [["movil","📱 Móvil"],["casa","🏠 Casa"],["trabajo","💼 Trabajo"],["whatsapp","WhatsApp"],["otro","☎️ Otro"]];
   const ADDR_TYPES = [["casa","🏠 Casa"],["trabajo","💼 Trabajo"],["tienda","🏪 Tienda"],["entrega","📦 Entrega"],["otro","📍 Otro"]];
   function typeOptions(list, cur){ return list.map(([v,l])=>`<option value="${v}" ${cur===v?"selected":""}>${l}</option>`).join(""); }
   function ensurePhoneRows(containerId, values=[]) {
@@ -3001,7 +3001,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const dark = theme === "dark";
     document.body.classList.toggle("dark", dark);
     const btn = qs("#btn-theme");
-    if (btn) { btn.textContent = dark ? "☀️" : "🌙"; btn.title = dark ? "Modo claro" : "Modo oscuro"; btn.setAttribute("aria-label", btn.title); }
+    if (btn) { btn.textContent = dark ? "☀" : "☾"; btn.title = dark ? "Modo claro" : "Modo oscuro"; btn.setAttribute("aria-label", btn.title); }
     try { localStorage.setItem("me_theme", dark ? "dark" : "light"); } catch {}
   }
   function initTheme() {
@@ -3362,7 +3362,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       const res = await API.adminBackupListar({ pin: state.session.pin });
       if (!res || !res.ok) { box.textContent = "No se pudieron listar los respaldos del servidor."; return; }
       const fmtF = f => f ? `${esc(fmtFechaLocal(f.fecha, true))} · ${esc(f.mb >= 0.01 ? f.mb + " MB" : Math.max(1, Math.round((f.bytes || 0) / 1024)) + " KB")}` : "—";
-      const fila = (f, tipo) => f ? `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:4px 0;border-top:1px solid var(--border)"><span><strong>${tipo}</strong> · ${esc(f.archivo)}<br><span class="muted">${fmtF(f)}</span></span><button type="button" class="btn btn-light btn-small" data-backup-dl="${esc(f.archivo)}">⬇ Descargar</button></div>` : "";
+      const fila = (f, tipo) => f ? `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:4px 0;border-top:1px solid var(--border)"><span><strong>${tipo}</strong> · ${esc(f.archivo)}<br><span class="muted">${fmtF(f)}</span></span><button type="button" class="btn btn-light btn-small" data-backup-dl="${esc(f.archivo)}">Descargar</button></div>` : "";
       const mini = qs("#admin-backup-mini");
       if (mini) mini.innerHTML = `Último JSON: <strong>${fmtF(res.ultimoJson)}</strong> · Último nativo (.bak): <strong>${fmtF(res.ultimoNativo)}</strong>`;
       box.innerHTML = `<div><strong>Último respaldo JSON:</strong> ${fmtF(res.ultimoJson)}</div><div><strong>Último respaldo nativo (.bak):</strong> ${fmtF(res.ultimoNativo)}</div>`
