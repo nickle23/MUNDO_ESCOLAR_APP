@@ -665,3 +665,13 @@ body:has(#view-login:not(.hidden)) #view-login .card h1 { font-size: 23px; }
   body:has(#view-login:not(.hidden)) .brand .subtitle { font-size: 12.5px; }
   body:has(#view-login:not(.hidden)) .topbar .theme-toggle { width: 44px; height: 44px; font-size: 18px; }
 }
+
+/* Cuadro de caja preciso de la ruta (repartidor y admin) */
+.cuadre-titulo { font-weight: 700; color: var(--text-strong); margin: 14px 0 6px; font-size: 12.5px; text-transform: uppercase; letter-spacing: .04em; }
+.cuadre-tabla { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.cuadre-tabla th, .cuadre-tabla td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: left; overflow-wrap: normal; }
+.cuadre-tabla th { color: var(--muted); font-size: 10.5px; text-transform: uppercase; letter-spacing: .03em; }
+.cuadre-tabla .r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cuadre-tabla .c { text-align: center; }
+.cuadre-tabla .cuadre-total td { border-top: 2px solid var(--primary); border-bottom: none; font-weight: 700; color: var(--text-strong); background: #eef4fc; }
+body.dark .cuadre-tabla .cuadre-total td { background: #26313d; }

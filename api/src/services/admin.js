@@ -232,7 +232,8 @@ export async function adminRouteDetail(params) {
       agregadosJson: r.AGREGADOS_JSON || null
     };
   });
-  return { ok: true, ruta: { idRuta: route.ID_RUTA, fecha: toDateStr(route.FECHA), conductor: route.CONDUCTOR, idUsuario: route.ID_USUARIO || null, estado: route.ESTADO, hoja: route.HOJA }, entregas, autoventa: await getAutoventaRuta(pool, idRuta) };
+  const avDet = await getAutoventaRuta(pool, idRuta);
+  return { ok: true, ruta: { idRuta: route.ID_RUTA, fecha: toDateStr(route.FECHA), conductor: route.CONDUCTOR, idUsuario: route.ID_USUARIO || null, estado: route.ESTADO, hoja: route.HOJA, autoventa: avDet }, entregas, autoventa: avDet };
 }
 
 export async function adminDeudas(params) {
@@ -1200,6 +1201,7 @@ export async function adminBackup(params) {
   const user = await requireAuth(params);
   requireAdmin(user);
   const pool = await getPool();
+  await assertMaestroVerificado(pool, user);
   const backup = await exportarTablas(pool, user.nombre || user.id || 'panel');
   return { ok: true, backup };
 }
@@ -1207,12 +1209,14 @@ export async function adminBackup(params) {
 export async function adminBackupListar(params) {
   const user = await requireAuth(params);
   requireAdmin(user);
+  await assertMaestroVerificado(await getPool(), user);
   return { ok: true, ...listarBackups() };
 }
 
 export async function adminBackupCrear(params) {
   const user = await requireAuth(params);
   requireAdmin(user);
+  await assertMaestroVerificado(await getPool(), user);
   const creado = await crearBackupJSON({ generadoPor: user.nombre || user.id || 'panel' });
   return { ok: true, creado: { archivo: creado.archivo, mb: creado.mb, bytes: creado.bytes }, ...listarBackups() };
 }
@@ -1221,15 +1225,17 @@ export async function adminBackupCrear(params) {
 export async function adminBackupArchivo(params) {
   const user = await requireAuth(params);
   requireAdmin(user);
+  await assertMaestroVerificado(await getPool(), user);
   return resolverArchivoBackup(params.archivo);
 }
 
 export async function adminRestore(params) {
   const user = await requireAuth(params);
   requireAdmin(user);
+  const pool = await getPool();
+  await assertMaestroVerificado(pool, user);
   const confirmPin = cleanStr(params.confirmPin ?? params.password ?? params.contrasena, 50);
   if (!confirmPin) throw new Error('Ingresa tu contraseña para restaurar el respaldo.');
-  const pool = await getPool();
   const pr = await pool.request().input('id', sql.NVarChar(50), user.id).query('SELECT TOP 1 PIN FROM dbo.USUARIOS WHERE ID_USUARIO=@id AND ACTIVO=1');
   if (!pr.recordset[0] || String(pr.recordset[0].PIN || '') !== confirmPin) throw new Error('Contraseña incorrecta. No se restauró nada.');
   const backup = params.backup;

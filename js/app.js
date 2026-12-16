@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v143"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v144"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -460,6 +460,16 @@
     return t;
   }
 
+  // Cuadro de caja preciso de la ruta: pedidos + cobro de deudas + autoventa (con detalle por producto), con TOTAL GENERAL A RENDIR
+  function cuadreCajaHtml(ped, cob, avT, avCarga) {
+    const m = (n) => money(roundMoney(num(n)));
+    const tot = { efectivo: num(ped.efectivo) + num(cob.efectivo) + (avT ? num(avT.efectivo) : 0), yape: num(ped.yape) + num(cob.yape) + (avT ? num(avT.yape) : 0), transferencia: num(ped.transferencia) + num(cob.transferencia) + (avT ? num(avT.transferencia) : 0) };
+    tot.total = tot.efectivo + tot.yape + tot.transferencia;
+    const fila = (lbl, x) => `<tr><td>${lbl}</td><td class="r">${m(x.efectivo)}</td><td class="r">${m(x.yape)}</td><td class="r">${m(x.transferencia)}</td><td class="r"><strong>${m(x.total)}</strong></td></tr>`;
+    const prodHtml = Array.isArray(avCarga) && avCarga.length ? `<table class="cuadre-tabla" style="margin-top:8px"><thead><tr><th>Producto de autoventa</th><th class="c">Llevados</th><th class="c">Vendidos</th><th class="c">Quedan</th><th class="r">Monto vendido</th></tr></thead><tbody>${avCarga.map(it => `<tr><td>${esc(it.producto)}</td><td class="c">${esc(it.cantidad)}</td><td class="c">${esc(it.cantidadVendida)}</td><td class="c">${esc(it.quedan)}</td><td class="r">${m(num(it.precioUnitario) * num(it.cantidadVendida))}</td></tr>`).join("")}</tbody></table>` : "";
+    return `<div class="cuadre-titulo">Cuadre de caja de la ruta</div><table class="cuadre-tabla"><thead><tr><th>Concepto</th><th class="r">Efectivo</th><th class="r">Yape</th><th class="r">Transferencia</th><th class="r">Total</th></tr></thead><tbody>${fila("Pedidos", ped)}${fila("Cobro de deudas", cob)}${avT ? fila(`Autoventa (${esc(avT.nVentas || 0)} ventas)`, avT) : ""}<tr class="cuadre-total"><td>TOTAL GENERAL A RENDIR</td><td class="r">${m(tot.efectivo)}</td><td class="r">${m(tot.yape)}</td><td class="r">${m(tot.transferencia)}</td><td class="r">${m(tot.total)}</td></tr></tbody></table>${prodHtml}`;
+  }
+
   function renderRouteTotals() {
     const box = qs("#route-totals");
     if (!box) return;
@@ -484,7 +494,8 @@
         <span>Pedidos: Efectivo ${money(t.ef)} · Yape ${money(t.ya)} · Transf. ${money(t.tr)} = <strong>${money(t.entregasTotal)}</strong></span>
         <span>Cobro deudas: Efectivo ${money(t.cobroEf)} · Yape ${money(t.cobroYa)} · Transf. ${money(t.cobroTr)} = <strong>${money(t.cobroTotal)}</strong></span>
         ${num(t.avTotal) > 0 ? `<span>Autoventa (${esc(t.avNVentas || 0)} ventas): Efectivo ${money(t.avEf)} · Yape ${money(t.avYa)} · Transf. ${money(t.avTr)} = <strong>${money(t.avTotal)}</strong></span>` : ""}
-      </div>`;
+      </div>
+      ${cuadreCajaHtml({ efectivo: t.ef, yape: t.ya, transferencia: t.tr, total: t.entregasTotal }, { efectivo: t.cobroEf, yape: t.cobroYa, transferencia: t.cobroTr, total: t.cobroTotal }, (num(t.avTotal) > 0 || (state.autoventa?.carga || []).length) ? { efectivo: t.avEf, yape: t.avYa, transferencia: t.avTr, total: t.avTotal, nVentas: t.avNVentas } : null, state.autoventa?.carga || [])}`;
   }
 
   function renderRoute() {
@@ -1467,7 +1478,9 @@
   function closeCalModal() { hideLayer("cal-modal"); }
   function openBackupModal() {
     showLayer("backup-modal");
-    const mz = qs("#maestro-zone"); if (mz) mz.classList.toggle("hidden", !state.session?.usuario?.esAdminMaestro);
+    const esM = !!state.session?.usuario?.esAdminMaestro;
+    const mz = qs("#maestro-zone"); if (mz) mz.classList.toggle("hidden", !esM);
+    ["#btn-admin-backup-crear", "#btn-admin-backup", "#btn-admin-restore"].forEach(sel => { const b = qs(sel); if (b) b.classList.toggle("hidden", !esM); });
     const body = qs("#backup-modal .modal-body"); if (body) body.scrollTop = 0;
     loadBackupList(true);
   }
@@ -1574,7 +1587,7 @@
       qsa("[data-admin-route]", list).forEach(btn => btn.addEventListener("click", () => loadAdminRouteDetail(btn.getAttribute("data-admin-route"))));
       qsa("[data-admin-print-route]", list).forEach(btn => btn.addEventListener("click", async () => {
         const idRuta = btn.getAttribute("data-admin-print-route");
-        try { showLoading(true); const res = await API.adminRouteDetail({ pin: state.session.pin, idRuta }); if (!res?.ok) throw new Error(res?.error||"No se pudo cargar ruta"); printRouteSheet(res.ruta, res.entregas); }
+        try { showLoading(true); const res = await API.adminRouteDetail({ pin: state.session.pin, idRuta }); if (!res?.ok) throw new Error(res?.error||"No se pudo cargar ruta"); if (res.ruta && res.autoventa && !res.ruta.autoventa) res.ruta.autoventa = res.autoventa; printRouteSheet(res.ruta, res.entregas); }
         catch(e){ toast(e.message||String(e), 3500); } finally { showLoading(false); }
       }));
       qsa("[data-admin-del-route]", list).forEach(btn => btn.addEventListener("click", async () => {
@@ -1936,6 +1949,18 @@
       qs("#btn-admin-edit-ruta")?.addEventListener("click", () => { qs("#admin-edit-ruta-wrap", box)?.classList.toggle("hidden"); });
       r.autoventa = res.autoventa || null;
       renderAdminAutoventa(res.autoventa, finalizada);
+      try {
+        const sumE = (k) => roundMoney(ents.reduce((a, e) => a + num(e[k]), 0));
+        const pedA = { efectivo: sumE("efectivo"), yape: sumE("yape"), transferencia: sumE("transferencia"), total: roundMoney(sumE("efectivo") + sumE("yape") + sumE("transferencia")) };
+        const cobA = { efectivo: sumE("cobroDeudaEfectivo"), yape: sumE("cobroDeudaYape"), transferencia: sumE("cobroDeudaTransferencia"), total: roundMoney(sumE("cobroDeudaEfectivo") + sumE("cobroDeudaYape") + sumE("cobroDeudaTransferencia")) };
+        const tavA = res.autoventa?.totales || {};
+        const avA = ((res.autoventa?.carga || []).length || num(tavA.totalVendido) > 0) ? { efectivo: num(tavA.efectivo), yape: num(tavA.yape), transferencia: num(tavA.transferencia), total: num(tavA.totalVendido), nVentas: tavA.nVentas || 0 } : null;
+        const cuadreEl = document.createElement("div");
+        cuadreEl.className = "card"; cuadreEl.style.cssText = "margin-bottom:10px;padding:12px";
+        cuadreEl.innerHTML = cuadreCajaHtml(pedA, cobA, avA, res.autoventa?.carga || []);
+        const refNode = box.children[1] || null;
+        if (refNode) box.insertBefore(cuadreEl, refNode); else box.appendChild(cuadreEl);
+      } catch (e) {}
       qs("#btn-admin-autoventa")?.addEventListener("click", () => { qs("#admin-autoventa-wrap", box)?.classList.toggle("hidden"); });
       qs("#adm-av-add")?.addEventListener("click", () => {
         const wrapItems = qs("#admin-autoventa-items-adm", box); if (!wrapItems) return;
@@ -2339,6 +2364,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     if (!state.session || !state.isAdmin) return;
     setView("admin");
     qs("#subtitle").textContent = "Administración";
+    const bkCard = qs("#admin-backup-card"); if (bkCard) bkCard.classList.toggle("hidden", !state.session?.usuario?.esAdminMaestro);
     setAdminSection(state.admin.section || "dashboard");
     await loadAdminSection(state.admin.section || "dashboard");
   }
@@ -3403,6 +3429,11 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const avTotalesP = (route.autoventa?.totales) || (state.autoventa?.totales) || {};
     const avTotalPrint = Number(avTotalesP.totalVendido || 0);
     const totalGeneralPrint = totalPag + totalCobro + avTotalPrint;
+    const cobEfP = ents.reduce((a,e)=>a+Number(e.cobroDeudaEfectivo||0),0);
+    const cobYaP = ents.reduce((a,e)=>a+Number(e.cobroDeudaYape||0),0);
+    const cobTrP = ents.reduce((a,e)=>a+Number(e.cobroDeudaTransferencia||0),0);
+    const avEfP = Number(avTotalesP.efectivo || 0), avYaP = Number(avTotalesP.yape || 0), avTrP = Number(avTotalesP.transferencia || 0);
+    const cuadrePrint = `<h2 style="margin-top:12pt"><strong>CUADRE DE CAJA</strong></h2><table><colgroup><col style="width:28%"><col style="width:18%"><col style="width:18%"><col style="width:18%"><col style="width:18%"></colgroup><thead><tr><th>Concepto</th><th class="r">Efectivo</th><th class="r">Yape</th><th class="r">Transferencia</th><th class="r">Total</th></tr></thead><tbody><tr><td>Pedidos</td><td class="r">S/ ${totalEf.toFixed(2)}</td><td class="r">S/ ${totalYa.toFixed(2)}</td><td class="r">S/ ${totalTr.toFixed(2)}</td><td class="r tot-cell"><strong>S/ ${totalPag.toFixed(2)}</strong></td></tr><tr><td>Cobro de deudas</td><td class="r">S/ ${cobEfP.toFixed(2)}</td><td class="r">S/ ${cobYaP.toFixed(2)}</td><td class="r">S/ ${cobTrP.toFixed(2)}</td><td class="r tot-cell"><strong>S/ ${totalCobro.toFixed(2)}</strong></td></tr>${avTotalPrint > 0 || (route.autoventa?.carga || state.autoventa?.carga || []).length ? `<tr><td>Autoventa (${esc(avTotalesP.nVentas || 0)} ventas)</td><td class="r">S/ ${avEfP.toFixed(2)}</td><td class="r">S/ ${avYaP.toFixed(2)}</td><td class="r">S/ ${avTrP.toFixed(2)}</td><td class="r tot-cell"><strong>S/ ${avTotalPrint.toFixed(2)}</strong></td></tr>` : ""}<tr><td><strong>TOTAL GENERAL A RENDIR</strong></td><td class="r"><strong>S/ ${(totalEf+cobEfP+avEfP).toFixed(2)}</strong></td><td class="r"><strong>S/ ${(totalYa+cobYaP+avYaP).toFixed(2)}</strong></td><td class="r"><strong>S/ ${(totalTr+cobTrP+avTrP).toFixed(2)}</strong></td><td class="r tot-cell"><strong>S/ ${totalGeneralPrint.toFixed(2)}</strong></td></tr></tbody></table>`;
     const detalleHeader = showAg ? "Detalle pedido (original + agregados)" : "Detalle pedido";
     const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Ruta ${idRuta}</title>
       <style>
@@ -3433,8 +3464,8 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       <h2>Detalle por entrega: zona/dirección, vendedor, pedido y pagos (si ya fueron registrados aparecen prellenados).</h2>
       <div class="meta"><div><strong>Ruta:</strong> ${idRuta}</div><div><strong>Fecha:</strong> ${fecha}</div><div><strong>Conductor:</strong> ${conductor}</div><div><strong>Hoja:</strong> ${hoja}</div><div><strong>Pedidos:</strong> ${ents.length}</div><div><strong>Estado:</strong> ${esc(r.estado||"-")}</div></div>
       <table><colgroup><col style="width:4%"><col style="width:24%"><col style="width:18%"><col style="width:5%"><col style="width:9%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:10%"></colgroup><thead><tr><th class="c">#</th><th>Cliente / Zona-Dirección / Vendedor</th><th>${detalleHeader}</th><th class="c">Bul<wbr>tos</th><th class="r">Monto</th><th class="r">Efectivo</th><th class="r">Yape</th><th class="r">Transfe<wbr>rencia</th><th class="r">Total pagado / Firma</th></tr></thead><tbody>${rows || `<tr><td colspan="9" class="c">Sin entregas</td></tr>`}</tbody></table>
-      <div class="totals"><div><strong>Total ruta: S/ ${totalMonto.toFixed(2)}</strong></div><div><strong>Efectivo: S/ ${totalEf.toFixed(2)}</strong></div><div><strong>Yape: S/ ${totalYa.toFixed(2)}</strong></div><div><strong>Transferencia: S/ ${totalTr.toFixed(2)}</strong></div><div><strong>Total pagado pedidos: S/ ${totalPag.toFixed(2)}</strong></div><div><strong>TOTAL GENERAL A RENDIR: S/ ${totalGeneralPrint.toFixed(2)}</strong></div></div><div class="sm" style="margin-top:2pt">Incluye: pedidos S/ ${totalPag.toFixed(2)}${totalCobro ? ` · cobro de deudas S/ ${totalCobro.toFixed(2)}` : ""}${avTotalPrint ? ` · autoventa S/ ${avTotalPrint.toFixed(2)}` : ""}</div>
-      ${(() => { const av = route.autoventa || {}; const cg = Array.isArray(av.carga) ? av.carga : []; if (!cg.length) return ""; const rowsAv = cg.map((it, i) => `<tr><td class="c">${i + 1}</td><td><strong>${esc(it.producto)}</strong></td><td class="c">${esc(it.cantidad)}</td><td class="r">S/ ${Number(it.precioUnitario || 0).toFixed(2)}</td><td class="c tot-cell"><strong>${esc(it.cantidadVendida)}</strong></td><td class="c tot-cell"><strong>${esc(it.quedan)}</strong></td><td class="r tot-cell"><strong>S/ ${(Number(it.precioUnitario || 0) * Number(it.cantidadVendida || 0)).toFixed(2)}</strong></td></tr>`).join(""); return `<h2 style="margin-top:14pt"><strong>AUTOVENTA — Productos a bordo para vender en ruta</strong></h2><table><colgroup><col style="width:5%"><col style="width:34%"><col style="width:12%"><col style="width:14%"><col style="width:11%"><col style="width:11%"><col style="width:13%"></colgroup><thead><tr><th class="c">#</th><th>Producto</th><th class="c">Llevados</th><th class="r">Precio unit.</th><th class="c">Vendidos</th><th class="c">Quedan</th><th class="r">Total vendido</th></tr></thead><tbody>${rowsAv}</tbody></table><div class="totals"><div><strong>Autoventa vendida: S/ ${Number(av.totales?.totalVendido || 0).toFixed(2)} (incluido en el TOTAL GENERAL A RENDIR)</strong></div><div><strong>Efectivo: S/ ${Number(av.totales?.efectivo || 0).toFixed(2)}</strong></div><div><strong>Yape: S/ ${Number(av.totales?.yape || 0).toFixed(2)}</strong></div><div><strong>Transferencia: S/ ${Number(av.totales?.transferencia || 0).toFixed(2)}</strong></div></div>`; })()}
+      <div class="totals"><div><strong>Total ruta: S/ ${totalMonto.toFixed(2)}</strong></div><div><strong>Efectivo: S/ ${totalEf.toFixed(2)}</strong></div><div><strong>Yape: S/ ${totalYa.toFixed(2)}</strong></div><div><strong>Transferencia: S/ ${totalTr.toFixed(2)}</strong></div><div><strong>Total pagado pedidos: S/ ${totalPag.toFixed(2)}</strong></div><div><strong>TOTAL GENERAL A RENDIR: S/ ${totalGeneralPrint.toFixed(2)}</strong></div></div><div class="sm" style="margin-top:2pt">Incluye: pedidos S/ ${totalPag.toFixed(2)}${totalCobro ? ` · cobro de deudas S/ ${totalCobro.toFixed(2)}` : ""}${avTotalPrint ? ` · autoventa S/ ${avTotalPrint.toFixed(2)}` : ""}</div>${cuadrePrint}
+      ${(() => { const av = route.autoventa || state.autoventa || {}; const cg = Array.isArray(av.carga) ? av.carga : []; if (!cg.length) return ""; const rowsAv = cg.map((it, i) => `<tr><td class="c">${i + 1}</td><td><strong>${esc(it.producto)}</strong></td><td class="c">${esc(it.cantidad)}</td><td class="r">S/ ${Number(it.precioUnitario || 0).toFixed(2)}</td><td class="c tot-cell"><strong>${esc(it.cantidadVendida)}</strong></td><td class="c tot-cell"><strong>${esc(it.quedan)}</strong></td><td class="r tot-cell"><strong>S/ ${(Number(it.precioUnitario || 0) * Number(it.cantidadVendida || 0)).toFixed(2)}</strong></td></tr>`).join(""); return `<h2 style="margin-top:14pt"><strong>AUTOVENTA — Productos a bordo para vender en ruta</strong></h2><table><colgroup><col style="width:5%"><col style="width:34%"><col style="width:12%"><col style="width:14%"><col style="width:11%"><col style="width:11%"><col style="width:13%"></colgroup><thead><tr><th class="c">#</th><th>Producto</th><th class="c">Llevados</th><th class="r">Precio unit.</th><th class="c">Vendidos</th><th class="c">Quedan</th><th class="r">Total vendido</th></tr></thead><tbody>${rowsAv}</tbody></table><div class="totals"><div><strong>Autoventa vendida: S/ ${Number(av.totales?.totalVendido || 0).toFixed(2)} (incluido en el TOTAL GENERAL A RENDIR)</strong></div><div><strong>Efectivo: S/ ${Number(av.totales?.efectivo || 0).toFixed(2)}</strong></div><div><strong>Yape: S/ ${Number(av.totales?.yape || 0).toFixed(2)}</strong></div><div><strong>Transferencia: S/ ${Number(av.totales?.transferencia || 0).toFixed(2)}</strong></div></div>`; })()}
       <div class="foot"><div><strong>Entregas:</strong> ${ents.length}</div><div><strong>Generado:</strong> ${esc(fmtFechaLocal(new Date().toISOString(), true))}</div></div>
       <div class="sign">Firma responsable</div>
       </body></html>`;
@@ -3462,6 +3493,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   async function loadBackupList(force = false) {
     const box = qs("#admin-backup-list");
     if (!box || !state.session) return;
+    if (!state.session.usuario?.esAdminMaestro) { box.textContent = "Los respaldos son exclusivos del admin maestro."; return; }
     if (!force && Date.now() - _lastBackupList < 60000) return;
     _lastBackupList = Date.now();
     try {
