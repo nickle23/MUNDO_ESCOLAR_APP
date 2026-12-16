@@ -327,13 +327,14 @@ export async function adminListUsuarios(params) {
   const hasTel1 = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','TELEFONO') AS c")).recordset[0]?.c != null;
   const permColsL = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','PUEDE_VER_RUTAS_ANTIGUAS') AS A, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_RUTAS_FUTURAS') AS F, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_DEUDAS') AS D")).recordset[0] || {};
   const hasPvaL = permColsL.A != null, hasPvfL = permColsL.F != null, hasPvdL = permColsL.D != null;
+  const hasMaestro = ((await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','ES_ADMIN_MAESTRO') AS c")).recordset[0]?.c != null);
   const hasSes = (await pool.request().query("SELECT OBJECT_ID('dbo.SESIONES_USUARIO','U') AS o")).recordset[0]?.o != null;
   const hasGeo = hasSes && ((await pool.request().query("SELECT COL_LENGTH('dbo.SESIONES_USUARIO','LATITUD') AS c")).recordset[0]?.c != null);
   const hasDesc = hasSes && ((await pool.request().query("SELECT COL_LENGTH('dbo.SESIONES_USUARIO','DESCONECTADO_EN') AS c")).recordset[0]?.c != null);
   const fmtDT = fmtFechaISO;
   const r = await pool.request().query(`
     SELECT ID_USUARIO, NOMBRE, CONDUCTOR_HOJA, PIN, ROL, ACTIVO, PUEDE_COBRAR_DEUDAS, NOTAS
-    ${hasTel1?', TELEFONO':''}${hasTel?', TELEFONOS_JSON':''}${hasDir?', DIRECCION':''}${hasDirs?', DIRECCIONES_JSON':''}${hasCumple?', FECHA_CUMPLEANOS':''}${hasPvaL?', PUEDE_VER_RUTAS_ANTIGUAS':''}${hasPvfL?', PUEDE_VER_RUTAS_FUTURAS':''}${hasPvdL?', PUEDE_VER_DEUDAS':''}
+    ${hasTel1?', TELEFONO':''}${hasTel?', TELEFONOS_JSON':''}${hasDir?', DIRECCION':''}${hasDirs?', DIRECCIONES_JSON':''}${hasCumple?', FECHA_CUMPLEANOS':''}${hasPvaL?', PUEDE_VER_RUTAS_ANTIGUAS':''}${hasPvfL?', PUEDE_VER_RUTAS_FUTURAS':''}${hasPvdL?', PUEDE_VER_DEUDAS':''}${hasMaestro?', ES_ADMIN_MAESTRO':''}
     ${hasSes ? ', s.DISPOSITIVO AS SES_DISPOSITIVO, s.CONECTADO_EN AS SES_CONECTADO, s.ULTIMA_VEZ AS SES_ULTIMA, s.IP AS SES_IP, s.ENLINEA AS SES_ENLINEA' : ', NULL AS SES_DISPOSITIVO, NULL AS SES_CONECTADO, NULL AS SES_ULTIMA, NULL AS SES_IP, 0 AS SES_ENLINEA'}${hasGeo ? ', s.LATITUD AS SES_LAT, s.LONGITUD AS SES_LON, s.PRECISION_M AS SES_PREC, s.UBICACION_EN AS SES_UBI_EN' : ', NULL AS SES_LAT, NULL AS SES_LON, NULL AS SES_PREC, NULL AS SES_UBI_EN'}${hasSes ? ', u.U_DISPOSITIVO AS SESU_DISPOSITIVO, u.U_CONECTADO AS SESU_CONECTADO, u.U_ULTIMA AS SESU_ULTIMA, u.U_DESCONECTADO AS SESU_DESCONECTADO' : ', NULL AS SESU_DISPOSITIVO, NULL AS SESU_CONECTADO, NULL AS SESU_ULTIMA, NULL AS SESU_DESCONECTADO'}
     FROM dbo.USUARIOS
     ${hasSes ? `OUTER APPLY (SELECT TOP 1 DISPOSITIVO, CONECTADO_EN, ULTIMA_VEZ, IP, CASE WHEN ULTIMA_VEZ >= DATEADD(minute,-5,SYSDATETIME()) THEN 1 ELSE 0 END AS ENLINEA${hasGeo ? ', LATITUD, LONGITUD, PRECISION_M, UBICACION_EN' : ', NULL AS LATITUD, NULL AS LONGITUD, NULL AS PRECISION_M, NULL AS UBICACION_EN'} FROM dbo.SESIONES_USUARIO WHERE ID_USUARIO=dbo.USUARIOS.ID_USUARIO AND ACTIVA=1 ORDER BY CONECTADO_EN DESC) s` : 'OUTER APPLY (SELECT NULL AS DISPOSITIVO, NULL AS CONECTADO_EN, NULL AS ULTIMA_VEZ, NULL AS IP, 0 AS ENLINEA, NULL AS LATITUD, NULL AS LONGITUD, NULL AS PRECISION_M, NULL AS UBICACION_EN WHERE 1=0) s'}
@@ -349,6 +350,7 @@ export async function adminListUsuarios(params) {
       idUsuario: u.ID_USUARIO, nombre: u.NOMBRE || '', conductorHoja: u.CONDUCTOR_HOJA || '', pin: u.PIN || '',
       rol: u.ROL || 'REPARTIDOR', activo: !!u.ACTIVO, puedeCobrarDeudas: !!u.PUEDE_COBRAR_DEUDAS, notas: u.NOTAS || '',
       puedeVerRutasAntiguas: hasPvaL ? !!u.PUEDE_VER_RUTAS_ANTIGUAS : true, puedeVerRutasFuturas: hasPvfL ? !!u.PUEDE_VER_RUTAS_FUTURAS : true, puedeVerDeudas: hasPvdL ? !!u.PUEDE_VER_DEUDAS : true,
+      esAdminMaestro: hasMaestro ? !!u.ES_ADMIN_MAESTRO : false,
       telefono: phonePrimary(telefonos), telefonos, direccion: addressPrimary(direcciones, hasDir?u.DIRECCION:''), direcciones, fechaCumpleanos: hasCumple?toDateStr(u.FECHA_CUMPLEANOS):'',
       sesionActiva: !!u.SES_CONECTADO, sesionDispositivo: u.SES_DISPOSITIVO || '', sesionIp: u.SES_IP || '',
       sesionConectadaEn: fmtDT(u.SES_CONECTADO), sesionUltimaVez: fmtDT(u.SES_ULTIMA),
@@ -367,6 +369,8 @@ export async function adminKickUsuario(params) {
   const idUsuario = cleanStr(params.idUsuario, 50);
   if (!idUsuario) throw new Error('Falta el identificador del usuario.');
   const pool = await getPool();
+  const tRowK = (await pool.request().input('id', sql.NVarChar(50), idUsuario).query('SELECT TOP 1 ES_ADMIN_MAESTRO FROM dbo.USUARIOS WHERE ID_USUARIO=@id')).recordset[0];
+  if (tRowK && Number(tRowK.ES_ADMIN_MAESTRO || 0) === 1 && String(user.id || '') !== String(idUsuario)) throw new Error('El admin maestro no puede ser desconectado por otro usuario.');
   try {
     const has = (await pool.request().query("SELECT OBJECT_ID('dbo.SESIONES_USUARIO','U') AS o")).recordset[0]?.o != null;
     if (has) await pool.request().input('id', sql.NVarChar(50), idUsuario).query('UPDATE dbo.SESIONES_USUARIO SET ACTIVA=0, DESCONECTADO_EN=SYSDATETIME() WHERE ID_USUARIO=@id AND ACTIVA=1');
@@ -415,7 +419,16 @@ export async function adminSaveUsuario(params) {
   const hasCumple = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','FECHA_CUMPLEANOS') AS c")).recordset[0]?.c != null;
   const permCols = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','PUEDE_VER_RUTAS_ANTIGUAS') AS A, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_RUTAS_FUTURAS') AS F, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_DEUDAS') AS D")).recordset[0] || {};
   const hasPva = permCols.A != null, hasPvf = permCols.F != null, hasPvd = permCols.D != null;
-  const exists = await pool.request().input('id', sql.NVarChar(50), idUsuario).query('SELECT TOP 1 ID_USUARIO, PIN AS PIN_ACTUAL FROM dbo.USUARIOS WHERE ID_USUARIO=@id');
+  const exists = await pool.request().input('id', sql.NVarChar(50), idUsuario).query('SELECT TOP 1 ID_USUARIO, PIN AS PIN_ACTUAL, ROL, ES_ADMIN_MAESTRO FROM dbo.USUARIOS WHERE ID_USUARIO=@id');
+  // Admin maestro: cuenta intocable para terceros (solo el mismo maestro se modifica; su rol y vigencia no cambian)
+  const targetRow = exists.recordset[0] || null;
+  const actorEsMaestro = !!user.esAdminMaestro;
+  const targetEsMaestro = !!(targetRow && Number(targetRow.ES_ADMIN_MAESTRO || 0) === 1);
+  const targetEsAdmin = !!targetRow && String(targetRow.ROL || '').toUpperCase() === 'ADMIN';
+  if (targetEsMaestro && String(user.id || '') !== String(idUsuario)) throw new Error('El admin maestro solo puede ser modificado por sí mismo.');
+  if (targetEsMaestro && rol !== 'ADMIN') throw new Error('El admin maestro siempre conserva el rol Administrador.');
+  if (targetEsMaestro && !activo) throw new Error('El admin maestro no puede desactivarse.');
+  if (!actorEsMaestro && (rol === 'ADMIN' || targetEsAdmin) && String(user.id || '') !== String(idUsuario)) throw new Error('Solo el admin maestro puede crear o modificar cuentas administradoras.');
   const parseFlag = (v, def) => (v === undefined || v === null) ? def : ((v === true || String(v) === '1' || String(v).toLowerCase() === 'true') ? 1 : 0);
   let actuales = { pva: 1, pvf: 1, pvd: 1 };
   if (exists.recordset[0] && (hasPva || hasPvf || hasPvd)) {

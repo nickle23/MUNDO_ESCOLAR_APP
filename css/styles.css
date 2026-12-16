@@ -633,7 +633,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .topbar { flex-wrap: wrap; row-gap: 8px; padding: 10px 12px; }
   .topbar .brand { flex: 1 1 auto; min-width: 0; }
   .brand .title, .brand .subtitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .topbar .top-actions { flex: 1 1 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 6px; }
+  .topbar .top-actions { flex: 1 1 100%; display: grid; grid-template-columns: 38px repeat(auto-fit, minmax(0, 1fr)); gap: 6px; }
   .topbar .top-actions .btn, .topbar .top-actions .theme-toggle { width: 100%; text-align: center; }
 }
 

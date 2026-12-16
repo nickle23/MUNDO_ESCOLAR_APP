@@ -13,7 +13,7 @@ async function verifyPin(params = {}) {
       .input('pin', sql.NVarChar(50), pin)
       .query(`
         SELECT TOP 1 ID_USUARIO, NOMBRE, CONDUCTOR_HOJA, ROL, PUEDE_COBRAR_DEUDAS, ACTIVO,
-               PUEDE_VER_RUTAS_ANTIGUAS, PUEDE_VER_RUTAS_FUTURAS, PUEDE_VER_DEUDAS,
+               PUEDE_VER_RUTAS_ANTIGUAS, PUEDE_VER_RUTAS_FUTURAS, PUEDE_VER_DEUDAS, ES_ADMIN_MAESTRO,
                (SELECT COUNT(*) FROM dbo.USUARIOS WHERE PIN = @pin AND ACTIVO = 1) AS NCONPIN
         FROM dbo.USUARIOS
         WHERE PIN = @pin AND ACTIVO = 1
@@ -22,7 +22,7 @@ async function verifyPin(params = {}) {
     r = await pool.request()
       .input('pin', sql.NVarChar(50), pin)
       .query(`
-        SELECT TOP 1 ID_USUARIO, NOMBRE, CONDUCTOR_HOJA, ROL, PUEDE_COBRAR_DEUDAS, ACTIVO,
+        SELECT TOP 1 ID_USUARIO, NOMBRE, CONDUCTOR_HOJA, ROL, PUEDE_COBRAR_DEUDAS, ACTIVO, ES_ADMIN_MAESTRO,
                (SELECT COUNT(*) FROM dbo.USUARIOS WHERE PIN = @pin AND ACTIVO = 1) AS NCONPIN
         FROM dbo.USUARIOS
         WHERE PIN = @pin AND ACTIVO = 1
@@ -40,6 +40,7 @@ async function verifyPin(params = {}) {
     puedeVerRutasAntiguas: row.PUEDE_VER_RUTAS_ANTIGUAS == null ? true : !!row.PUEDE_VER_RUTAS_ANTIGUAS,
     puedeVerRutasFuturas: row.PUEDE_VER_RUTAS_FUTURAS == null ? true : !!row.PUEDE_VER_RUTAS_FUTURAS,
     puedeVerDeudas: row.PUEDE_VER_DEUDAS == null ? true : !!row.PUEDE_VER_DEUDAS,
+    esAdminMaestro: !!row.ES_ADMIN_MAESTRO,
   };
 }
 
