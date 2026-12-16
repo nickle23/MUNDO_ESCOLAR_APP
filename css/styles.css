@@ -692,6 +692,27 @@ body.dark .cuadre-tabla .cuadre-total td { background: #26313d; }
   .topbar .btn, .topbar .theme-toggle { min-height: 40px; }
 }
 
+/* Cuadre de caja en pantallas pequeñas: cada concepto se vuelve tarjeta con etiqueta:valor (nada sale del marco) */
+@media (max-width: 640px) {
+  .cuadre-tabla { display: block; }
+  .cuadre-tabla thead { display: none; }
+  .cuadre-tabla tbody { display: block; }
+  .cuadre-tabla tr { display: block; width: 100%; border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; background: var(--card); }
+  .cuadre-tabla tr.cuadre-total { background: #eef4fc; }
+  body.dark .cuadre-tabla tr.cuadre-total { background: #26313d; }
+  .cuadre-tabla td { display: grid; grid-template-columns: 118px minmax(0, 1fr); gap: 8px; align-items: baseline; border-bottom: 1px dashed var(--border); padding: 4px 0; min-width: 0; }
+  .cuadre-tabla td:last-child { border-bottom: 0; }
+  .cuadre-tabla td:first-child { display: block; font-weight: 700; color: var(--text-strong); padding-bottom: 6px; }
+  .cuadre-tabla td[data-label]::before { content: attr(data-label); font-size: 10.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .02em; }
+  .cuadre-tabla .r { text-align: right; }
+  .cuadre-tabla .c { text-align: right; }
+  .card, .item, .modal-panel { min-width: 0; max-width: 100%; }
+  .item-meta { flex-wrap: wrap; }
+  .item-meta > div { min-width: 0; overflow-wrap: anywhere; }
+  .detail-head { flex-wrap: wrap; }
+  .totals-sub span { overflow-wrap: anywhere; }
+}
+
 /* Proteccion de contenido: marca de agua con usuario (atribucion) y escudo al salir de la app */
 #watermark { position: fixed; inset: 0; z-index: 25; pointer-events: none; background-repeat: repeat; background-size: 460px 190px; opacity: .55; }
 #content-shield { position: fixed; inset: 0; z-index: 130; display: flex; align-items: center; justify-content: center; background: rgba(18, 27, 36, 0.45); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); cursor: pointer; }
