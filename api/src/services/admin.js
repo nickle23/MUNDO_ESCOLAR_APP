@@ -1050,7 +1050,7 @@ export async function adminDeleteCliente(params) {
   const checks = [
     { q: 'SELECT COUNT(*) c FROM dbo.ENTREGAS WHERE ID_CLIENTE=@id', msg: 'el cliente tiene entregas/rutas asociadas' },
     { q: "SELECT COUNT(*) c FROM dbo.DEUDAS WHERE ID_CLIENTE=@id AND UPPER(ESTADO)<>'ANULADA' AND SALDO_PENDIENTE>0.009", msg: 'el cliente tiene deudas pendientes' },
-    { q: 'SELECT COUNT(*) c FROM dbo.MOVIMIENTOS WHERE ID_CLIENTE=@id', msg: 'el cliente tiene movimientos registrados' },
+    { q: "SELECT COUNT(*) c FROM dbo.MOVIMIENTOS WHERE ID_CLIENTE=@id AND TIPO NOT IN ('CLIENTE_GUARDADO','CLIENTE_ELIMINADO')", msg: 'el cliente tiene movimientos registrados' },
   ];
   for (const c of checks) {
     const rr = await pool.request().input('id', sql.NVarChar(50), idCliente).query(c.q);

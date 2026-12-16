@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v125"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v126"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -2985,10 +2985,13 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       state.admin.movimientos = movs;
       if (!box) return;
       if (!movs.length) { box.innerHTML = `<div class="empty card" style="margin:0">Sin movimientos.</div>`; return; }
+      const tipoLbl = (t) => ({ PAGO_ENTREGA: 'Pago de pedido', COBRO_DEUDA: 'Abono de deuda', DEUDA_MANUAL: 'Deuda registrada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', CARGA_AUTOVENTA: 'Carga de autoventa', AUTOVENTA: 'Venta de autoventa', USUARIO_GUARDADO: 'Usuario guardado', USUARIO_DESCONECTADO: 'Usuario desconectado', CLIENTE_GUARDADO: 'Cliente guardado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_GUARDADO: 'Vendedor guardado' }[String(t || '').toUpperCase()] || String(t || 'Movimiento'));
+      const resLbl = (r) => ({ PAGO_COMPLETO: 'Pago completo', PAGO_PARCIAL_GENERA_DEUDA: 'Pago parcial (genera deuda)', CANCELA_DEUDA: 'Deuda cancelada', ABONO_DEUDA: 'Abono a deuda', DEUDA_REGISTRADA: 'Deuda registrada', VENTA_AUTOVENTA: 'Venta registrada', VENTA_ANULADA: 'Venta anulada', CARGA_GUARDADA: 'Carga guardada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', USUARIO_CREADO: 'Usuario creado', USUARIO_ACTUALIZADO: 'Usuario actualizado', DESCONEXION_FORZADA: 'Desconexión forzada', CLIENTE_CREADO: 'Cliente creado', CLIENTE_ACTUALIZADO: 'Cliente actualizado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_CREADO: 'Vendedor creado', VENDEDOR_ACTUALIZADO: 'Vendedor actualizado' }[String(r || '').toUpperCase()] || String(r || '-'));
       box.innerHTML = movs.map(m => `
         <div class="item">
-          <div class="item-head"><div><div class="item-name">${esc(m.tipo||"MOV")} · ${esc(m.clienteNombre||m.idCliente||"-")}</div><div class="item-addr">${esc(fmtFechaLocal(m.fechaHora, true))} · ${esc(m.usuario||"")}</div></div><span class="badge st-PAGADO">${money(m.montoAplicado)}</span></div>
-          <div class="item-meta"><div><span class="label">Ef/Yape/Tr:</span> <strong>${money(m.efectivo)} / ${money(m.yape)} / ${money(m.transferencia)}</strong></div><div><span class="label">Resultado:</span> <strong>${esc(m.resultado||"-")}</strong></div></div>
+          <div class="item-head"><div><div class="item-name">${esc(tipoLbl(m.tipo))}${m.clienteNombre ? ` · ${esc(m.clienteNombre)}` : (m.idCliente ? ` · ${esc(m.idCliente)}` : "")}${m.idRuta ? ` · ${esc(m.idRuta)}` : ""}</div><div class="item-addr">${esc(fmtFechaLocal(m.fechaHora, true))} · Usuario: <strong>${esc(m.usuario || "-")}</strong></div></div><span class="badge st-PAGADO">${money(m.montoAplicado)}</span></div>
+          <div class="item-meta"><div><span class="label">Ef/Yape/Tr:</span> <strong>${money(m.efectivo)} / ${money(m.yape)} / ${money(m.transferencia)}</strong></div><div><span class="label">Resultado:</span> <strong>${esc(resLbl(m.resultado))}</strong></div></div>
+          ${m.observacion ? `<div class="muted small obs-strong"><strong>${esc(m.observacion)}</strong></div>` : ""}
         </div>`).join("");
       aplicarFiltroListas("#adm-movs-q", "#admin-movs");
     } catch (e) { if (box) box.innerHTML = `<span class="msg err">${esc(e.message||String(e))}</span>`; }
@@ -3455,7 +3458,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     ensureAddressRows("adm-v-dirs",[]); ensureAddressRows("adm-c-dirs",[]); ensureAddressRows("adm-u-dirs",[]);
     const btnPrintDeudores = qs("#btn-print-deudores"); if (btnPrintDeudores) btnPrintDeudores.addEventListener("click", () => { const d = state.admin?.deudas || []; if (!d.length) { toast("No hay deudas cargadas para imprimir. Abre Deudas/Mov. y espera que carguen.", 3500); return; } printDeudoresReport(d); });
     const movDesde = qs("#mov-desde"), movHasta = qs("#mov-hasta");
-    if (movDesde && !movDesde.value) movDesde.value = todayISO();
+    if (movDesde && !movDesde.value) { const d30 = new Date(todayISO() + "T12:00:00"); d30.setDate(d30.getDate() - 30); movDesde.value = d30.toISOString().slice(0, 10); }
     if (movHasta && !movHasta.value) movHasta.value = todayISO();
     qs("#btn-mov-descargar")?.addEventListener("click", async () => {
       const desde = movDesde?.value || todayISO();
