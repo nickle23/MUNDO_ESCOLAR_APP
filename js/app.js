@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v145"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v146"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -761,7 +761,7 @@
 
     const agData = { baseBultos: num(e.baseBultos ?? e.totB ?? 0), baseMonto: num(e.baseMonto ?? e.montoCobrar ?? e.totMont ?? 0), items: Array.isArray(e.agregados)?e.agregados:[], totB: e.totB, montoCobrar: e.montoCobrar, totMont: e.totMont };
     if (typeof renderAgregadosUI === "function") renderAgregadosUI(agData);
-    renderAgregadosBreakdown({ baseBultos: agData.baseBultos, baseMonto: agData.baseMonto, items: agData.items, totalBultos: num(e.totB), totalMonto: num(e.montoCobrar ?? e.totMont) });
+    renderAgregadosBreakdown({ baseBultos: agData.baseBultos, baseMonto: agData.baseMonto, items: agData.items, totalBultos: num(e.totB), totalMonto: num(e.montoCobrar ?? e.totMont), ajusteMonto: num(e.ajusteMonto || 0), ajusteTipo: e.ajusteTipo || '', ajusteMotivo: e.ajusteMotivo || '' });
 
     applyDetailMode();
     updateCalcs();
@@ -1055,7 +1055,14 @@
       rows.push(`<div class="item" style="margin:0"><div class="item-head"><div><div class="item-name">${esc(it.desc || `Agregado ${idx+1}`)}</div><div class="item-addr">Bultos: ${esc(roundMoney(num(it.bultos)))} · Monto: ${money(roundMoney(num(it.monto)))}</div></div><span class="badge st-REPROGRAMADO">AGREGADO ${idx+1}</span></div></div>`);
     });
     if (!items.length) rows.push(`<div class="item" style="margin:0"><div class="item-head"><div><div class="item-name">Sin agregados</div><div class="item-addr">Este pedido no tiene agregados registrados.</div></div></div></div>`);
-    rows.push(`<div class="item" style="margin:0;border-left-color:#0a6ed1"><div class="item-head"><div><div class="item-name"><strong>Total pedido</strong></div><div class="item-addr">Bultos: <strong>${esc(totalB)}</strong> · Monto: <strong>${money(totalM)}</strong></div></div><span class="badge st-PAGADO">TOTAL</span></div></div>`);
+    const ajM = roundMoney(num(ag?.ajusteMonto));
+    if (ajM) {
+      const inicialM = roundMoney(totalM - ajM);
+      const esCorr = String(ag.ajusteTipo || '').toUpperCase() === 'CORRECCION';
+      rows.push(`<div class="item" style="margin:0"><div class="item-head"><div><div class="item-name">Monto inicial del pedido</div><div class="item-addr">Antes del ajuste · Monto: <strong>${money(inicialM)}</strong></div></div><span class="badge st-PENDIENTE">INICIAL</span></div></div>`);
+      rows.push(`<div class="item" style="margin:0"><div class="item-head"><div><div class="item-name">${esCorr ? 'Corrección de precio' : 'Descuento / reclamo'}: <strong>${ajM > 0 ? '+' : '−'}${money(Math.abs(ajM))}</strong></div><div class="item-addr">Motivo: ${esc(ag.ajusteMotivo || 'Sin motivo registrado')}</div></div><span class="badge ${esCorr ? 'st-PAGADO' : 'st-RECHAZADO'}">${esCorr ? 'CORRECCIÓN' : 'DESCUENTO'}</span></div></div>`);
+    }
+    rows.push(`<div class="item" style="margin:0;border-left-color:#0a6ed1"><div class="item-head"><div><div class="item-name"><strong>${ajM ? 'Monto final a cobrar' : 'Total pedido'}</strong></div><div class="item-addr">Bultos: <strong>${esc(totalB)}</strong> · Monto: <strong>${money(totalM)}</strong></div></div><span class="badge st-PAGADO">TOTAL</span></div></div>`);
     const html = rows.join("");
     const box = qs("#detail-agregados-breakdown"); if (box) box.innerHTML = html;
     const ro = qs("#detail-agregados-readonly-body"); if (ro) ro.innerHTML = html;
@@ -1079,12 +1086,15 @@
         info.textContent = has ? `Original: ${money(ag.baseMonto)} / ${ag.baseBultos} bultos | Agregados: ${money(ag.addMonto)} / ${ag.addBultos} bultos` : "";
         info.classList.toggle("hidden", !has);
       }
-      renderAgregadosBreakdown(ag);
+      const ajT2 = qs("#adj-tipo")?.value || "", ajM2 = roundMoney(num(qs("#adj-monto")?.value));
+      const ajF2 = ajT2 === "CORRECCION" ? ajM2 : (ajT2 === "DESCUENTO" ? -ajM2 : 0);
+      renderAgregadosBreakdown({ ...ag, totalMonto: roundMoney(ag.totalMonto + ajF2), ajusteMonto: ajF2, ajusteTipo: ajT2, ajusteMotivo: (qs("#adj-motivo")?.value || "").trim() });
       updateCalcs();
     } else if (e) {
       renderAgregadosBreakdown({
         baseBultos: num(e.baseBultos ?? e.totB), baseMonto: num(e.baseMonto ?? e.montoCobrar ?? e.totMont),
-        items: Array.isArray(e.agregados)?e.agregados:[], totalBultos: num(e.totB), totalMonto: num(e.montoCobrar ?? e.totMont)
+        items: Array.isArray(e.agregados)?e.agregados:[], totalBultos: num(e.totB), totalMonto: num(e.montoCobrar ?? e.totMont),
+        ajusteMonto: num(e.ajusteMonto || 0), ajusteTipo: e.ajusteTipo || '', ajusteMotivo: e.ajusteMotivo || ''
       });
     }
   }
@@ -1119,6 +1129,8 @@
 
     const calcMonto = qs("#calc-monto");
     if (calcMonto) calcMonto.textContent = money(monto);
+    const iniWrap = qs("#calc-inicial-wrap"), iniEl = qs("#calc-inicial");
+    if (iniWrap && iniEl) { const hayAj = adjFirmadoUI !== 0 || num(e.ajusteMonto || 0) !== 0; iniWrap.classList.toggle("hidden", !hayAj); if (hayAj) iniEl.textContent = money(sinAjCalc); }
     const totalEl = qs("#calc-total"); if (totalEl) totalEl.textContent = money(total);
     const saldoEl = qs("#calc-saldo");
     if (saldoEl) { saldoEl.textContent = money(saldo); saldoEl.className = saldo > 0 ? "text-danger" : "text-success"; }
@@ -1932,7 +1944,7 @@
             <td data-label="Orden"><div style="display:flex;align-items:center;gap:6px"><span class="adm-drag-handle" title="Arrastrar para ordenar" style="cursor:grab;font-size:18px;line-height:1;user-select:none;color:var(--primary)">&#9776;</span><strong class="adm-order-num" style="min-width:18px;text-align:center">${idx+1}</strong><div style="display:flex;flex-direction:row;gap:4px"><button type="button" class="btn btn-light btn-small adm-move-up" data-move-up="${rid}" title="Subir" style="padding:2px 7px;min-width:28px;line-height:1;font-size:13px;font-weight:700">&#9650;</button><button type="button" class="btn btn-light btn-small adm-move-down" data-move-down="${rid}" title="Bajar" style="padding:2px 7px;min-width:28px;line-height:1;font-size:13px;font-weight:700">&#9660;</button></div></div></td>
             <td data-label="Cliente / Zona"><div><strong>${esc(e.cliente||"-")}</strong></div><div class="muted small">ID: ${esc(e.idCliente||"-")}</div><div class="muted small">Dirección: ${esc(e.direccion||"-")}</div><div class="muted small">Zona: ${esc(e.zona||"-")}</div><div class="muted small">Tel: ${esc(e.telefono||"-")}</div>${e.observacion?`<div class="muted small obs-strong"><strong>Obs.: ${esc(e.observacion)}</strong></div>`:""}</td>
             <td data-label="Vendedor">${vendTxt}</td>
-            <td data-label="Pedido">${e.esSoloCobro ? `<div><span class="badge st-SOLO_COBRO">SOLO COBRO</span></div><div class="muted small">Visita solo para cobrar deuda${e.idDeudaCobro ? ` · ${esc(e.idDeudaCobro)}` : ""}</div>` : `<div><strong>${esc(e.totB)} b</strong> · ${money(e.montoCobrar)}</div><div class="muted small">Orig: ${esc(baseB)} b / S/ ${baseM.toFixed(2)}</div><div class="muted small">${agText}</div>`}</td>
+            <td data-label="Pedido">${e.esSoloCobro ? `<div><span class="badge st-SOLO_COBRO">SOLO COBRO</span></div><div class="muted small">Visita solo para cobrar deuda${e.idDeudaCobro ? ` · ${esc(e.idDeudaCobro)}` : ""}</div>` : `<div><strong>${esc(e.totB)} b</strong> · ${money(e.montoCobrar)}</div><div class="muted small">Orig: ${esc(baseB)} b / S/ ${baseM.toFixed(2)}</div><div class="muted small">${agText}</div>${num(e.ajusteMonto) ? `<div class="muted small"><strong>${e.ajusteTipo === 'CORRECCION' ? 'Corrección de precio' : 'Descuento/reclamo'} ${num(e.ajusteMonto) > 0 ? '+' : '−'}${money(Math.abs(num(e.ajusteMonto)))}</strong> · Inicial ${money(roundMoney(num(e.montoCobrar) - num(e.ajusteMonto)))} · Final ${money(e.montoCobrar)}${e.ajusteMotivo ? ` · Motivo: ${esc(e.ajusteMotivo)}` : ""}</div>` : ""}`}</td>
             <td data-label="Pago"><div><strong>${money(e.totalPagadoHoy)}</strong></div><div class="muted small">${pagoDet}</div></td>
             <td data-label="Estado"><div>${badgeEstado(e.estadoEntrega || "PENDIENTE")}</div></td>
             <td data-label="Acciones"><div class="item-actions"><button class="btn btn-light btn-small" data-admin-inline-ent="${rid}">Editar</button><button class="btn btn-light btn-small" data-admin-edit-ent="${rid}">Abrir</button><button class="btn btn-danger btn-small" data-admin-del-ent="${rid}">Eliminar</button></div></td>
@@ -1950,6 +1962,7 @@
               </div>
               <div class="mt"><div class="detail-head" style="margin-bottom:6px"><label style="margin:0">Agregados</label><button class="btn-back" type="button" data-adm-ie-add-ag="${rid}">+ Agregado</button></div><div id="adm-ie-ag-${rid}" class="list"></div></div>
               <div class="muted small mt" id="adm-ie-total-${rid}"></div>
+              ${num(e.ajusteMonto) ? `<div class="muted small mt">Monto inicial: <strong>${money(roundMoney(num(e.montoCobrar) - num(e.ajusteMonto)))}</strong> · ${e.ajusteTipo === 'CORRECCION' ? 'Corrección de precio' : 'Descuento/reclamo'} ${num(e.ajusteMonto) > 0 ? '+' : '−'}${money(Math.abs(num(e.ajusteMonto)))}${e.ajusteMotivo ? ` — Motivo: ${esc(e.ajusteMotivo)}` : ""} · Monto final: <strong>${money(e.montoCobrar)}</strong></div>` : ""}
               <div class="item-actions mt"><button class="btn btn-primary btn-small" data-adm-ie-save="${rid}">Guardar pedido</button><button class="btn btn-light btn-small" data-adm-ie-cancel="${rid}">Cancelar</button></div>
               <div class="msg" id="adm-ie-msg-${rid}"></div>
             </div>
@@ -3425,8 +3438,8 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         } else {
           detalle += `<div class="sm">Sin agregados</div>`;
         }
-        if (num(e.ajusteMonto)) detalle += `<div class="sm"><strong>${e.ajusteTipo === 'CORRECCION' ? 'Corrección de precio' : 'Descuento/reclamo'}: ${num(e.ajusteMonto) > 0 ? '+' : '−'}S/ ${Math.abs(num(e.ajusteMonto)).toFixed(2)}</strong>${e.ajusteMotivo ? ` — ${esc(e.ajusteMotivo)}` : ""}</div>`;
-        detalle += `<div class="sm"><strong>Total: ${esc(totalB)} bultos / S/ ${totalM.toFixed(2)}</strong></div>`;
+        if (num(e.ajusteMonto)) detalle += `<div class="sm"><strong>Monto inicial del pedido: S/ ${(totalM - num(e.ajusteMonto)).toFixed(2)}</strong></div><div class="sm"><strong>${e.ajusteTipo === 'CORRECCION' ? 'Corrección de precio' : 'Descuento/reclamo'}: ${num(e.ajusteMonto) > 0 ? '+' : '−'}S/ ${Math.abs(num(e.ajusteMonto)).toFixed(2)}</strong>${e.ajusteMotivo ? ` — Motivo: ${esc(e.ajusteMotivo)}` : ""}</div>`;
+        detalle += `<div class="sm"><strong>${num(e.ajusteMonto) ? 'Monto final a cobrar' : 'Total'}: ${num(e.ajusteMonto) ? '' : `${esc(totalB)} bultos / `}S/ ${totalM.toFixed(2)}</strong></div>`;
       }
       const zona = e.zona ? ` | Zona: ${esc(e.zona)}` : '';
       const tel = e.telefono ? ` | Tel: ${esc(e.telefono)}` : '';
