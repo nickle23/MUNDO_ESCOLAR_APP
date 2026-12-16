@@ -60,7 +60,7 @@ export async function requireAuth(params = {}) {
     return user;
   }
   if (Number(rows[0].DIAS || 0) > 7) {
-    try { await pool.request().input('sid', sql.NVarChar(64), String(rows[0].ID_SESION)).query('UPDATE dbo.SESIONES_USUARIO SET ACTIVA=0 WHERE ID_SESION=@sid'); } catch (e) {}
+    try { await pool.request().input('sid', sql.NVarChar(64), String(rows[0].ID_SESION)).query('UPDATE dbo.SESIONES_USUARIO SET ACTIVA=0, DESCONECTADO_EN=SYSDATETIME() WHERE ID_SESION=@sid'); } catch (e) {}
     throw new Error(SESION_CERRADA);
   }
   if (!token || hashToken(token) !== String(rows[0].TOKEN_HASH || '')) throw new Error(SESION_CERRADA);
@@ -99,7 +99,7 @@ export async function logoutUser(params = {}) {
     if (user.idSesion) {
       const pool = await getPool();
       await pool.request().input('sid', sql.NVarChar(64), String(user.idSesion))
-        .query('UPDATE dbo.SESIONES_USUARIO SET ACTIVA=0 WHERE ID_SESION=@sid');
+        .query('UPDATE dbo.SESIONES_USUARIO SET ACTIVA=0, DESCONECTADO_EN=SYSDATETIME() WHERE ID_SESION=@sid');
     }
   } catch (e) {}
   return { ok: true };
@@ -153,7 +153,7 @@ export async function loginUser(params = {}) {
   const token = crypto.randomBytes(24).toString('hex');
   const idSesion = 'SES_' + Date.now().toString(36).toUpperCase() + '_' + crypto.randomBytes(6).toString('hex').toUpperCase();
   await pool.request().input('id', sql.NVarChar(50), user.id)
-    .query('UPDATE dbo.SESIONES_USUARIO SET ACTIVA=0 WHERE ID_USUARIO=@id AND ACTIVA=1');
+    .query('UPDATE dbo.SESIONES_USUARIO SET ACTIVA=0, DESCONECTADO_EN=SYSDATETIME() WHERE ID_USUARIO=@id AND ACTIVA=1');
   await pool.request()
     .input('sid', sql.NVarChar(64), idSesion)
     .input('id', sql.NVarChar(50), user.id)

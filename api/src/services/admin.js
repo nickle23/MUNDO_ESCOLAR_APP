@@ -329,13 +329,15 @@ export async function adminListUsuarios(params) {
   const hasPvaL = permColsL.A != null, hasPvfL = permColsL.F != null, hasPvdL = permColsL.D != null;
   const hasSes = (await pool.request().query("SELECT OBJECT_ID('dbo.SESIONES_USUARIO','U') AS o")).recordset[0]?.o != null;
   const hasGeo = hasSes && ((await pool.request().query("SELECT COL_LENGTH('dbo.SESIONES_USUARIO','LATITUD') AS c")).recordset[0]?.c != null);
+  const hasDesc = hasSes && ((await pool.request().query("SELECT COL_LENGTH('dbo.SESIONES_USUARIO','DESCONECTADO_EN') AS c")).recordset[0]?.c != null);
   const fmtDT = fmtFechaISO;
   const r = await pool.request().query(`
     SELECT ID_USUARIO, NOMBRE, CONDUCTOR_HOJA, PIN, ROL, ACTIVO, PUEDE_COBRAR_DEUDAS, NOTAS
     ${hasTel1?', TELEFONO':''}${hasTel?', TELEFONOS_JSON':''}${hasDir?', DIRECCION':''}${hasDirs?', DIRECCIONES_JSON':''}${hasCumple?', FECHA_CUMPLEANOS':''}${hasPvaL?', PUEDE_VER_RUTAS_ANTIGUAS':''}${hasPvfL?', PUEDE_VER_RUTAS_FUTURAS':''}${hasPvdL?', PUEDE_VER_DEUDAS':''}
-    ${hasSes ? ', s.DISPOSITIVO AS SES_DISPOSITIVO, s.CONECTADO_EN AS SES_CONECTADO, s.ULTIMA_VEZ AS SES_ULTIMA, s.IP AS SES_IP, s.ENLINEA AS SES_ENLINEA' : ', NULL AS SES_DISPOSITIVO, NULL AS SES_CONECTADO, NULL AS SES_ULTIMA, NULL AS SES_IP, 0 AS SES_ENLINEA'}${hasGeo ? ', s.LATITUD AS SES_LAT, s.LONGITUD AS SES_LON, s.PRECISION_M AS SES_PREC, s.UBICACION_EN AS SES_UBI_EN' : ', NULL AS SES_LAT, NULL AS SES_LON, NULL AS SES_PREC, NULL AS SES_UBI_EN'}
+    ${hasSes ? ', s.DISPOSITIVO AS SES_DISPOSITIVO, s.CONECTADO_EN AS SES_CONECTADO, s.ULTIMA_VEZ AS SES_ULTIMA, s.IP AS SES_IP, s.ENLINEA AS SES_ENLINEA' : ', NULL AS SES_DISPOSITIVO, NULL AS SES_CONECTADO, NULL AS SES_ULTIMA, NULL AS SES_IP, 0 AS SES_ENLINEA'}${hasGeo ? ', s.LATITUD AS SES_LAT, s.LONGITUD AS SES_LON, s.PRECISION_M AS SES_PREC, s.UBICACION_EN AS SES_UBI_EN' : ', NULL AS SES_LAT, NULL AS SES_LON, NULL AS SES_PREC, NULL AS SES_UBI_EN'}${hasSes ? ', u.U_DISPOSITIVO AS SESU_DISPOSITIVO, u.U_CONECTADO AS SESU_CONECTADO, u.U_ULTIMA AS SESU_ULTIMA, u.U_DESCONECTADO AS SESU_DESCONECTADO' : ', NULL AS SESU_DISPOSITIVO, NULL AS SESU_CONECTADO, NULL AS SESU_ULTIMA, NULL AS SESU_DESCONECTADO'}
     FROM dbo.USUARIOS
     ${hasSes ? `OUTER APPLY (SELECT TOP 1 DISPOSITIVO, CONECTADO_EN, ULTIMA_VEZ, IP, CASE WHEN ULTIMA_VEZ >= DATEADD(minute,-5,SYSDATETIME()) THEN 1 ELSE 0 END AS ENLINEA${hasGeo ? ', LATITUD, LONGITUD, PRECISION_M, UBICACION_EN' : ', NULL AS LATITUD, NULL AS LONGITUD, NULL AS PRECISION_M, NULL AS UBICACION_EN'} FROM dbo.SESIONES_USUARIO WHERE ID_USUARIO=dbo.USUARIOS.ID_USUARIO AND ACTIVA=1 ORDER BY CONECTADO_EN DESC) s` : 'OUTER APPLY (SELECT NULL AS DISPOSITIVO, NULL AS CONECTADO_EN, NULL AS ULTIMA_VEZ, NULL AS IP, 0 AS ENLINEA, NULL AS LATITUD, NULL AS LONGITUD, NULL AS PRECISION_M, NULL AS UBICACION_EN WHERE 1=0) s'}
+    ${hasSes ? `OUTER APPLY (SELECT TOP 1 DISPOSITIVO AS U_DISPOSITIVO, CONECTADO_EN AS U_CONECTADO, ULTIMA_VEZ AS U_ULTIMA, ${hasDesc ? 'DESCONECTADO_EN AS U_DESCONECTADO' : 'NULL AS U_DESCONECTADO'} FROM dbo.SESIONES_USUARIO WHERE ID_USUARIO=dbo.USUARIOS.ID_USUARIO ORDER BY CONECTADO_EN DESC) u` : 'OUTER APPLY (SELECT NULL AS U_DISPOSITIVO, NULL AS U_CONECTADO, NULL AS U_ULTIMA, NULL AS U_DESCONECTADO WHERE 1=0) u'}
     ORDER BY ROL, NOMBRE
   `);
   return { ok: true, usuarios: r.recordset.map(u => {
@@ -350,6 +352,8 @@ export async function adminListUsuarios(params) {
       telefono: phonePrimary(telefonos), telefonos, direccion: addressPrimary(direcciones, hasDir?u.DIRECCION:''), direcciones, fechaCumpleanos: hasCumple?toDateStr(u.FECHA_CUMPLEANOS):'',
       sesionActiva: !!u.SES_CONECTADO, sesionDispositivo: u.SES_DISPOSITIVO || '', sesionIp: u.SES_IP || '',
       sesionConectadaEn: fmtDT(u.SES_CONECTADO), sesionUltimaVez: fmtDT(u.SES_ULTIMA),
+      ultimaSesionDispositivo: u.SESU_DISPOSITIVO || '', ultimaSesionConectadaEn: fmtDT(u.SESU_CONECTADO),
+      ultimaSesionUltimaVez: fmtDT(u.SESU_ULTIMA), ultimaSesionDesconectadoEn: fmtDT(u.SESU_DESCONECTADO),
       sesionLatitud: u.SES_LAT != null ? Number(u.SES_LAT) : null, sesionLongitud: u.SES_LON != null ? Number(u.SES_LON) : null,
       sesionPrecisionM: u.SES_PREC != null ? Number(u.SES_PREC) : null, sesionUbicacionEn: fmtDT(u.SES_UBI_EN),
       enLinea: !!Number(u.SES_ENLINEA || 0)
@@ -365,7 +369,7 @@ export async function adminKickUsuario(params) {
   const pool = await getPool();
   try {
     const has = (await pool.request().query("SELECT OBJECT_ID('dbo.SESIONES_USUARIO','U') AS o")).recordset[0]?.o != null;
-    if (has) await pool.request().input('id', sql.NVarChar(50), idUsuario).query('UPDATE dbo.SESIONES_USUARIO SET ACTIVA=0 WHERE ID_USUARIO=@id AND ACTIVA=1');
+    if (has) await pool.request().input('id', sql.NVarChar(50), idUsuario).query('UPDATE dbo.SESIONES_USUARIO SET ACTIVA=0, DESCONECTADO_EN=SYSDATETIME() WHERE ID_USUARIO=@id AND ACTIVA=1');
   } catch (e) {}
   await logMovSuelto(pool, user, { tipo: 'USUARIO_DESCONECTADO', resultado: 'DESCONEXION_FORZADA', observacion: `Administrador desconecto forzadamente al usuario ${idUsuario}` });
   return { ok: true, idUsuario };
@@ -441,7 +445,7 @@ export async function adminSaveUsuario(params) {
   try {
     const pinCambio = !!exists.recordset[0] && String(exists.recordset[0].PIN_ACTUAL || '') !== pinUsuario;
     if (exists.recordset[0] && (pinCambio || !activo)) {
-      await pool.request().input('id', sql.NVarChar(50), idUsuario).query('UPDATE dbo.SESIONES_USUARIO SET ACTIVA=0 WHERE ID_USUARIO=@id AND ACTIVA=1');
+      await pool.request().input('id', sql.NVarChar(50), idUsuario).query('UPDATE dbo.SESIONES_USUARIO SET ACTIVA=0, DESCONECTADO_EN=SYSDATETIME() WHERE ID_USUARIO=@id AND ACTIVA=1');
     }
   } catch (e) {}
   await logMovSuelto(pool, user, { tipo: 'USUARIO_GUARDADO', resultado: exists.recordset[0] ? 'USUARIO_ACTUALIZADO' : 'USUARIO_CREADO', observacion: `Usuario ${idUsuario} (${rol}) ${activo ? 'activo' : 'INACTIVO'}${(!!exists.recordset[0] && String(exists.recordset[0].PIN_ACTUAL || '') !== pinUsuario) ? ' · PIN cambiado (sesiones cerradas)' : ''}${!activo ? ' · sesiones cerradas' : ''}` });

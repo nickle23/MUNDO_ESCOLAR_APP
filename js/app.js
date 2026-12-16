@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v137"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v138"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -2321,8 +2321,10 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       if (box) box.innerHTML = users.map(u => {
         const esYo = state.session && String(state.session.usuario.id || "") === String(u.idUsuario);
         const sesTxt = u.sesionActiva
-          ? `<div class="item-addr">${u.enLinea ? "En línea" : "🟡 Sesión activa"} · ${esc(u.sesionDispositivo || "Dispositivo")} · desde ${esc(fmtFechaLocal(u.sesionConectadaEn))}${u.sesionUltimaVez ? ` · última vez ${esc(fmtFechaLocal(u.sesionUltimaVez))}` : ""}</div>`
-          : `<div class="item-addr muted">Sin sesión activa en este momento</div>`;
+          ? `<div class="item-addr">${u.enLinea ? "En línea" : "Sesión activa"} · ${esc(u.sesionDispositivo || "Dispositivo")} · desde ${esc(fmtFechaLocal(u.sesionConectadaEn, true))}${u.sesionUltimaVez ? ` · última vez ${esc(fmtFechaLocal(u.sesionUltimaVez, true))}` : ""}</div>`
+          : (u.ultimaSesionConectadaEn
+            ? `<div class="item-addr muted">Desconectado · ${esc(u.ultimaSesionDispositivo || "Dispositivo")} · inició ${esc(fmtFechaLocal(u.ultimaSesionConectadaEn, true))} · última actividad ${esc(fmtFechaLocal(u.ultimaSesionUltimaVez, true))}${u.ultimaSesionDesconectadoEn ? ` · se desconectó ${esc(fmtFechaLocal(u.ultimaSesionDesconectadoEn, true))}` : ""}</div>`
+            : `<div class="item-addr muted">Sin sesiones registradas</div>`);
         const geoTxt = (u.sesionLatitud != null && u.sesionLongitud != null)
           ? `<div class="item-addr">📍 <a href="https://www.google.com/maps?q=${encodeURIComponent(u.sesionLatitud + "," + u.sesionLongitud)}" target="_blank" rel="noopener">Ver ubicación</a>${u.sesionUbicacionEn ? ` · ${esc(fmtFechaLocal(u.sesionUbicacionEn))}` : ""}${u.sesionPrecisionM ? ` · ±${esc(Math.round(u.sesionPrecisionM))} m` : ""}</div>`
           : "";
