@@ -8,7 +8,7 @@ function fmtISO(v) {
   return isNaN(d) ? String(v) : d.toISOString();
 }
 
-async function crearDeudaTx(tx, { idCliente, clienteNombre, monto, vencimiento, fechaOrigen, idRutaOrigen, idEntregaOrigen, observacion, creadoPor }) {
+export async function crearDeudaTx(tx, { idCliente, clienteNombre, monto, vencimiento, fechaOrigen, idRutaOrigen, idEntregaOrigen, observacion, creadoPor }) {
   const id = 'DEU_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7).toUpperCase();
   const r = new sql.Request(tx);
   r.input('id', sql.NVarChar(100), id)

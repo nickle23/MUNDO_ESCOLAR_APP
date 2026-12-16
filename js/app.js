@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v150"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v151"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -1964,6 +1964,14 @@
             <div><label>Deuda total del cliente</label><input id="ac-saldo" readonly placeholder="—"></div>
             <div><label>Deuda a cobrar (opcional)</label><select id="ac-deuda"><option value="">Todas las deudas del cliente</option></select></div>
           </div>
+          <div class="mt" style="border-top:1px dashed var(--border-strong);padding-top:10px">
+            <label class="check"><input type="checkbox" id="ac-sin-deuda" /> Es una <strong>deuda NO registrada en el sistema</strong> (recordada en el momento)</label>
+            <div id="ac-sin-deuda-fields" class="grid2 mt hidden">
+              <div><label>Monto de la deuda recordada (S/) *</label><input id="ac-sin-monto" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0.00" /></div>
+              <div><label>Concepto / detalle (opcional)</label><input id="ac-sin-concepto" placeholder="Ej.: saldo de papel de la semana pasada" /></div>
+            </div>
+            <p class="muted small" style="margin-top:6px">Al agregar, la deuda se registra en el sistema a nombre del cliente y este pedido solo cobro queda enlazado a ella: el repartidor la cobrará en la visita. También puedes elegir arriba un cliente registrado que hoy no figura con deuda.</p>
+          </div>
           <div class="item-actions mt"><button class="btn btn-primary" id="ac-save">Agregar pedido solo cobro</button><button class="btn btn-light" id="ac-cancel">Cancelar</button></div>
           <div id="ac-msg" class="msg"></div>
         </div>
@@ -2226,12 +2234,17 @@
         const boxL = qs("#ac-deudores-list"); if (!boxL) return;
         const term = String(filtro || "").trim().toLowerCase();
         const items = acDeudores.filter(g => !term || `${g.nombre} ${g.idCliente} ${g.direccion || ""} ${g.zona || ""}`.toLowerCase().includes(term));
-        if (!items.length) { boxL.innerHTML = `<span class="muted small">${acDeudores.length ? "Sin coincidencias en la lista de deudores." : "No hay clientes con deuda pendiente."}</span>`; return; }
-        boxL.innerHTML = items.map(g => `<button type="button" class="item ac-deudor-item ${acCliente && String(acCliente.idCliente) === String(g.idCliente) ? "ac-selected" : ""}" data-acdeudor="${esc(g.idCliente)}" style="width:100%;text-align:left;margin-bottom:6px"><div class="item-head"><div><div class="item-name">${esc(g.nombre || g.idCliente)}</div><div class="item-addr">ID: ${esc(g.idCliente)}${g.zona ? ` · ${esc(g.zona)}` : ""}${g.telefono ? ` · Tel: ${esc(g.telefono)}` : ""}</div><div class="item-addr">Deuda total: <strong>${money(g.saldoTotal)}</strong> · ${g.n} deuda(s)${g.proxVence ? ` · vence ${esc(fmtFechaCorta(g.proxVence))}` : ""}</div></div></div></button>`).join("");
+        // Tambien clientes registrados SIN deuda pendiente (para cobros del momento no registrados): buscan igual
+        const idsConDeuda = new Set(acDeudores.map(g => String(g.idCliente)));
+        const sinDeuda = (Array.isArray(adminClientesCache) ? adminClientesCache : []).filter(c => c.idCliente && !idsConDeuda.has(String(c.idCliente)) && (!term || `${c.nombre} ${c.idCliente} ${c.direccion || ""} ${c.zona || ""}`.toLowerCase().includes(term))).slice(0, 6);
+        if (!items.length && !sinDeuda.length) { boxL.innerHTML = `<span class="muted small">${acDeudores.length ? "Sin coincidencias entre deudores ni clientes registrados." : "No hay clientes con deuda pendiente. Busca un cliente registrado para un cobro del momento."}</span>`; return; }
+        boxL.innerHTML = items.map(g => `<button type="button" class="item ac-deudor-item ${acCliente && String(acCliente.idCliente) === String(g.idCliente) ? "ac-selected" : ""}" data-acdeudor="${esc(g.idCliente)}" style="width:100%;text-align:left;margin-bottom:6px"><div class="item-head"><div><div class="item-name">${esc(g.nombre || g.idCliente)}</div><div class="item-addr">ID: ${esc(g.idCliente)}${g.zona ? ` · ${esc(g.zona)}` : ""}${g.telefono ? ` · Tel: ${esc(g.telefono)}` : ""}</div><div class="item-addr">Deuda total: <strong>${money(g.saldoTotal)}</strong> · ${g.n} deuda(s)${g.proxVence ? ` · vence ${esc(fmtFechaCorta(g.proxVence))}` : ""}</div></div></div></button>`).join("")
+          + (sinDeuda.length ? `<div class="muted small" style="margin:8px 0 4px">Registrados sin deuda pendiente (para cobro del momento):</div>` + sinDeuda.map(c => `<button type="button" class="item ac-deudor-item ${acCliente && String(acCliente.idCliente) === String(c.idCliente) ? "ac-selected" : ""}" data-acdeudor="${esc(c.idCliente)}" style="width:100%;text-align:left;margin-bottom:6px"><div class="item-head"><div><div class="item-name">${esc(c.nombre || c.idCliente)} <span class="badge st-PENDIENTE">SIN DEUDA</span></div><div class="item-addr">ID: ${esc(c.idCliente)}${c.zona ? ` · ${esc(c.zona)}` : ""}${c.telefono ? ` · Tel: ${esc(c.telefono)}` : ""}</div><div class="item-addr">Deuda verificada en el sistema: <strong>S/ 0.00</strong> · úsalo con la opción «Deuda no registrada» de abajo</div></div></div></button>`).join("") : "");
         qsa("[data-acdeudor]", boxL).forEach(btn => btn.addEventListener("click", () => seleccionarAcDeudor(btn.getAttribute("data-acdeudor"))));
       };
       const seleccionarAcDeudor = (idCliente) => {
-        const g = acDeudores.find(x => String(x.idCliente) === String(idCliente));
+        let g = acDeudores.find(x => String(x.idCliente) === String(idCliente));
+        if (!g) { const c = getAdminClienteById(idCliente); if (c) g = { idCliente: c.idCliente, nombre: c.nombre, direccion: c.direccion || "", zona: c.zona || "", telefono: c.telefono || "", saldoTotal: 0 }; }
         if (!g) return;
         acCliente = { idCliente: g.idCliente, nombre: g.nombre, direccion: g.direccion || "", zona: g.zona || "", telefono: g.telefono || "" };
         qs("#ac-idcliente").value = g.idCliente || "";
@@ -2241,7 +2254,7 @@
         const deudas = acDeudasPorCliente[String(g.idCliente)] || [];
         if (selD) selD.innerHTML = '<option value="">Todas las deudas del cliente</option>' + deudas.map(d => `<option value="${esc(d.idDeuda)}">${esc(d.idDeuda)} · S/ ${Number(d.saldoPendiente || 0).toFixed(2)}${d.fechaVencimiento ? ` · vence ${esc(fmtFechaCorta(d.fechaVencimiento))}` : ""}</option>`).join("");
         renderAcDeudores(qs("#ac-search")?.value || "");
-        const msg = qs("#ac-msg"); if (msg) { msg.textContent = `Seleccionado: ${g.nombre} (${g.idCliente}) — deuda total ${money(g.saldoTotal)}.`; msg.className = "msg ok"; }
+        const msg = qs("#ac-msg"); if (msg) { msg.textContent = num(g.saldoTotal) > 0 ? `Seleccionado: ${g.nombre} (${g.idCliente}) — deuda total ${money(g.saldoTotal)}.` : `Seleccionado: ${g.nombre} (${g.idCliente}) — sin deuda registrada. Si es un cobro recordado del momento, marca la opción de abajo e ingresa el monto.`; msg.className = "msg ok"; }
       };
       const cargarAcDeudores = async () => {
         const boxL = qs("#ac-deudores-list"); if (boxL) boxL.innerHTML = '<span class="muted small">Cargando deudores…</span>';
@@ -2268,17 +2281,26 @@
       };
       qs("#btn-admin-add-cobro-detail", box)?.addEventListener("click", () => { if (!wrapAc) return; const opening = wrapAc.classList.contains("hidden"); wrapAc.classList.toggle("hidden"); if (opening) { wrapAc.scrollIntoView({ behavior: "smooth", block: "start" }); cargarAcDeudores(); } });
       qs("#ac-cancel", box)?.addEventListener("click", () => { wrapAc?.classList.add("hidden"); });
+      qs("#ac-sin-deuda", box)?.addEventListener("change", (ev) => {
+        const on = !!ev.target.checked;
+        qs("#ac-sin-deuda-fields")?.classList.toggle("hidden", !on);
+        const selD2 = qs("#ac-deuda"); if (selD2) selD2.disabled = on;
+      });
       qs("#ac-search")?.addEventListener("input", (ev) => renderAcDeudores(ev.target.value || ""));
       qs("#ac-save", box)?.addEventListener("click", async () => {
         const msg = qs("#ac-msg");
         const idCliente = qs("#ac-idcliente")?.value || "";
         const cliente = qs("#ac-cliente")?.value || "";
-        const idDeuda = qs("#ac-deuda")?.value || "";
-        if (!idCliente || !cliente) { if (msg) { msg.textContent = "Selecciona primero un cliente de la lista de deudores."; msg.className = "msg err"; } return; }
+        const esMomento = !!qs("#ac-sin-deuda")?.checked;
+        const montoMomento = roundMoney(num(qs("#ac-sin-monto")?.value));
+        const conceptoMomento = (qs("#ac-sin-concepto")?.value || "").trim();
+        if (!idCliente || !cliente) { if (msg) { msg.textContent = "Selecciona primero un cliente (de la lista de deudores o de registrados)."; msg.className = "msg err"; } return; }
+        if (esMomento && !(montoMomento > 0)) { if (msg) { msg.textContent = "Ingresa el monto de la deuda recordada (mayor que cero)."; msg.className = "msg err"; } qs("#ac-sin-monto")?.focus({ preventScroll: true }); return; }
+        const idDeuda = esMomento ? "" : (qs("#ac-deuda")?.value || "");
         try {
           if (msg) { msg.textContent = "Agregando pedido solo cobro..."; msg.className = "msg muted"; }
           showLoading(true);
-          const rr = await API.adminAddEntrega({ pin: state.session.pin, idRuta: r.idRuta, entrega: { cliente, idCliente, direccion: acCliente?.direccion || "", zona: acCliente?.zona || "", vend: "", baseBultos: 0, baseMonto: 0, agregados: [], observacion: idDeuda ? `SOLO COBRO · Deuda ${idDeuda}` : "SOLO COBRO · Cobrar deudas del cliente", esSoloCobro: true, idDeudaCobro: idDeuda } });
+          const rr = await API.adminAddEntrega({ pin: state.session.pin, idRuta: r.idRuta, entrega: { cliente, idCliente, direccion: acCliente?.direccion || "", zona: acCliente?.zona || "", vend: "", baseBultos: 0, baseMonto: 0, agregados: [], observacion: esMomento ? `SOLO COBRO · Deuda del momento S/ ${montoMomento.toFixed(2)}${conceptoMomento ? ` · ${conceptoMomento}` : ""}` : (idDeuda ? `SOLO COBRO · Deuda ${idDeuda}` : "SOLO COBRO · Cobrar deudas del cliente"), esSoloCobro: true, idDeudaCobro: idDeuda, ...(esMomento ? { deudaMomento: { monto: montoMomento, concepto: conceptoMomento } } : {}) } });
           if (!rr || !rr.ok) throw new Error(rr?.error || "No se pudo agregar el pedido solo cobro");
           toast("Pedido solo cobro agregado a la ruta");
           await loadAdminRouteDetail(r.idRuta);

@@ -1,7 +1,7 @@
 ﻿import { getPool, sql } from '../db.js';
 import { requireAuth } from './auth.js';
 import { toNum, round2, toDateStr, todayISO, parseAgregados, calcAgregadosTotals } from '../utils.js';
-import { actualizarSaldoClienteTx, registrarMovimientoTx } from './debts.js';
+import { actualizarSaldoClienteTx, registrarMovimientoTx, crearDeudaTx } from './debts.js';
 
 // Registro de auditoria en MOVIMIENTOS para acciones sueltas (sin transaccion abierta): nunca lanza, no bloquea la operacion principal
 async function logMovSuelto(pool, user, data) {
@@ -1006,6 +1006,33 @@ export async function adminAddEntrega(params) {
   if (ex.recordset[0]) idEntrega = `${idRuta}_E${Date.now().toString().slice(-6)}`;
 
   const agregadosJson = esSoloCobro ? null : ((ag.items.length || baseB || baseM) ? JSON.stringify({ base: { bultos: totals.baseBultos, monto: totals.baseMonto }, items: totals.items }) : null);
+  // Deuda del momento (no registrada): se crea enlazada a este pedido solo cobro para cobrarla en la visita
+  const dmIn = e.deudaMomento && typeof e.deudaMomento === 'object' ? e.deudaMomento : null;
+  const montoMomento = dmIn ? round2(toNum(dmIn.monto)) : 0;
+  let idDeudaMomento = null;
+  let obsFinal = obs;
+  if (dmIn && (montoMomento > 0 || dmIn.monto !== undefined)) {
+    if (!esSoloCobro) throw new Error('La deuda del momento solo aplica en pedidos solo cobro.');
+    if (!(montoMomento > 0)) throw new Error('Ingresa el monto de la deuda recordada (mayor que cero).');
+    if (!idCliente) throw new Error('Selecciona primero el cliente para registrar la deuda del momento.');
+    if (!idDeudaCobro) {
+      const baseFecha = toDateStr(route.FECHA) || todayISO();
+      const vencD = new Date(baseFecha + 'T12:00:00'); vencD.setDate(vencD.getDate() + 7);
+      const vencISO = vencD.toISOString().slice(0, 10);
+      const concepto = cleanStr(dmIn.concepto, 300);
+      const obsDeuda = 'Deuda del momento registrada al crear el pedido solo cobro' + (concepto ? ': ' + concepto : '');
+      const txDm = new sql.Transaction(pool);
+      await txDm.begin();
+      try {
+        idDeudaMomento = await crearDeudaTx(txDm, { idCliente, clienteNombre, monto: montoMomento, vencimiento: vencISO, fechaOrigen: baseFecha, idRutaOrigen: idRuta, idEntregaOrigen: idEntrega, observacion: obsDeuda, creadoPor: user.nombre || user.id });
+        await registrarMovimientoTx(txDm, { tipo: 'DEUDA_MANUAL', idCliente, clienteNombre, idRuta, idEntrega, idDeuda: idDeudaMomento, montoAplicado: montoMomento, efectivo: 0, yape: 0, transferencia: 0, resultado: 'DEUDA_REGISTRADA', vencimientoNuevo: vencISO, usuario: user.nombre || user.id, observacion: obsDeuda });
+        await actualizarSaldoClienteTx(txDm, idCliente);
+        await txDm.commit();
+      } catch (err) { try { await txDm.rollback(); } catch (_) {} throw err; }
+      obsFinal = (obs ? obs + ' · ' : '') + `Deuda del momento ${idDeudaMomento} S/ ${montoMomento.toFixed(2)}`;
+    }
+  }
+  const idDeudaCobroFinal = idDeudaCobro || idDeudaMomento;
   const hasZonaEnt = (await pool.request().query("SELECT COL_LENGTH('dbo.ENTREGAS','ZONA') AS c")).recordset[0]?.c != null;
   const hasSoloEnt = (await pool.request().query("SELECT COL_LENGTH('dbo.ENTREGAS','ES_SOLO_COBRO') AS c")).recordset[0]?.c != null;
   const rq = pool.request()
@@ -1020,10 +1047,10 @@ export async function adminAddEntrega(params) {
     .input('totMont', sql.Decimal(12,2), monto)
     .input('montoCobrar', sql.Decimal(12,2), monto)
     .input('vend', sql.NVarChar(100), vend)
-    .input('obs', sql.NVarChar(sql.MAX), obs)
+    .input('obs', sql.NVarChar(sql.MAX), obsFinal)
     .input('estado', sql.NVarChar(30), esSoloCobro ? 'SOLO_COBRO' : 'PENDIENTE')
     .input('agregados', sql.NVarChar(sql.MAX), agregadosJson);
-  if (hasSoloEnt) rq.input('esSolo', sql.Bit, esSoloCobro ? 1 : 0).input('idDeudaCobro', sql.NVarChar(100), idDeudaCobro);
+  if (hasSoloEnt) rq.input('esSolo', sql.Bit, esSoloCobro ? 1 : 0).input('idDeudaCobro', sql.NVarChar(100), idDeudaCobroFinal);
   const colsSoloAdd = hasSoloEnt ? ',ES_SOLO_COBRO,ID_DEUDA_COBRO' : '';
   const valsSoloAdd = hasSoloEnt ? ',@esSolo,@idDeudaCobro' : '';
   await rq.query(hasZonaEnt
@@ -1034,7 +1061,7 @@ export async function adminAddEntrega(params) {
   await pool.request().input('idRuta', sql.NVarChar(100), idRuta)
     .query('UPDATE dbo.INDICE_RUTAS SET TOTAL_ENTREGAS=(SELECT COUNT(*) FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta), ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA=@idRuta');
   await logMovSuelto(pool, user, { tipo: 'PEDIDO_AGREGADO', idCliente: idCliente || null, clienteNombre: clienteNombre || '', idRuta, idEntrega, montoAplicado: round2(toNum(monto)), resultado: 'PEDIDO_AGREGADO', observacion: `Pedido agregado a ruta ${idRuta}: ${clienteNombre || ''} · ${round2(toNum(totB))} bultos · S/ ${round2(toNum(monto)).toFixed(2)}` });
-  return { ok: true, idRuta, idEntrega };
+  return { ok: true, idRuta, idEntrega, idDeudaCobro: idDeudaCobroFinal, deudaMomento: idDeudaMomento ? montoMomento : 0 };
 }
 
 export async function adminDeleteEntrega(params) {
