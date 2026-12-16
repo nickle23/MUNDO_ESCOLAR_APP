@@ -788,6 +788,21 @@
     </div>
   </div>
 
+  <!-- Modal generico de informacion independiente (cuadre de caja, etc.) -->
+  <div id="info-modal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-info-close></div>
+    <div class="modal-panel modal-panel-info" role="dialog" aria-modal="true" aria-labelledby="info-modal-title">
+      <div class="modal-head">
+        <div class="modal-head-text">
+          <h3 id="info-modal-title" class="modal-title">Información</h3>
+          <p id="info-modal-sub" class="modal-subtitle"></p>
+        </div>
+        <button type="button" class="btn-back" data-info-close aria-label="Cerrar">&times; Cerrar</button>
+      </div>
+      <div class="modal-body"><div id="info-modal-body"></div></div>
+    </div>
+  </div>
+
   <!-- Calendario de rutas (modal compacto) -->
   <div id="cal-modal" class="modal hidden" aria-hidden="true">
     <div class="modal-backdrop" data-cal-close></div>

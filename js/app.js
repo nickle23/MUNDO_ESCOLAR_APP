@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v154"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v155"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -550,7 +550,12 @@
         <span>Cobro deudas: Efectivo ${money(t.cobroEf)} · Yape ${money(t.cobroYa)} · Transf. ${money(t.cobroTr)} = <strong>${money(t.cobroTotal)}</strong></span>
         ${num(t.avTotal) > 0 ? `<span>Autoventa (${esc(t.avNVentas || 0)} ventas): Efectivo ${money(t.avEf)} · Yape ${money(t.avYa)} · Transf. ${money(t.avTr)} = <strong>${money(t.avTotal)}</strong></span>` : ""}
       </div>
-      ${cuadreCajaHtml({ efectivo: t.ef, yape: t.ya, transferencia: t.tr, total: t.entregasTotal }, { efectivo: t.cobroEf, yape: t.cobroYa, transferencia: t.cobroTr, total: t.cobroTotal }, (num(t.avTotal) > 0 || (state.autoventa?.carga || []).length) ? { efectivo: t.avEf, yape: t.avYa, transferencia: t.avTr, total: t.avTotal, nVentas: t.avNVentas } : null, state.autoventa?.carga || [])}`;
+      <div class="item-actions mt"><button type="button" id="btn-rep-cuadre" class="btn btn-light btn-small">Ver cuadre de caja</button></div>`;
+    qs("#btn-rep-cuadre")?.addEventListener("click", () => {
+      const tt = getRouteTotals();
+      const avT2 = (num(tt.avTotal) > 0 || (state.autoventa?.carga || []).length) ? { efectivo: tt.avEf, yape: tt.avYa, transferencia: tt.avTr, total: tt.avTotal, nVentas: tt.avNVentas } : null;
+      openInfoModal("Cuadre de caja de la ruta", `${state.route?.conductor || ""} · ${state.route?.hoja || state.route?.idRuta || ""} · ${fmtFechaCorta(state.route?.fecha || todayISO())}`, cuadreCajaHtml({ efectivo: tt.ef, yape: tt.ya, transferencia: tt.tr, total: tt.entregasTotal }, { efectivo: tt.cobroEf, yape: tt.cobroYa, transferencia: tt.cobroTr, total: tt.cobroTotal }, avT2, state.autoventa?.carga || []));
+    });
   }
 
   function renderRoute() {
@@ -1576,6 +1581,16 @@
     loadBackupList(true);
   }
   function closeBackupModal() { hideLayer("backup-modal"); }
+  // Modal generico de informacion independiente: cada lectura puntual (cuadre, detalle) en su propio modal, sin mezclar secciones
+  function openInfoModal(title, subtitle, html) {
+    const m = qs("#info-modal"); if (!m) return null;
+    const t = qs("#info-modal-title"); if (t) t.textContent = title || "Información";
+    const s = qs("#info-modal-sub"); if (s) s.textContent = subtitle || "";
+    const b = qs("#info-modal-body"); if (b) { b.innerHTML = html || ""; b.scrollTop = 0; }
+    showLayer("info-modal");
+    return b;
+  }
+  function closeInfoModal() { hideLayer("info-modal"); }
 
   // ===== ADMIN =====
   function adminFecha() {
@@ -1874,6 +1889,7 @@
     if (isLayerOpen("pin-modal")) return closePinModal(null);
     if (isLayerOpen("cal-modal")) return closeCalModal();
     if (isLayerOpen("backup-modal")) return closeBackupModal();
+    if (isLayerOpen("info-modal")) return closeInfoModal();
     if (isLayerOpen("cuenta-modal")) return closeCuentaModal();
     if (isLayerOpen("deuda-modal")) return closeDeudaModal();
     if (isLayerOpen("detail-modal")) return closeDetailModal();
@@ -1881,7 +1897,7 @@
     if (isLayerOpen("app-modal")) return closeModal();
   }
   function closeAllModals() {
-    hideLayer("app-modal"); hideLayer("form-modal"); hideLayer("detail-modal"); hideLayer("cal-modal"); hideLayer("backup-modal"); hideLayer("cuenta-modal"); hideLayer("deuda-modal");
+    hideLayer("app-modal"); hideLayer("form-modal"); hideLayer("detail-modal"); hideLayer("cal-modal"); hideLayer("backup-modal"); hideLayer("cuenta-modal"); hideLayer("deuda-modal"); hideLayer("info-modal");
     closePinModal(null);
     const vd = qs("#view-detail"); if (vd) vd.classList.add("hidden");
   }
@@ -1971,7 +1987,7 @@
       const r = res.ruta || {}; const ents = Array.isArray(res.entregas) ? res.entregas : [];
       const finalizada = String(r.estado||'').toUpperCase() === 'FINALIZADA';
       box.innerHTML = `
-        <div class="item" style="margin-bottom:10px"><div class="item-head"><div><div class="item-name">${esc(r.conductor||"-")} · ${esc(r.hoja||r.idRuta||"")}</div><div class="item-addr">${esc(fmtFechaCorta(r.fecha))} · Estado: <strong>${esc(r.estado||"")}</strong> · ${ents.length} entregas/clientes</div><div class="muted small" style="margin-top:4px">Organiza el orden de visita arrastrando la fila o usando las flechas. Luego pulsa <strong>Guardar orden</strong>.</div></div><div class="item-actions" style="justify-content:flex-end"><button class="btn btn-primary" id="btn-admin-add-entrega-detail">+ Agregar pedido</button><button class="btn btn-light" id="btn-admin-add-cobro-detail">+ Pedido solo cobro</button><button class="btn btn-light" id="btn-admin-autoventa">Autoventa</button><button class="btn btn-light" id="btn-admin-edit-ruta">Editar ruta</button><button class="btn btn-light" id="btn-admin-print-ruta2">Imprimir</button>${finalizada ? '<button class="btn btn-light" id="btn-admin-reopen-ruta">Reabrir ruta</button>' : '<button class="btn btn-danger" id="btn-admin-finalizar-ruta">Finalizar ruta</button>'}<button class="btn btn-danger" id="btn-admin-delete-ruta">Eliminar ruta</button></div></div></div>
+        <div class="item" style="margin-bottom:10px"><div class="item-head"><div><div class="item-name">${esc(r.conductor||"-")} · ${esc(r.hoja||r.idRuta||"")}</div><div class="item-addr">${esc(fmtFechaCorta(r.fecha))} · Estado: <strong>${esc(r.estado||"")}</strong> · ${ents.length} entregas/clientes</div><div class="muted small" style="margin-top:4px">Organiza el orden de visita arrastrando la fila o usando las flechas. Luego pulsa <strong>Guardar orden</strong>.</div></div><div class="item-actions" style="justify-content:flex-end"><button class="btn btn-primary" id="btn-admin-add-entrega-detail">+ Agregar pedido</button><button class="btn btn-light" id="btn-admin-add-cobro-detail">+ Pedido solo cobro</button><button class="btn btn-light" id="btn-admin-autoventa">Autoventa</button><button class="btn btn-light" id="btn-admin-edit-ruta">Editar ruta</button><button class="btn btn-light" id="btn-admin-cuadre">Cuadre de caja</button><button class="btn btn-light" id="btn-admin-print-ruta2">Imprimir</button>${finalizada ? '<button class="btn btn-light" id="btn-admin-reopen-ruta">Reabrir ruta</button>' : '<button class="btn btn-danger" id="btn-admin-finalizar-ruta">Finalizar ruta</button>'}<button class="btn btn-danger" id="btn-admin-delete-ruta">Eliminar ruta</button></div></div></div>
         <div id="admin-edit-ruta-wrap" class="hidden card" style="margin:10px 0;padding:12px">
           <h4 style="margin-bottom:8px">Editar ruta ${esc(r.idRuta||"")} <span class="muted small">(fecha, repartidor y hoja se pueden cambiar; los pedidos no se mueven)</span></h4>
           <div class="grid3">
@@ -2096,11 +2112,9 @@
         const cobA = { efectivo: sumE("cobroDeudaEfectivo"), yape: sumE("cobroDeudaYape"), transferencia: sumE("cobroDeudaTransferencia"), total: roundMoney(sumE("cobroDeudaEfectivo") + sumE("cobroDeudaYape") + sumE("cobroDeudaTransferencia")) };
         const tavA = res.autoventa?.totales || {};
         const avA = ((res.autoventa?.carga || []).length || num(tavA.totalVendido) > 0) ? { efectivo: num(tavA.efectivo), yape: num(tavA.yape), transferencia: num(tavA.transferencia), total: num(tavA.totalVendido), nVentas: tavA.nVentas || 0 } : null;
-        const cuadreEl = document.createElement("div");
-        cuadreEl.className = "card"; cuadreEl.style.cssText = "margin-bottom:10px;padding:12px";
-        cuadreEl.innerHTML = cuadreCajaHtml(pedA, cobA, avA, res.autoventa?.carga || []);
-        const refNode = box.children[1] || null;
-        if (refNode) box.insertBefore(cuadreEl, refNode); else box.appendChild(cuadreEl);
+        qs("#btn-admin-cuadre", box)?.addEventListener("click", () => {
+          openInfoModal("Cuadre de caja de la ruta", `${r.conductor || ""} · ${r.hoja || r.idRuta || ""} · ${fmtFechaCorta(r.fecha)}`, cuadreCajaHtml(pedA, cobA, avA, res.autoventa?.carga || []));
+        });
       } catch (e) {}
       qs("#btn-admin-autoventa")?.addEventListener("click", () => { qs("#admin-autoventa-wrap", box)?.classList.toggle("hidden"); });
       qs("#adm-av-add")?.addEventListener("click", () => {
@@ -3755,6 +3769,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     qsa("[data-pin-close]").forEach(el => el.addEventListener("click", () => closePinModal(null)));
     qsa("[data-cal-close]").forEach(el => el.addEventListener("click", () => closeCalModal()));
     qsa("[data-backup-close]").forEach(el => el.addEventListener("click", () => closeBackupModal()));
+    qsa("[data-info-close]").forEach(el => el.addEventListener("click", () => closeInfoModal()));
     qs("#btn-admin-backup-open")?.addEventListener("click", () => openBackupModal());
     qs("#btn-print-cierre")?.addEventListener("click", () => printCierreCaja(state.admin?.cierre));
     qs("#btn-pin-ok")?.addEventListener("click", pinModalSubmit);

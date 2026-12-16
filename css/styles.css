@@ -671,7 +671,8 @@ body:has(#view-login:not(.hidden)) #view-login .card h1 { font-size: 23px; }
 .cuadre-tabla { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 .cuadre-tabla th, .cuadre-tabla td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: left; overflow-wrap: normal; }
 .cuadre-tabla th { color: var(--muted); font-size: 10.5px; text-transform: uppercase; letter-spacing: .03em; }
-.cuadre-tabla .r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cuadre-tabla .r { text-align: right; font-variant-numeric: tabular-nums; white-space: normal; overflow-wrap: anywhere; }
+.cuadre-tabla td { overflow-wrap: anywhere; }
 .cuadre-tabla .c { text-align: center; }
 .cuadre-tabla .cuadre-total td { border-top: 2px solid var(--primary); border-bottom: none; font-weight: 700; color: var(--text-strong); background: #eef4fc; }
 body.dark .cuadre-tabla .cuadre-total td { background: #26313d; }
@@ -712,6 +713,11 @@ body.dark .cuadre-tabla .cuadre-total td { background: #26313d; }
   .detail-head { flex-wrap: wrap; }
   .totals-sub span { overflow-wrap: anywhere; }
 }
+
+/* Modal generico de informacion independiente */
+#info-modal { z-index: 75; }
+.modal-panel-info { width: min(880px, 96vw); height: auto; max-height: 92dvh; }
+#info-modal-body { min-width: 0; }
 
 /* Proteccion de contenido: marca de agua con usuario (atribucion) y escudo al salir de la app */
 #watermark { position: fixed; inset: 0; z-index: 25; pointer-events: none; background-repeat: repeat; background-size: 460px 190px; opacity: .55; }

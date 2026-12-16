@@ -253,6 +253,7 @@ export async function adminRouteDetail(params) {
       efectivo: toNum(r.EFECTIVO), yape: toNum(r.YAPE), transferencia: toNum(r.TRANSFERENCIA),
       totalPagadoHoy: toNum(r.TOTAL_PAGADO_HOY), saldoEntregaHoy: toNum(r.SALDO_ENTREGA_HOY),
       deudaGeneradaHoy: toNum(r.DEUDA_GENERADA_HOY), cobroDeudaAnterior: toNum(r.COBRO_DEUDA_ANTERIOR),
+      cobroDeudaEfectivo: toNum(r.COBRO_DEUDA_EFECTIVO), cobroDeudaYape: toNum(r.COBRO_DEUDA_YAPE), cobroDeudaTransferencia: toNum(r.COBRO_DEUDA_TRANSFERENCIA),
       venceDeuda: toDateStr(r.VENCE_DEUDA), idDeudaGenerada: String(r.ID_DEUDA_GENERADA || ''),
       estadoEntrega: r.ESTADO_ENTREGA, observacion: r.OBSERVACION || '', vend,
       esSoloCobro: !!r.ES_SOLO_COBRO, idDeudaCobro: String(r.ID_DEUDA_COBRO || ''),
