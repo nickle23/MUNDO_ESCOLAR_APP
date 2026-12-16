@@ -3,10 +3,10 @@ import path from 'path';
 import { getPool } from '../db.js';
 
 // Servicio compartido de respaldos: lo usan el cron diario (scripts/backup.mjs) y el panel admin.
-// Capa JSON: un archivo por respaldo en BACKUP_DIR (conserva los ultimos 30).
+// Capa JSON: un archivo por respaldo en BACKUP_DIR (se conservan los ultimos 180 dias; lo mas viejo se elimina solo).
 // Capa nativa .bak: la genera el servidor cada 15 min en /opt/backups/mundo_escolar (solo se lista/descarga aqui).
 export const BACKUP_TABLAS = ['CONFIG', 'USUARIOS', 'VENDEDORES', 'CLIENTES', 'INDICE_RUTAS', 'ENTREGAS', 'DEUDAS', 'MOVIMIENTOS', 'SESIONES_USUARIO', 'CARGA_AUTOVENTA', 'VENTAS_AUTOVENTA'];
-const RETIENE_JSON = 30;
+const RETIENE_DIAS = 180; // 6 meses: pasado ese plazo, el respaldo se elimina automaticamente
 
 export function backupJsonDirs() {
   const dirs = [];
@@ -81,10 +81,14 @@ export async function crearBackupJSON({ generadoPor } = {}) {
   const nombre = `backup-${stamp}.json`;
   const ruta = path.join(outDir, nombre);
   fs.writeFileSync(ruta, JSON.stringify(backup));
-  const files = fs.readdirSync(outDir).filter(f => f.startsWith('backup-') && f.endsWith('.json')).sort();
-  while (files.length > RETIENE_JSON) {
-    const old = files.shift();
-    try { fs.unlinkSync(path.join(outDir, old)); } catch (e) {}
+  // Retencion por antiguedad (6 meses): lo mas viejo se elimina solo, para no ocupar espacio en vano
+  const limiteRet = Date.now() - RETIENE_DIAS * 86400000;
+  for (const f of fs.readdirSync(outDir)) {
+    if (!f.startsWith('backup-') || !f.endsWith('.json')) continue;
+    try {
+      const stF = fs.statSync(path.join(outDir, f));
+      if (stF.mtime.getTime() < limiteRet) fs.unlinkSync(path.join(outDir, f));
+    } catch (e) {}
   }
   const st = fs.statSync(ruta);
   return { archivo: nombre, ruta, bytes: st.size, mb: Math.round((st.size / 1048576) * 100) / 100 };

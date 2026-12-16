@@ -1,5 +1,5 @@
 // Respaldo automatico diario (cron 03:00) — usa el servicio compartido src/services/backup.js
-// (misma logica que el boton "Crear respaldo ahora" del panel; conserva los ultimos 30 JSON)
+// (misma logica que el boton "Crear respaldo ahora" del panel; conserva los ultimos 180 dias)
 // Uso: node scripts/backup.mjs   (env: BACKUP_DIR=/opt/mundo_escolar/backups)
 import path from 'path';
 import { fileURLToPath } from 'url';
