@@ -628,6 +628,15 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .spinner, .sp-spin { animation-duration: 2.2s; }
 }
 
+/* Header equitativo en movil: marca + saludo en fila 1 (extremos alineados), botones en fila 2 con anchos iguales */
+@media (max-width: 640px) {
+  .topbar { flex-wrap: wrap; row-gap: 8px; padding: 10px 12px; }
+  .topbar .brand { flex: 1 1 auto; min-width: 0; }
+  .brand .title, .brand .subtitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .topbar .top-actions { flex: 1 1 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 6px; }
+  .topbar .top-actions .btn, .topbar .top-actions .theme-toggle { width: 100%; text-align: center; }
+}
+
 /* ===== Escritorio: ocupar todo el ancho, sin huecos ni columnas vacias ===== */
 .route-hoja-cell { grid-column: span 2; }
 #detail-modal .grid3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
