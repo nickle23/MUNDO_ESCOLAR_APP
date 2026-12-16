@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v127"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v128"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -3731,8 +3731,13 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     setInterval(checkAppVersion, 60 * 1000);
     window.addEventListener("focus", checkAppVersion);
     // (La sincronizacion en vivo de presencia/usuarios/dashboard la hace startLiveSync cada 10s)
-    const anioFooter = String(Math.max(2027, new Date().getFullYear()));
-    document.querySelectorAll(".footer-year-auto").forEach(el => { el.textContent = anioFooter; });
+    // Año del pie: siempre el año actual del dispositivo (se actualiza solo al cambiar de año, sin recargar)
+    function actualizarAnioFooter() {
+      const anio = String(new Date().getFullYear());
+      document.querySelectorAll(".footer-year-auto").forEach(el => { el.textContent = anio; });
+    }
+    actualizarAnioFooter();
+    setInterval(actualizarAnioFooter, 60000);
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("sw.js").then((reg) => {
         try { reg.update(); } catch (e) {}

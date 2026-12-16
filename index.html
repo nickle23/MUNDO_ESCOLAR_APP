@@ -303,6 +303,7 @@
     <div class="app-footer-brand">© <span class="footer-year-auto">2027</span> <strong>TrujiTec Developers</strong> — Derechos Reservados</div>
     <div class="app-footer-sub">Mundo Escolar © <span class="footer-year-auto">2027</span> · Rutas y Cobranza</div>
   </footer>
+  <script>document.querySelectorAll('.footer-year-auto').forEach(function(e){e.textContent=new Date().getFullYear();});</script>
 
   <!-- Detalle de ruta (admin) -->
   <div id="app-modal" class="modal hidden" aria-hidden="true">
