@@ -675,3 +675,19 @@ body:has(#view-login:not(.hidden)) #view-login .card h1 { font-size: 23px; }
 .cuadre-tabla .c { text-align: center; }
 .cuadre-tabla .cuadre-total td { border-top: 2px solid var(--primary); border-bottom: none; font-weight: 700; color: var(--text-strong); background: #eef4fc; }
 body.dark .cuadre-tabla .cuadre-total td { background: #26313d; }
+
+/* Movil amigable: objetivos tactiles comodos, formularios en 2 columnas (menos scroll vertical) y paneles a todo el ancho util */
+@media (max-width: 640px) {
+  .btn { min-height: 42px; }
+  .btn-small { min-height: 36px; }
+  input, select, textarea { min-height: 42px; }
+  .card { padding: 12px; }
+  .modal-panel { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); }
+  .modal-body { padding: 12px; }
+  .grid3 { grid-template-columns: 1fr 1fr; }
+  #pago-card .grid3, #cobro-deuda-card .grid3, #detail-modal .grid3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .cuadre-tabla { font-size: 11.5px; }
+  .cuadre-tabla th, .cuadre-tabla td { padding: 5px 6px; }
+  .item { padding: 10px 12px; }
+  .topbar .btn, .topbar .theme-toggle { min-height: 40px; }
+}
