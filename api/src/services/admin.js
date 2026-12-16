@@ -320,8 +320,8 @@ export async function adminMovimientosCSV(params) {
     .input('fin', sql.DateTime, fin)
     .query(`SELECT ID_MOVIMIENTO, FECHA_HORA, TIPO, RESULTADO, ID_CLIENTE, CLIENTE_NOMBRE, ID_RUTA, ID_ENTREGA, ID_DEUDA, MONTO_APLICADO, EFECTIVO, YAPE, TRANSFERENCIA, USUARIO, OBSERVACION
             FROM dbo.MOVIMIENTOS WHERE FECHA_HORA >= @ini AND FECHA_HORA < @fin ORDER BY FECHA_HORA ASC, ID_MOVIMIENTO ASC`);
-  const tipoLblCsv = (t) => ({ PAGO_ENTREGA: 'Pago de pedido', COBRO_DEUDA: 'Abono de deuda', DEUDA_MANUAL: 'Deuda registrada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', CARGA_AUTOVENTA: 'Carga de autoventa', AUTOVENTA: 'Venta de autoventa', USUARIO_GUARDADO: 'Usuario guardado', USUARIO_DESCONECTADO: 'Usuario desconectado', CLIENTE_GUARDADO: 'Cliente guardado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_GUARDADO: 'Vendedor guardado', SISTEMA_REINICIADO: 'Sistema reiniciado' }[String(t || '').toUpperCase()] || String(t || ''));
-  const resLblCsv = (r) => ({ PAGO_COMPLETO: 'Pago completo', PAGO_PARCIAL_GENERA_DEUDA: 'Pago parcial (genera deuda)', CANCELA_DEUDA: 'Deuda cancelada', ABONO_DEUDA: 'Abono a deuda', DEUDA_REGISTRADA: 'Deuda registrada', VENTA_AUTOVENTA: 'Venta registrada', VENTA_ANULADA: 'Venta anulada', CARGA_GUARDADA: 'Carga guardada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', USUARIO_CREADO: 'Usuario creado', USUARIO_ACTUALIZADO: 'Usuario actualizado', DESCONEXION_FORZADA: 'Desconexión forzada', CLIENTE_CREADO: 'Cliente creado', CLIENTE_ACTUALIZADO: 'Cliente actualizado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_CREADO: 'Vendedor creado', VENDEDOR_ACTUALIZADO: 'Vendedor actualizado' }[String(r || '').toUpperCase()] || String(r || ''));
+  const tipoLblCsv = (t) => ({ PAGO_ENTREGA: 'Pago de pedido', COBRO_DEUDA: 'Abono de deuda', DEUDA_MANUAL: 'Deuda registrada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', CARGA_AUTOVENTA: 'Carga de autoventa', AUTOVENTA: 'Venta de autoventa', USUARIO_GUARDADO: 'Usuario guardado', USUARIO_DESCONECTADO: 'Usuario desconectado', CLIENTE_GUARDADO: 'Cliente guardado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_GUARDADO: 'Vendedor guardado', SISTEMA_REINICIADO: 'Sistema reiniciado', SESION: 'Sesión', ENTREGA_GUARDADA: 'Pedido guardado', ENTREGA_ESTADO: 'Estado del pedido', RUTA_ORDEN: 'Orden de ruta', RESPALDO_CREADO: 'Respaldo creado', RESPALDO_DESCARGADO: 'Respaldo descargado', RESPALDO_RESTAURADO: 'Respaldo restaurado', DESCARGA: 'Descarga', MOVIMIENTO_ELIMINADO: 'Registro eliminado' }[String(t || '').toUpperCase()] || String(t || ''));
+  const resLblCsv = (r) => ({ PAGO_COMPLETO: 'Pago completo', PAGO_PARCIAL_GENERA_DEUDA: 'Pago parcial (genera deuda)', CANCELA_DEUDA: 'Deuda cancelada', ABONO_DEUDA: 'Abono a deuda', DEUDA_REGISTRADA: 'Deuda registrada', VENTA_AUTOVENTA: 'Venta registrada', VENTA_ANULADA: 'Venta anulada', CARGA_GUARDADA: 'Carga guardada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', USUARIO_CREADO: 'Usuario creado', USUARIO_ACTUALIZADO: 'Usuario actualizado', DESCONEXION_FORZADA: 'Desconexión forzada', CLIENTE_CREADO: 'Cliente creado', CLIENTE_ACTUALIZADO: 'Cliente actualizado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_CREADO: 'Vendedor creado', VENDEDOR_ACTUALIZADO: 'Vendedor actualizado', SESION_INICIADA: 'Sesión iniciada', SESION_CERRADA: 'Sesión cerrada', ORDEN_GUARDADO: 'Orden guardado', RESPALDO_CREADO: 'Respaldo creado', RESPALDO_RESTAURADO: 'Respaldo restaurado', SISTEMA_COMPLETO: 'Sistema completo', EXCEL_MOVIMIENTOS: 'Excel de movimientos', EXCEL_ESTADO_CUENTA: 'Excel de estado de cuenta', MOVIMIENTO_ELIMINADO: 'Registro eliminado' }[String(r || '').toUpperCase()] || String(r || ''));
   const dineroCsv = (v) => round2(toNum(v)).toFixed(2).replace('.', ',');
   const head = ['N°', 'Fecha y hora', 'Tipo', 'Resultado', 'Cliente', 'ID Cliente', 'Ruta', 'Entrega', 'Deuda', 'Monto aplicado (S/)', 'Efectivo (S/)', 'Yape (S/)', 'Transferencia (S/)', 'Usuario', 'Observación'];
   const lines = [head.map(csvEsc).join(';')];
@@ -336,6 +336,7 @@ export async function adminMovimientosCSV(params) {
     ].map(csvEsc).join(';'));
   });
   lines.push(['', '', 'TOTALES DEL PERIODO', '', '', '', '', '', '', dineroCsv(sumM), dineroCsv(sumE), dineroCsv(sumY), dineroCsv(sumT), '', `${q.recordset.length} movimiento(s)`].map(csvEsc).join(';'));
+  await logMovSuelto(pool, user, { tipo: 'DESCARGA', resultado: 'EXCEL_MOVIMIENTOS', observacion: `Excel de movimientos descargado (${desde} a ${hasta}, ${q.recordset.length} filas)` });
   return { csv: '﻿' + lines.join('\r\n'), nombre: `movimientos-${desde}-a-${hasta}.csv`, filas: q.recordset.length };
 }
 
@@ -1036,6 +1037,7 @@ export async function adminDeleteRuta(params) {
   const idRuta = cleanStr(params.idRuta, 100);
   if (!idRuta) throw new Error('Falta el identificador de la ruta.');
   const pool = await getPool();
+  await assertMaestroVerificado(pool, user);
   const rr = await pool.request().input('idRuta', sql.NVarChar(100), idRuta)
     .query('SELECT TOP 1 ID_RUTA, FECHA, CONDUCTOR, ESTADO FROM dbo.INDICE_RUTAS WHERE ID_RUTA=@idRuta');
   const route = rr.recordset[0];
@@ -1149,6 +1151,7 @@ export async function adminReorderEntregas(params) {
     }
     await tx.commit();
   } catch (e) { try { await tx.rollback(); } catch {} throw e; }
+  await logMovSuelto(pool, user, { tipo: 'RUTA_ORDEN', idRuta, resultado: 'ORDEN_GUARDADO', observacion: `Orden de visita actualizado en ruta ${idRuta} (${ordered.length} pedidos)` });
   return { ok: true, idRuta, total: ordered.length };
 }
 
@@ -1204,6 +1207,7 @@ export async function adminBackup(params) {
   const pool = await getPool();
   await assertMaestroVerificado(pool, user);
   const backup = await exportarTablas(pool, user.nombre || user.id || 'panel');
+  await logMovSuelto(pool, user, { tipo: 'RESPALDO_DESCARGADO', resultado: 'RESPALDO_DESCARGADO', observacion: 'Respaldo JSON de datos descargado desde el panel' });
   return { ok: true, backup };
 }
 
@@ -1217,8 +1221,10 @@ export async function adminBackupListar(params) {
 export async function adminBackupCrear(params) {
   const user = await requireAuth(params);
   requireAdmin(user);
-  await assertMaestroVerificado(await getPool(), user);
+  const pool = await getPool();
+  await assertMaestroVerificado(pool, user);
   const creado = await crearBackupJSON({ generadoPor: user.nombre || user.id || 'panel' });
+  await logMovSuelto(pool, user, { tipo: 'RESPALDO_CREADO', resultado: 'RESPALDO_CREADO', observacion: `Respaldo creado en el servidor: ${creado.archivo}` });
   return { ok: true, creado: { archivo: creado.archivo, mb: creado.mb, bytes: creado.bytes }, ...listarBackups() };
 }
 
@@ -1226,8 +1232,11 @@ export async function adminBackupCrear(params) {
 export async function adminBackupArchivo(params) {
   const user = await requireAuth(params);
   requireAdmin(user);
-  await assertMaestroVerificado(await getPool(), user);
-  return resolverArchivoBackup(params.archivo);
+  const pool = await getPool();
+  await assertMaestroVerificado(pool, user);
+  const r = resolverArchivoBackup(params.archivo);
+  await logMovSuelto(pool, user, { tipo: 'RESPALDO_DESCARGADO', resultado: 'RESPALDO_DESCARGADO', observacion: `Archivo de respaldo descargado: ${r.nombre}` });
+  return r;
 }
 
 export async function adminRestore(params) {
@@ -1278,6 +1287,7 @@ export async function adminRestore(params) {
     try { await tx.rollback(); } catch (_) {}
     throw e;
   }
+  await logMovSuelto(pool, user, { tipo: 'RESPALDO_RESTAURADO', resultado: 'RESPALDO_RESTAURADO', observacion: 'Respaldo restaurado desde el panel: los datos anteriores fueron reemplazados por los del archivo' });
   return { ok: true, restaurado: true };
 }
 
@@ -1332,6 +1342,7 @@ export async function adminSistemaCompleto(params) {
   requireAdmin(user);
   const pool = await getPool();
   await assertMaestroVerificado(pool, user);
+  await logMovSuelto(pool, user, { tipo: 'RESPALDO_DESCARGADO', resultado: 'SISTEMA_COMPLETO', observacion: 'Paquete completo del sistema (código + datos + configuración) generado para descarga' });
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
   const stageRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'me-sistema-'));
   const stage = path.join(stageRoot, 'sistema');
@@ -1399,6 +1410,39 @@ export async function adminSistemaCompleto(params) {
   await new Promise((resolve, reject) => execFile('tar', ['-czf', outPath, '-C', stageRoot, 'sistema'], (err) => err ? reject(new Error('No se pudo comprimir el sistema: ' + err.message)) : resolve()));
   try { fs.rmSync(stageRoot, { recursive: true, force: true }); } catch (e) {}
   return { ruta: outPath, nombre };
+}
+
+// SOLO ADMIN MAESTRO: elimina UN registro de MOVIMIENTOS (con confirmacion de contraseña).
+// El borrado deja siempre su propio movimiento de auditoria con el resumen de lo eliminado.
+export async function adminDeleteMovimiento(params) {
+  const user = await requireAuth(params);
+  requireAdmin(user);
+  const pool = await getPool();
+  await assertMaestroVerificado(pool, user);
+  const idMovimiento = cleanStr(params.idMovimiento, 100);
+  if (!idMovimiento) throw new Error('Falta el movimiento a eliminar.');
+  const confirmPin = cleanStr(params.confirmPin ?? params.password ?? params.contrasena, 50);
+  if (!confirmPin) throw new Error('Ingresa tu contraseña para eliminar el registro.');
+  const pr = await pool.request().input('id', sql.NVarChar(50), user.id).query('SELECT TOP 1 PIN FROM dbo.USUARIOS WHERE ID_USUARIO=@id AND ACTIVO=1');
+  if (!pr.recordset[0] || String(pr.recordset[0].PIN || '') !== confirmPin) throw new Error('Contraseña incorrecta. No se eliminó nada.');
+  const cur = await pool.request().input('id', sql.NVarChar(100), idMovimiento).query('SELECT TOP 1 * FROM dbo.MOVIMIENTOS WHERE ID_MOVIMIENTO=@id');
+  const mov = cur.recordset[0];
+  if (!mov) throw new Error('El movimiento indicado no existe.');
+  const resumen = `${mov.TIPO || '-'} · ${toDateStr(mov.FECHA_HORA) || ''} · ${mov.CLIENTE_NOMBRE || mov.ID_CLIENTE || mov.ID_RUTA || ''} · S/ ${round2(toNum(mov.MONTO_APLICADO)).toFixed(2)} · Usuario: ${mov.USUARIO || '-'}`;
+  const tx = new sql.Transaction(pool);
+  await tx.begin();
+  try {
+    await new sql.Request(tx).query("EXEC sp_set_session_context N'ME_PERMITIR_BORRADO_MOVIMIENTOS', '1'");
+    const del = await new sql.Request(tx).input('id', sql.NVarChar(100), idMovimiento).query('DELETE FROM dbo.MOVIMIENTOS WHERE ID_MOVIMIENTO=@id');
+    const afectadas = Number(del.rowsAffected?.[0] || 0);
+    if (!afectadas) throw new Error('El movimiento indicado no existe.');
+    await registrarMovimientoTx(tx, { tipo: 'MOVIMIENTO_ELIMINADO', idCliente: null, clienteNombre: '', idRuta: String(mov.ID_RUTA || ''), idEntrega: String(mov.ID_ENTREGA || ''), idDeuda: '', montoAplicado: 0, efectivo: 0, yape: 0, transferencia: 0, resultado: 'MOVIMIENTO_ELIMINADO', vencimientoNuevo: '', usuario: user.nombre || user.id, observacion: `Registro eliminado por el admin maestro: ${idMovimiento} (${resumen})` });
+    await tx.commit();
+  } catch (e) {
+    try { await tx.rollback(); } catch (_) {}
+    throw e;
+  }
+  return { ok: true, eliminado: idMovimiento };
 }
 
 

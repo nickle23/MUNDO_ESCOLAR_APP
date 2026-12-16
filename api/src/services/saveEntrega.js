@@ -214,6 +214,20 @@ export async function saveEntrega(payload) {
         resultado: saldoEntrega <= 0.009 ? 'PAGO_COMPLETO' : 'PAGO_PARCIAL_GENERA_DEUDA',
         vencimientoNuevo, usuario: user.nombre || user.id, observacion: (obsIn + obsAjuste).trim()
       });
+    } else if (esNoEntrega) {
+      await registrarMovimientoTx(tx, {
+        tipo: 'ENTREGA_ESTADO', idCliente, clienteNombre, idRuta, idEntrega, idDeuda: '',
+        montoAplicado: 0, efectivo: 0, yape: 0, transferencia: 0,
+        resultado: estadoEntrada, vencimientoNuevo: fechaReprog || '', usuario: user.nombre || user.id,
+        observacion: (obsIn + obsAjuste).trim() || estadoEntrada
+      });
+    } else {
+      await registrarMovimientoTx(tx, {
+        tipo: 'ENTREGA_GUARDADA', idCliente, clienteNombre, idRuta, idEntrega, idDeuda: '',
+        montoAplicado: 0, efectivo: 0, yape: 0, transferencia: 0,
+        resultado: estadoEntrada || 'PENDIENTE', vencimientoNuevo: '', usuario: user.nombre || user.id,
+        observacion: (obsIn + obsAjuste).trim() || 'Pedido guardado sin pago registrado'
+      });
     }
 
     if (idCliente) await actualizarSaldoClienteTx(tx, idCliente);
@@ -400,6 +414,33 @@ export async function finalizarRuta(payload) {
   const route = rr.recordset[0];
   if (!route) throw new Error('Ruta no encontrada.');
   ensureAssigned(route, user);
-  await pool.request().input('idRuta', sql.NVarChar(100), idRuta).query(`UPDATE dbo.INDICE_RUTAS SET ESTADO='FINALIZADA', ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA=@idRuta`);
-  return { ok: true, ruta: { idRuta, estado: 'FINALIZADA' } };
+  const totR = await pool.request().input('idRuta', sql.NVarChar(100), idRuta).query(`
+    SELECT ISNULL(SUM(EFECTIVO),0) AS EF, ISNULL(SUM(YAPE),0) AS YA, ISNULL(SUM(TRANSFERENCIA),0) AS TR,
+           ISNULL(SUM(ISNULL(TOTAL_PAGADO_HOY,0)+ISNULL(COBRO_DEUDA_ANTERIOR,0)),0) AS TOT, COUNT(*) AS N,
+           ISNULL(SUM(COBRO_DEUDA_EFECTIVO),0) AS CEF, ISNULL(SUM(COBRO_DEUDA_YAPE),0) AS CYA, ISNULL(SUM(COBRO_DEUDA_TRANSFERENCIA),0) AS CTR
+    FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta`);
+  let avTot = { EF: 0, YA: 0, TR: 0, TOT: 0 };
+  try {
+    const avR = await pool.request().input('idRuta', sql.NVarChar(100), idRuta).query(`SELECT ISNULL(SUM(EFECTIVO),0) AS EF, ISNULL(SUM(YAPE),0) AS YA, ISNULL(SUM(TRANSFERENCIA),0) AS TR, ISNULL(SUM(MONTO),0) AS TOT FROM dbo.VENTAS_AUTOVENTA WHERE ID_RUTA=@idRuta AND ESTADO<>'ANULADA'`);
+    avTot = avR.recordset[0] || avTot;
+  } catch (e) {}
+  const tF = totR.recordset[0] || {};
+  const montoFinal = round2(toNum(tF.TOT) + toNum(avTot.TOT));
+  const txFin = new sql.Transaction(pool);
+  await txFin.begin();
+  try {
+    await new sql.Request(txFin).input('idRuta', sql.NVarChar(100), idRuta).query(`UPDATE dbo.INDICE_RUTAS SET ESTADO='FINALIZADA', ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA=@idRuta`);
+    await registrarMovimientoTx(txFin, {
+      tipo: 'RUTA_FINALIZADA', idCliente: null, clienteNombre: '', idRuta, idEntrega: '', idDeuda: '',
+      montoAplicado: montoFinal,
+      efectivo: round2(toNum(tF.EF) + toNum(tF.CEF) + toNum(avTot.EF)), yape: round2(toNum(tF.YA) + toNum(tF.CYA) + toNum(avTot.YA)), transferencia: round2(toNum(tF.TR) + toNum(tF.CTR) + toNum(avTot.TR)),
+      resultado: 'RUTA_FINALIZADA', vencimientoNuevo: '', usuario: user.nombre || user.id,
+      observacion: `Ruta finalizada por el repartidor: ${tF.N || 0} pedidos · Autoventa S/ ${round2(toNum(avTot.TOT)).toFixed(2)}`
+    });
+    await txFin.commit();
+  } catch (e) {
+    try { await txFin.rollback(); } catch (_) {}
+    throw e;
+  }
+  return { ok: true, ruta: { idRuta, estado: 'FINALIZADA' }, totalRecaudado: montoFinal };
 }

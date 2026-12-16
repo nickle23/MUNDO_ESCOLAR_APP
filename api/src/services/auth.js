@@ -94,6 +94,22 @@ export async function reportarUbicacion(params = {}) {
   return { ok: true };
 }
 
+// Registro en MOVIMIENTOS desde auth (sin dependencias circulares): nunca bloquea la operacion principal
+async function logMovAuth(user, tipo, resultado, observacion) {
+  try {
+    const pool = await getPool();
+    const id = 'MOV_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8).toUpperCase();
+    await pool.request()
+      .input('id', sql.NVarChar(100), id)
+      .input('tipo', sql.NVarChar(40), tipo)
+      .input('res', sql.NVarChar(60), resultado || null)
+      .input('usr', sql.NVarChar(150), user?.nombre || user?.id || null)
+      .input('obs', sql.NVarChar(sql.MAX), observacion || null)
+      .query(`INSERT INTO dbo.MOVIMIENTOS (ID_MOVIMIENTO,TIPO,ID_CLIENTE,CLIENTE_NOMBRE,ID_RUTA,ID_ENTREGA,ID_DEUDA,MONTO_APLICADO,EFECTIVO,YAPE,TRANSFERENCIA,RESULTADO,VENCIMIENTO_NUEVO,USUARIO,OBSERVACION)
+        VALUES (@id,@tipo,NULL,NULL,NULL,NULL,NULL,0,0,0,0,@res,NULL,@usr,@obs)`);
+  } catch (e) {}
+}
+
 export async function logoutUser(params = {}) {
   try {
     const user = await requireAuth(params);
@@ -101,6 +117,7 @@ export async function logoutUser(params = {}) {
       const pool = await getPool();
       await pool.request().input('sid', sql.NVarChar(64), String(user.idSesion))
         .query('UPDATE dbo.SESIONES_USUARIO SET ACTIVA=0, DESCONECTADO_EN=SYSDATETIME() WHERE ID_SESION=@sid');
+      await logMovAuth(user, 'SESION', 'SESION_CERRADA', `Sesión cerrada por el usuario (dispositivo registrado en su sesión)`);
     }
   } catch (e) {}
   return { ok: true };
@@ -164,5 +181,6 @@ export async function loginUser(params = {}) {
     .query('INSERT INTO dbo.SESIONES_USUARIO (ID_SESION, ID_USUARIO, TOKEN_HASH, DISPOSITIVO, IP, CONECTADO_EN, ULTIMA_VEZ, ACTIVA) VALUES (@sid,@id,@hash,@disp,@ip,SYSDATETIME(),SYSDATETIME(),1)');
   // Limpieza ordenada: sesiones inactivas de mas de 7 dias se borran (la tabla no crece para siempre)
   try { await pool.request().query('DELETE FROM dbo.SESIONES_USUARIO WHERE ACTIVA=0 AND ULTIMA_VEZ < DATEADD(day,-7,SYSDATETIME())'); } catch (e) {}
+  await logMovAuth(user, 'SESION', 'SESION_INICIADA', `Sesión iniciada${dispositivo ? ' · ' + dispositivo : ''}${ip ? ' · IP ' + ip : ''}`);
   return { ...user, token, idSesion };
 }

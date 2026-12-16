@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v146"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v147"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -1613,7 +1613,7 @@
           <div class="item-head">
             <div><div class="item-name">${esc(r.conductor||r.idUsuario||"-")} · ${esc(r.hoja||r.idRuta)}</div>
             <div class="item-addr">${esc(fmtFechaCorta(r.fecha))} · ${esc(r.estado||"")} · ${esc(r.totalEntregas||0)} entregas</div></div>
-            <div class="item-actions"><button class="btn btn-light btn-small" data-admin-print-route="${esc(r.idRuta)}">Imprimir</button><button class="btn btn-light btn-small" data-admin-route="${esc(r.idRuta)}">Ver</button><button class="btn btn-danger btn-small" data-admin-del-route="${esc(r.idRuta)}">Eliminar</button></div>
+            <div class="item-actions"><button class="btn btn-light btn-small" data-admin-print-route="${esc(r.idRuta)}">Imprimir</button><button class="btn btn-light btn-small" data-admin-route="${esc(r.idRuta)}">Ver</button>${state.session?.usuario?.esAdminMaestro ? `<button class="btn btn-danger btn-small" data-admin-del-route="${esc(r.idRuta)}">Eliminar</button>` : ""}</div>
           </div>
           <div class="item-meta">
             <div><span class="label">Recaudado:</span> <strong>${money(r.recaudado)}</strong></div>
@@ -1971,6 +1971,7 @@
       openModal(`Ruta ${r.hoja || r.idRuta || ""} · ${r.fecha || ""}`, `${r.conductor || "Sin repartidor"} · ${ents.length} pedidos · ${finalizada ? "Finalizada (solo lectura al editar pedidos)" : "Editable"}`);
       qs("#btn-admin-print-ruta", box)?.addEventListener("click", () => printRouteSheet(r, ents));
       qs("#btn-admin-print-ruta2", box)?.addEventListener("click", () => printRouteSheet(r, ents));
+      const delRutaBtn = qs("#btn-admin-delete-ruta", box); if (delRutaBtn) delRutaBtn.classList.toggle("hidden", !state.session?.usuario?.esAdminMaestro);
       // Editar cabecera de la ruta ya creada (fecha / repartidor / hoja)
       const erSel = qs("#adm-er-usuario", box);
       if (erSel) {
@@ -3107,14 +3108,30 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       state.admin.movimientos = movs;
       if (!box) return;
       if (!movs.length) { box.innerHTML = `<div class="empty card" style="margin:0">Sin movimientos.</div>`; return; }
-      const tipoLbl = (t) => ({ PAGO_ENTREGA: 'Pago de pedido', COBRO_DEUDA: 'Abono de deuda', DEUDA_MANUAL: 'Deuda registrada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', CARGA_AUTOVENTA: 'Carga de autoventa', AUTOVENTA: 'Venta de autoventa', USUARIO_GUARDADO: 'Usuario guardado', USUARIO_DESCONECTADO: 'Usuario desconectado', CLIENTE_GUARDADO: 'Cliente guardado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_GUARDADO: 'Vendedor guardado', SISTEMA_REINICIADO: 'Sistema reiniciado' }[String(t || '').toUpperCase()] || String(t || 'Movimiento'));
-      const resLbl = (r) => ({ PAGO_COMPLETO: 'Pago completo', PAGO_PARCIAL_GENERA_DEUDA: 'Pago parcial (genera deuda)', CANCELA_DEUDA: 'Deuda cancelada', ABONO_DEUDA: 'Abono a deuda', DEUDA_REGISTRADA: 'Deuda registrada', VENTA_AUTOVENTA: 'Venta registrada', VENTA_ANULADA: 'Venta anulada', CARGA_GUARDADA: 'Carga guardada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', USUARIO_CREADO: 'Usuario creado', USUARIO_ACTUALIZADO: 'Usuario actualizado', DESCONEXION_FORZADA: 'Desconexión forzada', CLIENTE_CREADO: 'Cliente creado', CLIENTE_ACTUALIZADO: 'Cliente actualizado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_CREADO: 'Vendedor creado', VENDEDOR_ACTUALIZADO: 'Vendedor actualizado' }[String(r || '').toUpperCase()] || String(r || '-'));
+      const tipoLbl = (t) => ({ PAGO_ENTREGA: 'Pago de pedido', COBRO_DEUDA: 'Abono de deuda', DEUDA_MANUAL: 'Deuda registrada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', CARGA_AUTOVENTA: 'Carga de autoventa', AUTOVENTA: 'Venta de autoventa', USUARIO_GUARDADO: 'Usuario guardado', USUARIO_DESCONECTADO: 'Usuario desconectado', CLIENTE_GUARDADO: 'Cliente guardado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_GUARDADO: 'Vendedor guardado', SISTEMA_REINICIADO: 'Sistema reiniciado', SESION: 'Sesión', ENTREGA_GUARDADA: 'Pedido guardado', ENTREGA_ESTADO: 'Estado del pedido', RUTA_ORDEN: 'Orden de ruta', RESPALDO_CREADO: 'Respaldo creado', RESPALDO_DESCARGADO: 'Respaldo descargado', RESPALDO_RESTAURADO: 'Respaldo restaurado', DESCARGA: 'Descarga', MOVIMIENTO_ELIMINADO: 'Registro eliminado' }[String(t || '').toUpperCase()] || String(t || 'Movimiento'));
+      const resLbl = (r) => ({ PAGO_COMPLETO: 'Pago completo', PAGO_PARCIAL_GENERA_DEUDA: 'Pago parcial (genera deuda)', CANCELA_DEUDA: 'Deuda cancelada', ABONO_DEUDA: 'Abono a deuda', DEUDA_REGISTRADA: 'Deuda registrada', VENTA_AUTOVENTA: 'Venta registrada', VENTA_ANULADA: 'Venta anulada', CARGA_GUARDADA: 'Carga guardada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', USUARIO_CREADO: 'Usuario creado', USUARIO_ACTUALIZADO: 'Usuario actualizado', DESCONEXION_FORZADA: 'Desconexión forzada', CLIENTE_CREADO: 'Cliente creado', CLIENTE_ACTUALIZADO: 'Cliente actualizado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_CREADO: 'Vendedor creado', VENDEDOR_ACTUALIZADO: 'Vendedor actualizado', SESION_INICIADA: 'Sesión iniciada', SESION_CERRADA: 'Sesión cerrada', ORDEN_GUARDADO: 'Orden guardado', RESPALDO_CREADO: 'Respaldo creado', RESPALDO_RESTAURADO: 'Respaldo restaurado', SISTEMA_COMPLETO: 'Sistema completo', EXCEL_MOVIMIENTOS: 'Excel de movimientos', EXCEL_ESTADO_CUENTA: 'Excel de estado de cuenta', MOVIMIENTO_ELIMINADO: 'Registro eliminado' }[String(r || '').toUpperCase()] || String(r || '-'));
+      const esM = !!state.session?.usuario?.esAdminMaestro;
       box.innerHTML = movs.map(m => `
         <div class="item">
           <div class="item-head"><div><div class="item-name">${esc(tipoLbl(m.tipo))}${m.clienteNombre ? ` · ${esc(m.clienteNombre)}` : (m.idCliente ? ` · ${esc(m.idCliente)}` : "")}${m.idRuta ? ` · ${esc(m.idRuta)}` : ""}</div><div class="item-addr">${esc(fmtFechaLocal(m.fechaHora, true))} · Usuario: <strong>${esc(m.usuario || "-")}</strong></div></div><span class="badge st-PAGADO">${money(m.montoAplicado)}</span></div>
           <div class="item-meta"><div><span class="label">Ef/Yape/Tr:</span> <strong>${money(m.efectivo)} / ${money(m.yape)} / ${money(m.transferencia)}</strong></div><div><span class="label">Resultado:</span> <strong>${esc(resLbl(m.resultado))}</strong></div></div>
           ${m.observacion ? `<div class="muted small obs-strong"><strong>${esc(m.observacion)}</strong></div>` : ""}
+          ${esM && m.idMovimiento ? `<div class="item-actions"><button type="button" class="btn btn-danger btn-small" data-del-mov="${esc(m.idMovimiento)}">Eliminar registro</button></div>` : ""}
         </div>`).join("");
+      qsa("[data-del-mov]", box).forEach(b => b.addEventListener("click", async () => {
+        const idMov = b.getAttribute("data-del-mov");
+        if (!confirm("Eliminar este registro del historial? Quedará un movimiento de auditoría indicando qué se eliminó.")) return;
+        const pin = await openPinConfirm({ title: "Eliminar registro", text: "Solo el admin maestro puede eliminar registros del historial.\n\nEsta acción no se puede deshacer (quedará constancia de la eliminación).\n\nIngresa tu contraseña para continuar.", okLabel: "Sí, eliminar" });
+        if (!pin) return;
+        try {
+          showLoading(true);
+          const res = await API.adminDeleteMovimiento({ pin: state.session.pin, confirmPin: pin, idMovimiento: idMov });
+          if (!res || !res.ok) throw new Error(res?.error || "No se pudo eliminar el registro.");
+          toast("Registro eliminado. Quedó constancia en el historial.");
+          await loadAdminMovimientos({ silent: true });
+        } catch (e) { toast(e.message || String(e), 4500); }
+        finally { showLoading(false); }
+      }));
       aplicarFiltroListas("#adm-movs-q", "#admin-movs");
     } catch (e) { if (box) box.innerHTML = `<span class="msg err">${esc(e.message||String(e))}</span>`; }
   }
