@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v155"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v156"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -1590,7 +1590,19 @@
     showLayer("info-modal");
     return b;
   }
-  function closeInfoModal() { hideLayer("info-modal"); }
+  let _avWrapHome = null;
+  function closeInfoModal() {
+    try {
+      const wrap = qs("#admin-autoventa-wrap");
+      if (wrap && qs("#info-modal-body")?.contains(wrap) && _avWrapHome?.parent?.isConnected) {
+        _avWrapHome.parent.insertBefore(wrap, _avWrapHome.next || null);
+        wrap.classList.add("hidden");
+        wrap.style.cssText = "margin:10px 0;padding:12px";
+      }
+      _avWrapHome = null;
+    } catch (e) {}
+    hideLayer("info-modal");
+  }
 
   // ===== ADMIN =====
   function adminFecha() {
@@ -2116,7 +2128,12 @@
           openInfoModal("Cuadre de caja de la ruta", `${r.conductor || ""} · ${r.hoja || r.idRuta || ""} · ${fmtFechaCorta(r.fecha)}`, cuadreCajaHtml(pedA, cobA, avA, res.autoventa?.carga || []));
         });
       } catch (e) {}
-      qs("#btn-admin-autoventa")?.addEventListener("click", () => { qs("#admin-autoventa-wrap", box)?.classList.toggle("hidden"); });
+      qs("#btn-admin-autoventa", box)?.addEventListener("click", () => {
+        const wrap = qs("#admin-autoventa-wrap", box); if (!wrap) return;
+        _avWrapHome = { parent: wrap.parentElement, next: wrap.nextElementSibling };
+        const b = openInfoModal("Autoventa de la ruta", `${r.conductor || ""} · ${r.hoja || r.idRuta || ""} · ${fmtFechaCorta(r.fecha)}`, "");
+        if (b) { b.appendChild(wrap); wrap.classList.remove("hidden"); wrap.style.cssText = "margin:0;padding:0;border:0;box-shadow:none"; }
+      });
       qs("#adm-av-add")?.addEventListener("click", () => {
         const wrapItems = qs("#admin-autoventa-items-adm", box); if (!wrapItems) return;
         const row = document.createElement("div");
@@ -3321,6 +3338,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     });
   }
 
+  // Autoventa del repartidor: resumen compacto en la ruta + modal independiente con carga, ventas y pago mixto
   function renderAutoventaRep() {
     const card = qs("#autoventa-card"); const body = qs("#autoventa-body");
     if (!card || !body) return;
@@ -3331,6 +3349,17 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const tot = av.totales || {};
     const badge = qs("#autoventa-total-badge");
     if (badge) badge.textContent = `Vendido: ${money(tot.totalVendido || 0)}`;
+    const quedanTot = carga.reduce((a, c) => a + num(c.quedan), 0);
+    body.innerHTML = `<div class="muted small">Carga asignada: <strong>${carga.length} producto(s)</strong> · Stock disponible: <strong>${esc(quedanTot)}</strong> · Vendido: <strong>${money(tot.totalVendido || 0)}</strong> · ${esc(tot.nVentas || 0)} venta(s)</div><div class="item-actions mt"><button type="button" id="btn-rep-autoventa" class="btn btn-primary btn-small">Abrir autoventa</button></div>`;
+    qs("#btn-rep-autoventa")?.addEventListener("click", () => renderAutoventaModal(false));
+    if (isLayerOpen("info-modal") && (qs("#info-modal-title")?.textContent || "").includes("Autoventa")) renderAutoventaModal(true);
+  }
+
+  function renderAutoventaModal(keepOpen) {
+    const av = state.autoventa || { carga: [], ventas: [], totales: {} };
+    const carga = Array.isArray(av.carga) ? av.carga : [];
+    if (!carga.length) return;
+    const tot = av.totales || {};
     const finalizada = routeIsFinalizada();
     const itemsHtml = carga.map(it => `
       <div class="item av-item" data-idcarga="${esc(it.idCarga)}" style="margin-bottom:8px">
@@ -3346,20 +3375,44 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         </div>
         <div class="grid2 mt" style="align-items:end">
           <div><label>Cantidad</label><input class="av-cant" type="number" step="0.01" min="0" value="1"></div>
-          <div><label>Método de pago</label><select class="av-metodo"><option value="efectivo">Efectivo</option><option value="yape">Yape</option><option value="transferencia">Transferencia</option></select></div>
-        </div><div class="item-actions mt"><span class="muted small">Total: <strong class="av-total">${money(it.precioUnitario)}</strong></span><button type="button" class="btn btn-primary btn-small" data-av-vender>Registrar venta</button></div>`}
+          <div><span class="muted small">Total: <strong class="av-total">${money(it.precioUnitario)}</strong></span></div>
+        </div>
+        <div class="grid3 mt">
+          <div><label>Efectivo (S/)</label><input class="av-ef" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0.00"></div>
+          <div><label>Yape (S/)</label><input class="av-ya" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0.00"></div>
+          <div><label>Transferencia (S/)</label><input class="av-tr" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0.00"></div>
+        </div>
+        <div class="muted small mt">Pago mixto: combina los métodos como pague el cliente. <span class="av-falta"></span></div>
+        <div class="item-actions mt"><button type="button" class="btn btn-primary btn-small" data-av-vender>Registrar venta</button></div>`}
       </div>`).join("");
     const ventasHtml = (Array.isArray(av.ventas) ? av.ventas : []).slice().reverse().map(v => `
       <div class="item" style="margin-bottom:8px"><div class="item-head"><div>
         <div class="item-name">${esc(v.producto)} × ${esc(v.cantidad)} <span class="muted small">· ${money(v.monto)}</span> ${v.estado === 'ANULADA' ? '<span class="badge st-RECHAZADO">ANULADA</span>' : ''}</div>
-        <div class="item-addr">${esc(fmtFechaLocal(v.fechaHora, true))} · ${esc(v.clienteNombre || 'Sin nombre')}${v.direccion ? ` · ${esc(v.direccion)}` : ""}${v.zona ? ` · Zona: ${esc(v.zona)}` : ""}${v.telefono ? ` · Tel: ${esc(v.telefono)}` : ""} · ${v.efectivo > 0 ? 'Efectivo' : v.yape > 0 ? 'Yape' : 'Transferencia'} · ${esc(v.usuario || '')}</div>
+        <div class="item-addr">${esc(fmtFechaLocal(v.fechaHora, true))} · ${esc(v.clienteNombre || 'Sin nombre')}${v.direccion ? ` · ${esc(v.direccion)}` : ""}${v.zona ? ` · Zona: ${esc(v.zona)}` : ""}${v.telefono ? ` · Tel: ${esc(v.telefono)}` : ""} · ${[v.efectivo > 0 ? `Efectivo ${money(v.efectivo)}` : "", v.yape > 0 ? `Yape ${money(v.yape)}` : "", v.transferencia > 0 ? `Transf. ${money(v.transferencia)}` : ""].filter(Boolean).join(" · ")} · ${esc(v.usuario || '')}</div>
       </div>${(v.estado !== 'ANULADA' && !finalizada) ? `<div class="item-actions"><button type="button" class="btn btn-light btn-small" data-av-anular="${esc(v.idVenta)}">Anular</button></div>` : ""}</div></div>`).join("");
-    body.innerHTML = itemsHtml + `<div class="muted small mt"><strong>Total vendido: ${money(tot.totalVendido || 0)}</strong> · Efectivo ${money(tot.efectivo || 0)} · Yape ${money(tot.yape || 0)} · Transferencia ${money(tot.transferencia || 0)} · ${tot.nVentas || 0} venta(s)</div>`
+    const html = itemsHtml + `<div class="muted small mt"><strong>Total vendido: ${money(tot.totalVendido || 0)}</strong> · Efectivo ${money(tot.efectivo || 0)} · Yape ${money(tot.yape || 0)} · Transferencia ${money(tot.transferencia || 0)} · ${tot.nVentas || 0} venta(s)</div>`
       + (ventasHtml ? `<h4 style="margin:12px 0 8px">Ventas de autoventa</h4>${ventasHtml}` : `<p class="muted small mt">Aún no registras ventas de autoventa.</p>`);
+    let body = null;
+    if (keepOpen) { body = qs("#info-modal-body"); if (body) body.innerHTML = html; }
+    if (!body) body = openInfoModal("Autoventa de la ruta", `${state.route?.conductor || ""} · ${state.route?.hoja || state.route?.idRuta || ""} · ${fmtFechaCorta(state.route?.fecha || todayISO())}`, html);
+    if (!body) return;
     qsa(".av-item", body).forEach(row => {
-      const cant = row.querySelector(".av-cant"), totEl = row.querySelector(".av-total");
+      const cant = row.querySelector(".av-cant"), totEl = row.querySelector(".av-total"), fal = row.querySelector(".av-falta");
+      const ef = row.querySelector(".av-ef"), ya = row.querySelector(".av-ya"), tr = row.querySelector(".av-tr");
       const precio = num(carga.find(c => String(c.idCarga) === String(row.getAttribute("data-idcarga")))?.precioUnitario);
-      cant?.addEventListener("input", () => { if (totEl) totEl.textContent = money(roundMoney(num(cant.value) * precio)); });
+      const totalDe = () => roundMoney(num(cant.value) * precio);
+      const updFalta = () => {
+        const t = totalDe();
+        if (totEl) totEl.textContent = money(t);
+        const s = roundMoney(num(ef?.value) + num(ya?.value) + num(tr?.value));
+        const falta = roundMoney(t - s);
+        if (fal) fal.innerHTML = falta > 0.009 ? `<strong class="text-danger">Falta ${money(falta)}</strong>` : (falta < -0.009 ? `<strong class="text-danger">Sobra ${money(-falta)}</strong>` : `<strong class="text-success">Pago completo</strong>`);
+      };
+      cant?.addEventListener("input", () => { if (!row.dataset.metodoManual) { if (ef) ef.value = totalDe().toFixed(2); if (ya) ya.value = ""; if (tr) tr.value = ""; } updFalta(); });
+      [ya, tr].forEach(el => el?.addEventListener("input", () => { row.dataset.metodoManual = "1"; }));
+      [ef, ya, tr].forEach(el => el?.addEventListener("input", updFalta));
+      if (ef) ef.value = precio.toFixed(2);
+      updFalta();
       bindAvClienteSearch(row);
     });
   }
@@ -3855,15 +3908,15 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         const idCarga = row.getAttribute("data-idcarga");
         const precioIt = num((state.autoventa?.carga || []).find(c => String(c.idCarga) === String(idCarga))?.precioUnitario);
         const cantidad = roundMoney(num(row.querySelector(".av-cant")?.value));
-        const metodo = row.querySelector(".av-metodo")?.value || "efectivo";
+        const pagoAv = { efectivo: roundMoney(num(row.querySelector(".av-ef")?.value)), yape: roundMoney(num(row.querySelector(".av-ya")?.value)), transferencia: roundMoney(num(row.querySelector(".av-tr")?.value)) };
         const clienteNombre = (row.querySelector(".av-cliente")?.value || "").trim();
         const idClienteAv = row.dataset.clienteId || "";
         if (!clienteNombre && !idClienteAv) { toast("El nombre del cliente es obligatorio para registrar la venta de autoventa.", 3500); row.querySelector(".av-cliente")?.focus({ preventScroll: true }); return; }
         if (!(cantidad > 0)) { toast("Ingresa una cantidad mayor que cero.", 3000); return; }
         const montoV = roundMoney(cantidad * precioIt);
-        if (!confirm(`Registrar venta de autoventa por ${money(montoV)} a ${clienteNombre || "cliente registrado"}?`)) return;
-        const pagoAv = { efectivo: 0, yape: 0, transferencia: 0 };
-        pagoAv[metodo] = montoV;
+        const sumaPago = roundMoney(pagoAv.efectivo + pagoAv.yape + pagoAv.transferencia);
+        if (Math.abs(sumaPago - montoV) > 0.011) { toast(`El pago mixto suma ${money(sumaPago)} y la venta es ${money(montoV)}. Completa Efectivo/Yape/Transferencia hasta cubrir el total.`, 4500); return; }
+        if (!confirm(`Registrar venta de autoventa por ${money(montoV)} a ${clienteNombre || "cliente registrado"}? (Efectivo ${money(pagoAv.efectivo)} · Yape ${money(pagoAv.yape)} · Transferencia ${money(pagoAv.transferencia)})`)) return;
         try {
           showLoading(true);
           const res = await API.registrarVentaAutoventa({ pin: state.session.pin, idRuta: state.route.idRuta, idCarga, cantidad, idCliente: idClienteAv, clienteNombre, direccion: (row.querySelector(".av-dir")?.value || "").trim(), zona: (row.querySelector(".av-zona")?.value || "").trim(), telefono: (row.querySelector(".av-tel")?.value || "").trim(), pagoHoy: pagoAv });
