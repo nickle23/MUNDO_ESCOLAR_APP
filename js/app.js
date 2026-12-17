@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v159"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v160"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -2576,7 +2576,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         const geoTxt = (u.sesionLatitud != null && u.sesionLongitud != null)
           ? `<div class="item-addr"><a href="https://www.google.com/maps?q=${encodeURIComponent(u.sesionLatitud + "," + u.sesionLongitud)}" target="_blank" rel="noopener">Ver ubicación</a>${u.sesionUbicacionEn ? ` · ${esc(fmtFechaLocal(u.sesionUbicacionEn))}` : ""}${u.sesionPrecisionM ? ` · ±${esc(Math.round(u.sesionPrecisionM))} m` : ""}</div>`
           : "";
-        return `<div class="item"><div class="item-head"><div><div class="item-name">${esc(u.nombre)} (${esc(u.rol)})${esYo ? " · Tú" : ""}${u.esAdminMaestro ? ' <span class="badge st-REPROGRAMADO">ADMIN MAESTRO</span>' : ""}</div><div class="item-addr">ID: ${esc(u.idUsuario)} · PIN: ${esc(u.pin)} · ${u.activo?"Activo":"Inactivo"} ${u.puedeCobrarDeudas?"· Cobra deudas":""}</div>${sesTxt}${geoTxt}</div><div class="item-actions">${u.esAdminMaestro && !esYo ? "" : `<button class="btn btn-light btn-small" data-edit-user="${esc(u.idUsuario)}">Editar</button>`}${u.sesionActiva && !esYo && !u.esAdminMaestro ? `<button class="btn btn-danger btn-small" data-kick-user="${esc(u.idUsuario)}">Desconectar</button>` : ""}${!esYo && !u.esAdminMaestro ? `<button class="btn btn-light btn-small" data-toggle-user="${esc(u.idUsuario)}">${u.activo ? "Desactivar" : "Activar"}</button>` : ""}</div></div></div>`;
+        return `<div class="item"><div class="item-head"><div><div class="item-name">${esc(u.nombre)} (${esc(u.rol)})${esYo ? " · Tú" : ""}${u.esAdminMaestro ? ' <span class="badge st-REPROGRAMADO">ADMIN MAESTRO</span>' : ""}</div><div class="item-addr">ID: ${esc(u.idUsuario)} · PIN: ${esc(u.pin)} · ${u.activo?"Activo":"Inactivo"} ${u.puedeCobrarDeudas?"· Cobra deudas":""}</div>${sesTxt}${geoTxt}</div><div class="item-actions">${u.esAdminMaestro && !esYo ? "" : `<button class="btn btn-light btn-small" data-edit-user="${esc(u.idUsuario)}">Editar</button>`}${u.sesionActiva && !esYo && !u.esAdminMaestro ? `<button class="btn btn-danger btn-small" data-kick-user="${esc(u.idUsuario)}">Desconectar</button>` : ""}${!esYo && !u.esAdminMaestro ? `<button class="btn btn-light btn-small" data-toggle-user="${esc(u.idUsuario)}">${u.activo ? "Desactivar" : "Activar"}</button>` : ""}${!esYo && !u.esAdminMaestro && (state.session?.usuario?.esAdminMaestro || String(u.rol || "").toUpperCase() !== "ADMIN") ? `<button class="btn btn-danger btn-small" data-del-user="${esc(u.idUsuario)}">Eliminar</button>` : ""}</div></div></div>`;
       }).join("") || '<div class="empty card" style="margin:0">Sin usuarios.</div>';
       qsa("[data-edit-user]", box || document).forEach(b => b.addEventListener("click", () => {
         const u = users.find(x => String(x.idUsuario) === String(b.getAttribute("data-edit-user")));
@@ -2618,6 +2618,20 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
           await loadAdminUsuarios({ silent: true });
           try { ensureAdminRouteForm(); } catch (e) {}
         } catch (e) { toast(e.message || String(e), 4000); }
+        finally { showLoading(false); }
+      }));
+      qsa("[data-del-user]", box || document).forEach(b => b.addEventListener("click", async () => {
+        const id = b.getAttribute("data-del-user");
+        const u = users.find(x => String(x.idUsuario) === String(id)); if (!u) return;
+        if (!confirm(`¿Eliminar por completo al usuario ${u.nombre || id} (${id})?\n\nSu cuenta y sus sesiones se borrarán de inmediato. El historial de movimientos se conserva.`)) return;
+        try {
+          showLoading(true);
+          const dr = await API.adminDeleteUsuario({ pin: state.session.pin, idUsuario: id });
+          if (!dr || !dr.ok) throw new Error(dr?.error || "No se pudo eliminar el usuario.");
+          toast("Usuario eliminado");
+          await loadAdminUsuarios({ silent: true });
+          try { ensureAdminRouteForm(); } catch (e) {}
+        } catch (e) { toast(e.message || String(e), 4500); }
         finally { showLoading(false); }
       }));
       aplicarFiltroListas("#adm-u-q", "#admin-users-list");
@@ -2736,7 +2750,20 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         if (cur) sel.value = cur;
       }
       if (box) box.innerHTML = vendedores.map(v => `
-        <div class="item"><div class="item-head"><div><div class="item-name">${esc(v.nombre)}</div><div class="item-addr">ID: ${esc(v.idVendedor)} ${v.telefono?`· ${esc(v.telefono)}`:""} ${v.activo?"":"· INACTIVO"}</div></div><button class="btn btn-light" data-edit-vend="${esc(v.idVendedor)}">Editar</button></div></div>`).join("") || '<div class="empty card" style="margin:0">Sin vendedores. Registra uno arriba.</div>';
+        <div class="item"><div class="item-head"><div><div class="item-name">${esc(v.nombre)}</div><div class="item-addr">ID: ${esc(v.idVendedor)} ${v.telefono?`· ${esc(v.telefono)}`:""} ${v.activo?"":"· INACTIVO"}</div></div><div class="item-actions"><button class="btn btn-light btn-small" data-edit-vend="${esc(v.idVendedor)}">Editar</button><button class="btn btn-danger btn-small" data-del-vend="${esc(v.idVendedor)}">Eliminar</button></div></div></div>`).join("") || '<div class="empty card" style="margin:0">Sin vendedores. Registra uno arriba.</div>';
+      qsa("[data-del-vend]", box||document).forEach(b=>b.addEventListener("click", async ()=>{
+        const id = b.getAttribute("data-del-vend");
+        const v = vendedores.find(x=>String(x.idVendedor)===String(id)); if(!v) return;
+        if (!confirm(`¿Eliminar al vendedor ${v.nombre || id} (${id})?\n\nSolo se eliminará si no tiene clientes asociados. Si tiene clientes, desactívalo desde Editar.`)) return;
+        try {
+          showLoading(true);
+          const dr = await API.adminDeleteVendedor({ pin: state.session.pin, idVendedor: id });
+          if (!dr || !dr.ok) throw new Error(dr?.error || "No se pudo eliminar el vendedor.");
+          toast("Vendedor eliminado");
+          await loadAdminVendedores({ silent: true });
+        } catch(e) { toast(e.message || String(e), 4500); }
+        finally { showLoading(false); }
+      }));
       qsa("[data-edit-vend]", box||document).forEach(b=>b.addEventListener("click", ()=>{
         const v = vendedores.find(x=>String(x.idVendedor)===String(b.getAttribute("data-edit-vend"))); if(!v) return;
         qs("#adm-v-id").value=v.idVendedor||""; qs("#adm-v-nombre").value=v.nombre||""; if(qs("#adm-v-cumple")) qs("#adm-v-cumple").value=v.fechaCumpleanos||""; qs("#adm-v-activo").value=v.activo?"1":"0"; qs("#adm-v-notas").value=v.notas||""; ensurePhoneRows("adm-v-tels", Array.isArray(v.telefonos)&&v.telefonos.length?v.telefonos:(v.telefono?[{tipo:"movil",numero:v.telefono}]:[])); ensureAddressRows("adm-v-dirs", Array.isArray(v.direcciones)&&v.direcciones.length?v.direcciones:(v.direccion?[{tipo:"tienda",direccion:v.direccion}]:[]));
@@ -3250,14 +3277,17 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const box = qs("#admin-movs");
     if (box && !opts.silent) box.innerHTML = `<span class="muted small">Cargando...</span>`;
     try {
-      const res = await API.adminMovimientos({ pin: state.session.pin, limit: 50 });
+      const dMov = qs("#mov-desde")?.value || "", hMov = qs("#mov-hasta")?.value || "";
+      const res = await API.adminMovimientos({ pin: state.session.pin, limit: 500, desde: dMov, hasta: hMov });
       if (!res || !res.ok) throw new Error(res?.error || "No se pudieron cargar movimientos.");
       const movs = Array.isArray(res.movimientos) ? res.movimientos : [];
       state.admin.movimientos = movs;
+      const notaMov = qs("#mov-rango-info");
+      if (notaMov) notaMov.textContent = res.desde ? `Mostrando ${movs.length} movimiento(s) del ${fmtFechaCorta(res.desde)} al ${fmtFechaCorta(res.hasta)} (hora de Perú). El buscador filtra dentro de este rango y el Excel descarga exactamente este rango.` : `Mostrando los ${movs.length} movimientos más recientes.`;
       if (!box) return;
-      if (!movs.length) { box.innerHTML = `<div class="empty card" style="margin:0">Sin movimientos.</div>`; return; }
-      const tipoLbl = (t) => ({ PAGO_ENTREGA: 'Pago de pedido', COBRO_DEUDA: 'Abono de deuda', DEUDA_MANUAL: 'Deuda registrada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', CARGA_AUTOVENTA: 'Carga de autoventa', AUTOVENTA: 'Venta de autoventa', USUARIO_GUARDADO: 'Usuario guardado', USUARIO_DESCONECTADO: 'Usuario desconectado', CLIENTE_GUARDADO: 'Cliente guardado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_GUARDADO: 'Vendedor guardado', SISTEMA_REINICIADO: 'Sistema reiniciado', SESION: 'Sesión', ENTREGA_GUARDADA: 'Pedido guardado', ENTREGA_ESTADO: 'Estado del pedido', RUTA_ORDEN: 'Orden de ruta', RESPALDO_CREADO: 'Respaldo creado', RESPALDO_DESCARGADO: 'Respaldo descargado', RESPALDO_RESTAURADO: 'Respaldo restaurado', DESCARGA: 'Descarga', MOVIMIENTO_ELIMINADO: 'Registro eliminado', SEGURIDAD: 'Seguridad' }[String(t || '').toUpperCase()] || String(t || 'Movimiento'));
-      const resLbl = (r) => ({ PAGO_COMPLETO: 'Pago completo', PAGO_PARCIAL_GENERA_DEUDA: 'Pago parcial (genera deuda)', CANCELA_DEUDA: 'Deuda cancelada', ABONO_DEUDA: 'Abono a deuda', DEUDA_REGISTRADA: 'Deuda registrada', VENTA_AUTOVENTA: 'Venta registrada', VENTA_ANULADA: 'Venta anulada', CARGA_GUARDADA: 'Carga guardada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', USUARIO_CREADO: 'Usuario creado', USUARIO_ACTUALIZADO: 'Usuario actualizado', DESCONEXION_FORZADA: 'Desconexión forzada', CLIENTE_CREADO: 'Cliente creado', CLIENTE_ACTUALIZADO: 'Cliente actualizado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_CREADO: 'Vendedor creado', VENDEDOR_ACTUALIZADO: 'Vendedor actualizado', SESION_INICIADA: 'Sesión iniciada', SESION_CERRADA: 'Sesión cerrada', ORDEN_GUARDADO: 'Orden guardado', RESPALDO_CREADO: 'Respaldo creado', RESPALDO_RESTAURADO: 'Respaldo restaurado', SISTEMA_COMPLETO: 'Sistema completo', EXCEL_MOVIMIENTOS: 'Excel de movimientos', EXCEL_ESTADO_CUENTA: 'Excel de estado de cuenta', CAPTURA_PANTALLA: 'Intento de captura de pantalla', MENU_CONTEXTO: 'Menú contextual bloqueado', MOVIMIENTO_ELIMINADO: 'Registro eliminado', SEGURIDAD: 'Seguridad' }[String(r || '').toUpperCase()] || String(r || '-'));
+      if (!movs.length) { box.innerHTML = `<div class="empty card" style="margin:0">Sin movimientos en el rango elegido (${esc(fmtFechaCorta(dMov))} al ${esc(fmtFechaCorta(hMov))}).</div>`; return; }
+      const tipoLbl = (t) => ({ PAGO_ENTREGA: 'Pago de pedido', COBRO_DEUDA: 'Abono de deuda', DEUDA_MANUAL: 'Deuda registrada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', CARGA_AUTOVENTA: 'Carga de autoventa', AUTOVENTA: 'Venta de autoventa', USUARIO_GUARDADO: 'Usuario guardado', USUARIO_DESCONECTADO: 'Usuario desconectado', CLIENTE_GUARDADO: 'Cliente guardado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_GUARDADO: 'Vendedor guardado', SISTEMA_REINICIADO: 'Sistema reiniciado', SESION: 'Sesión', ENTREGA_GUARDADA: 'Pedido guardado', ENTREGA_ESTADO: 'Estado del pedido', RUTA_ORDEN: 'Orden de ruta', RESPALDO_CREADO: 'Respaldo creado', RESPALDO_DESCARGADO: 'Respaldo descargado', RESPALDO_RESTAURADO: 'Respaldo restaurado', DESCARGA: 'Descarga', MOVIMIENTO_ELIMINADO: 'Registro eliminado', SEGURIDAD: 'Seguridad', USUARIO_ELIMINADO: 'Usuario eliminado', VENDEDOR_ELIMINADO: 'Vendedor eliminado' }[String(t || '').toUpperCase()] || String(t || 'Movimiento'));
+      const resLbl = (r) => ({ PAGO_COMPLETO: 'Pago completo', PAGO_PARCIAL_GENERA_DEUDA: 'Pago parcial (genera deuda)', CANCELA_DEUDA: 'Deuda cancelada', ABONO_DEUDA: 'Abono a deuda', DEUDA_REGISTRADA: 'Deuda registrada', VENTA_AUTOVENTA: 'Venta registrada', VENTA_ANULADA: 'Venta anulada', CARGA_GUARDADA: 'Carga guardada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', USUARIO_CREADO: 'Usuario creado', USUARIO_ACTUALIZADO: 'Usuario actualizado', DESCONEXION_FORZADA: 'Desconexión forzada', CLIENTE_CREADO: 'Cliente creado', CLIENTE_ACTUALIZADO: 'Cliente actualizado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_CREADO: 'Vendedor creado', VENDEDOR_ACTUALIZADO: 'Vendedor actualizado', SESION_INICIADA: 'Sesión iniciada', SESION_CERRADA: 'Sesión cerrada', ORDEN_GUARDADO: 'Orden guardado', RESPALDO_CREADO: 'Respaldo creado', RESPALDO_RESTAURADO: 'Respaldo restaurado', SISTEMA_COMPLETO: 'Sistema completo', EXCEL_MOVIMIENTOS: 'Excel de movimientos', EXCEL_ESTADO_CUENTA: 'Excel de estado de cuenta', CAPTURA_PANTALLA: 'Intento de captura de pantalla', MENU_CONTEXTO: 'Menú contextual bloqueado', MOVIMIENTO_ELIMINADO: 'Registro eliminado', SEGURIDAD: 'Seguridad', USUARIO_ELIMINADO: 'Usuario eliminado', VENDEDOR_ELIMINADO: 'Vendedor eliminado' }[String(r || '').toUpperCase()] || String(r || '-'));
       const esM = !!state.session?.usuario?.esAdminMaestro;
       box.innerHTML = movs.map(m => `
         <div class="item">
@@ -3887,6 +3917,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const movDesde = qs("#mov-desde"), movHasta = qs("#mov-hasta");
     if (movDesde && !movDesde.value) { const d30 = new Date(todayISO() + "T12:00:00"); d30.setDate(d30.getDate() - 30); movDesde.value = d30.toISOString().slice(0, 10); }
     if (movHasta && !movHasta.value) movHasta.value = todayISO();
+    qs("#btn-mov-ver")?.addEventListener("click", () => loadAdminMovimientos());
     qs("#btn-mov-descargar")?.addEventListener("click", async () => {
       const desde = movDesde?.value || todayISO();
       const hasta = movHasta?.value || desde;
