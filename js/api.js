@@ -143,6 +143,7 @@
     adminDeleteMovimiento: (data) => request("adminDeleteMovimiento", data),
     adminDeleteUsuario: (data) => request("adminDeleteUsuario", data),
     adminDeleteVendedor: (data) => request("adminDeleteVendedor", data),
+    adminActivarCobrosRuta: (data) => request("adminActivarCobrosRuta", data),
     adminCajaDetalle: (params) => request("adminCajaDetalle", params),
     adminSistemaCompleto: (data) => descargarArchivo("adminSistemaCompleto", data),
     adminListClientes: (params) => request("adminListClientes", params),

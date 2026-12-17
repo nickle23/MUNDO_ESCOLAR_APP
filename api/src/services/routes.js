@@ -44,6 +44,7 @@ function mapEntrega(r) {
     totB: totals.totalBultos, totMont: totals.totalMonto,
     montoCobrar: toNum(r.MONTO_COBRAR || totals.totalMonto),
     ajusteMonto: r.AJUSTE_MONTO != null ? toNum(r.AJUSTE_MONTO) : 0, ajusteTipo: r.AJUSTE_TIPO || '', ajusteMotivo: r.AJUSTE_MOTIVO || '',
+    vueltoMonto: r.VUELTO_MONTO != null ? toNum(r.VUELTO_MONTO) : 0, vueltoVia: r.VUELTO_VIA || '', vueltoNota: r.VUELTO_NOTA || '', recibidoEfectivo: r.RECIBIDO_EFECTIVO != null ? toNum(r.RECIBIDO_EFECTIVO) : null,
     baseBultos: totals.baseBultos, baseMonto: totals.baseMonto,
     agregados: ag.items, agregadosBultos: totals.addBultos, agregadosMonto: totals.addMonto,
     vend: r.VEND || '',
@@ -134,7 +135,7 @@ async function getRoutePayloadByRow(pool, routeRow, user) {
     ruta: {
       idRuta: String(routeRow.ID_RUTA), fecha: toDateStr(routeRow.FECHA), conductor: routeRow.CONDUCTOR || '',
       idUsuario: String(routeRow.ID_USUARIO || ''), spreadsheetId: routeRow.SPREADSHEET_ID || '',
-      spreadsheetUrl: routeRow.SPREADSHEET_URL || '', hoja: routeRow.HOJA || '', estado: String(routeRow.ESTADO || ''),
+      spreadsheetUrl: routeRow.SPREADSHEET_URL || '', hoja: routeRow.HOJA || '', estado: String(routeRow.ESTADO || ''), cobrosTemporales: Number(routeRow.COBROS_TEMPORALES_ACTIVOS || 0) === 1,
     },
     entregas,
     deudasPorCliente,

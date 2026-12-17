@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v160"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v161"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -550,6 +550,7 @@
         <span>Cobro deudas: Efectivo ${money(t.cobroEf)} · Yape ${money(t.cobroYa)} · Transf. ${money(t.cobroTr)} = <strong>${money(t.cobroTotal)}</strong></span>
         ${num(t.avTotal) > 0 ? `<span>Autoventa (${esc(t.avNVentas || 0)} ventas): Efectivo ${money(t.avEf)} · Yape ${money(t.avYa)} · Transf. ${money(t.avTr)} = <strong>${money(t.avTotal)}</strong></span>` : ""}
       </div>
+      ${state.route?.cobrosTemporales && !state.puedeCobrarDeudas ? `<div class="muted small mt">Cobros de deudas activados temporalmente solo para esta ruta (hasta finalizarla).</div>` : ""}
       <div class="item-actions mt"><button type="button" id="btn-rep-cuadre" class="btn btn-light btn-small">Ver cuadre de caja</button></div>`;
     qs("#btn-rep-cuadre")?.addEventListener("click", () => {
       const tt = getRouteTotals();
@@ -700,7 +701,7 @@
     const isNotTodayRoute = routeDate !== String(todayISO());
     const routeReadOnly = (isViewingHistory() || (isNotTodayRoute && !isAdminEdit)) && !isDebtMode;
     const locked = (routeIsFinalizada() || routeReadOnly) && !isDebtMode;
-    const canDebt = !!state.puedeCobrarDeudas && !routeReadOnly;
+    const canDebt = (!!state.puedeCobrarDeudas || !!state.route?.cobrosTemporales) && !routeReadOnly;
     const est = String(qs("#estado-entrega")?.value || "PENDIENTE").toUpperCase();
     const noEntrega = isNoEntregaEstado(est);
     const tog = (id, hide) => { const el = qs("#"+id); if (el) el.classList.toggle("hidden", !!hide); };
@@ -728,6 +729,8 @@
     ["p-efectivo", "p-yape", "p-transferencia"].forEach(id => bindZeroClear(qs("#" + id)));
     setDis("genera-deuda", locked || isDebtMode || noEntrega); setDis("vence-deuda", locked || isDebtMode || noEntrega);
     setDis("adj-tipo", pagoDis); setDis("adj-monto", pagoDis); setDis("adj-motivo", pagoDis);
+    setDis("p-vuelto", pagoDis); setDis("p-vuelto-via", pagoDis); setDis("p-vuelto-nota", pagoDis);
+    const pvEl = qs("#p-vuelto"); if (pvEl && !pvEl.dataset.vBound) { pvEl.dataset.vBound = "1"; pvEl.addEventListener("input", () => { pvEl.dataset.manual = "1"; }); }
     ["adj-tipo", "adj-monto", "adj-motivo"].forEach(id => { const el = qs("#" + id); if (el && !el.dataset.adjBound) { el.dataset.adjBound = "1"; el.addEventListener("input", updateCalcs); el.addEventListener("change", updateCalcs); } });
     setDis("estado-entrega", locked || isDebtMode || !!state.current?.esSoloCobro); setDis("observacion", locked || isDebtMode); setDis("fecha-reprogramacion", locked || isDebtMode);
     // Observacion con texto: negrita + acento lateral para que resalte en el detalle
@@ -817,6 +820,10 @@
     const adjT=qs("#adj-tipo"); if(adjT) adjT.value = e.ajusteTipo || (num(e.ajusteMonto) > 0 ? "CORRECCION" : num(e.ajusteMonto) < 0 ? "DESCUENTO" : "");
     const adjM=qs("#adj-monto"); if(adjM) adjM.value = num(e.ajusteMonto) ? Math.abs(num(e.ajusteMonto)) : "";
     const adjMo=qs("#adj-motivo"); if(adjMo) adjMo.value = e.ajusteMotivo || "";
+    const pv2=qs("#p-vuelto"); if(pv2){ pv2.value = num(e.vueltoMonto) ? num(e.vueltoMonto) : ""; delete pv2.dataset.manual; }
+    const pvv=qs("#p-vuelto-via"); if(pvv) pvv.value = e.vueltoVia || "";
+    const pvn=qs("#p-vuelto-nota"); if(pvn) pvn.value = e.vueltoNota || "";
+    const prr=qs("#p-recibido"); if(prr && e.recibidoEfectivo != null) prr.value = e.recibidoEfectivo;
     const sm=qs("#save-msg"); if(sm){sm.textContent=""; sm.className="msg";}
 
     const agData = { baseBultos: num(e.baseBultos ?? e.totB ?? 0), baseMonto: num(e.baseMonto ?? e.montoCobrar ?? e.totMont ?? 0), items: Array.isArray(e.agregados)?e.agregados:[], totB: e.totB, montoCobrar: e.montoCobrar, totMont: e.totMont };
@@ -1210,6 +1217,11 @@
 
     const recibido = num(qs("#p-recibido") && qs("#p-recibido").value);
     const vueltoWrap = qs("#calc-vuelto-wrap");
+    const pvAuto = qs("#p-vuelto");
+    if (pvAuto && !pvAuto.dataset.manual) {
+      const vAuto = recibido > 0 ? roundMoney(recibido - monto) : 0;
+      pvAuto.value = vAuto > 0 ? vAuto.toFixed(2) : "";
+    }
     if (vueltoWrap) {
       const cambioPorSobrepago = Math.max(0, roundMoney(total - monto));
       const showVuelto = recibido > 0 || cambioPorSobrepago > 0;
@@ -1305,6 +1317,10 @@
     const pago = noEntrega
       ? { efectivo: 0, yape: 0, transferencia: 0 }
       : { efectivo: num(qs("#p-efectivo")?.value), yape: num(qs("#p-yape")?.value), transferencia: num(qs("#p-transferencia")?.value) };
+    if (!noEntrega) {
+      pago.recibido = roundMoney(num(qs("#p-recibido")?.value));
+      pago.vuelto = { monto: roundMoney(num(qs("#p-vuelto")?.value)), via: qs("#p-vuelto-via")?.value || "", nota: (qs("#p-vuelto-nota")?.value || "").trim() };
+    }
     const vence = qs("#vence-deuda")?.value || "";
     if (noEntrega && !String(qs("#observacion")?.value || "").trim()) {
       msg.textContent = estadoEntrega === "REPROGRAMADO" ? "Indica el motivo/fecha acordada para reprogramar." : "Indica el motivo por el que el cliente rechazó el pedido.";
@@ -1999,7 +2015,7 @@
       const r = res.ruta || {}; const ents = Array.isArray(res.entregas) ? res.entregas : [];
       const finalizada = String(r.estado||'').toUpperCase() === 'FINALIZADA';
       box.innerHTML = `
-        <div class="item" style="margin-bottom:10px"><div class="item-head"><div><div class="item-name">${esc(r.conductor||"-")} · ${esc(r.hoja||r.idRuta||"")}</div><div class="item-addr">${esc(fmtFechaCorta(r.fecha))} · Estado: <strong>${esc(r.estado||"")}</strong> · ${ents.length} entregas/clientes</div><div class="muted small" style="margin-top:4px">Organiza el orden de visita arrastrando la fila o usando las flechas. Luego pulsa <strong>Guardar orden</strong>.</div></div><div class="item-actions" style="justify-content:flex-end"><button class="btn btn-primary" id="btn-admin-add-entrega-detail">+ Agregar pedido</button><button class="btn btn-light" id="btn-admin-add-cobro-detail">+ Pedido solo cobro</button><button class="btn btn-light" id="btn-admin-autoventa">Autoventa</button><button class="btn btn-light" id="btn-admin-edit-ruta">Editar ruta</button><button class="btn btn-light" id="btn-admin-cuadre">Cuadre de caja</button><button class="btn btn-light" id="btn-admin-print-ruta2">Imprimir</button>${finalizada ? '<button class="btn btn-light" id="btn-admin-reopen-ruta">Reabrir ruta</button>' : '<button class="btn btn-danger" id="btn-admin-finalizar-ruta">Finalizar ruta</button>'}<button class="btn btn-danger" id="btn-admin-delete-ruta">Eliminar ruta</button></div></div></div>
+        <div class="item" style="margin-bottom:10px"><div class="item-head"><div><div class="item-name">${esc(r.conductor||"-")} · ${esc(r.hoja||r.idRuta||"")}</div><div class="item-addr">${esc(fmtFechaCorta(r.fecha))} · Estado: <strong>${esc(r.estado||"")}</strong> · ${ents.length} entregas/clientes</div><div class="muted small" style="margin-top:4px">Organiza el orden de visita arrastrando la fila o usando las flechas. Luego pulsa <strong>Guardar orden</strong>.</div></div><div class="item-actions" style="justify-content:flex-end"><button class="btn btn-primary" id="btn-admin-add-entrega-detail">+ Agregar pedido</button><button class="btn btn-light" id="btn-admin-add-cobro-detail">+ Pedido solo cobro</button><button class="btn btn-light" id="btn-admin-autoventa">Autoventa</button><button class="btn btn-light" id="btn-admin-edit-ruta">Editar ruta</button><button class="btn btn-light" id="btn-admin-cobros-ruta">Cobros ruta: inactivos</button><button class="btn btn-light" id="btn-admin-cuadre">Cuadre de caja</button><button class="btn btn-light" id="btn-admin-print-ruta2">Imprimir</button>${finalizada ? '<button class="btn btn-light" id="btn-admin-reopen-ruta">Reabrir ruta</button>' : '<button class="btn btn-danger" id="btn-admin-finalizar-ruta">Finalizar ruta</button>'}<button class="btn btn-danger" id="btn-admin-delete-ruta">Eliminar ruta</button></div></div></div>
         <div id="admin-edit-ruta-wrap" class="hidden card" style="margin:10px 0;padding:12px">
           <h4 style="margin-bottom:8px">Editar ruta ${esc(r.idRuta||"")} <span class="muted small">(fecha, repartidor y hoja se pueden cambiar; los pedidos no se mueven)</span></h4>
           <div class="grid3">
@@ -2070,7 +2086,7 @@
             const rid = esc(e.idEntrega);
             const zonaTxt = e.zona ? `· Zona: ${esc(e.zona)}` : '';
             const vendTxt = e.vend ? esc(e.vend) : '<span class="muted">Sin vendedor</span>';
-            const pagoDet = `Ef ${money(e.efectivo||0)} | Ya ${money(e.yape||0)} | Tr ${money(e.transferencia||0)}`;
+            const pagoDet = `Ef ${money(e.efectivo||0)} | Ya ${money(e.yape||0)} | Tr ${money(e.transferencia||0)}${num(e.vueltoMonto) ? ` · Pagó con ${e.recibidoEfectivo != null ? money(e.recibidoEfectivo) : "—"} · Vuelto ${money(e.vueltoMonto)}${e.vueltoVia === 'OFICINA_YAPE' ? ' (oficina Yape)' : e.vueltoVia === 'REPARTIDOR_EFECTIVO' ? ' (repartidor)' : ''}` : ""}`;
             return `<tr class="adm-order-row" draggable="true" data-ent-id="${rid}">
             <td data-label="Orden"><div style="display:flex;align-items:center;gap:6px"><span class="adm-drag-handle" title="Arrastrar para ordenar" style="cursor:grab;font-size:18px;line-height:1;user-select:none;color:var(--primary)">&#9776;</span><strong class="adm-order-num" style="min-width:18px;text-align:center">${idx+1}</strong><div style="display:flex;flex-direction:row;gap:4px"><button type="button" class="btn btn-light btn-small adm-move-up" data-move-up="${rid}" title="Subir" style="padding:2px 7px;min-width:28px;line-height:1;font-size:13px;font-weight:700">&#9650;</button><button type="button" class="btn btn-light btn-small adm-move-down" data-move-down="${rid}" title="Bajar" style="padding:2px 7px;min-width:28px;line-height:1;font-size:13px;font-weight:700">&#9660;</button></div></div></td>
             <td data-label="Cliente / Zona"><div><strong>${esc(e.cliente||"-")}</strong></div><div class="muted small">ID: ${esc(e.idCliente||"-")}</div><div class="muted small">Dirección: ${esc(e.direccion||"-")}</div><div class="muted small">Zona: ${esc(e.zona||"-")}</div><div class="muted small">Tel: ${esc(e.telefono||"-")}</div>${e.observacion?`<div class="muted small obs-strong"><strong>Obs.: ${esc(e.observacion)}</strong></div>`:""}</td>
@@ -2126,6 +2142,22 @@
         const avA = ((res.autoventa?.carga || []).length || num(tavA.totalVendido) > 0) ? { efectivo: num(tavA.efectivo), yape: num(tavA.yape), transferencia: num(tavA.transferencia), total: num(tavA.totalVendido), nVentas: tavA.nVentas || 0 } : null;
         qs("#btn-admin-cuadre", box)?.addEventListener("click", () => {
           openInfoModal("Cuadre de caja de la ruta", `${r.conductor || ""} · ${r.hoja || r.idRuta || ""} · ${fmtFechaCorta(r.fecha)}`, cuadreCajaHtml(pedA, cobA, avA, res.autoventa?.carga || []));
+        });
+        const cobBtn = qs("#btn-admin-cobros-ruta", box);
+        const setCobLbl = () => { if (cobBtn) cobBtn.textContent = r.cobrosTemporales ? "Cobros ruta: ACTIVOS" : "Cobros ruta: inactivos"; };
+        setCobLbl();
+        cobBtn?.addEventListener("click", async () => {
+          const nuevo = !r.cobrosTemporales;
+          if (!confirm(nuevo ? `¿Activar el cobro de deudas SOLO para esta ruta (${r.idRuta}), hasta finalizarla?\n\nEl repartidor ${r.conductor || ""} podrá cobrar deudas en esta ruta aunque no tenga el permiso global.` : `¿Desactivar los cobros temporales de esta ruta?`)) return;
+          try {
+            showLoading(true);
+            const ar = await API.adminActivarCobrosRuta({ pin: state.session.pin, idRuta: r.idRuta, activo: nuevo });
+            if (!ar || !ar.ok) throw new Error(ar?.error || "No se pudo actualizar los cobros de la ruta.");
+            r.cobrosTemporales = !!ar.activo;
+            setCobLbl();
+            toast(ar.activo ? "Cobros temporales activados solo para esta ruta" : "Cobros temporales desactivados");
+          } catch (e) { toast(e.message || String(e), 4500); }
+          finally { showLoading(false); }
         });
       } catch (e) {}
       qs("#btn-admin-autoventa", box)?.addEventListener("click", () => {
@@ -2365,7 +2397,27 @@
         } catch (e) { acDeudores = []; }
         renderAcDeudores(qs("#ac-search")?.value || "");
       };
-      qs("#btn-admin-add-cobro-detail", box)?.addEventListener("click", () => { if (!wrapAc) return; const opening = wrapAc.classList.contains("hidden"); wrapAc.classList.toggle("hidden"); if (opening) { wrapAc.scrollIntoView({ behavior: "smooth", block: "start" }); cargarAcDeudores(); } });
+      qs("#btn-admin-add-cobro-detail", box)?.addEventListener("click", async () => {
+        if (!wrapAc) return;
+        const opening = wrapAc.classList.contains("hidden");
+        if (!opening) { wrapAc.classList.add("hidden"); return; }
+        const uRep = (state.admin.usuarios || []).find(u => String(u.idUsuario) === String(r.idUsuario));
+        if (uRep && !uRep.puedeCobrarDeudas && !r.cobrosTemporales) {
+          if (!confirm(`El repartidor ${uRep.nombre || r.conductor || ""} NO tiene activado el cobro de deudas.\n\n¿Deseas activar los cobros SOLO para esta ruta, hasta finalizarla?`)) { toast("Cobros no activados: actívalos cuando quieras con el botón «Cobros ruta».", 4500); return; }
+          try {
+            showLoading(true);
+            const ar = await API.adminActivarCobrosRuta({ pin: state.session.pin, idRuta: r.idRuta, activo: true });
+            if (!ar || !ar.ok) throw new Error(ar?.error || "No se pudo activar.");
+            r.cobrosTemporales = true;
+            const cb = qs("#btn-admin-cobros-ruta", box); if (cb) cb.textContent = "Cobros ruta: ACTIVOS";
+            toast("Cobros temporales activados solo para esta ruta.");
+          } catch (e) { toast(e.message || String(e), 4500); return; }
+          finally { showLoading(false); }
+        }
+        wrapAc.classList.remove("hidden");
+        wrapAc.scrollIntoView({ behavior: "smooth", block: "start" });
+        cargarAcDeudores();
+      });
       qs("#ac-cancel", box)?.addEventListener("click", () => { wrapAc?.classList.add("hidden"); });
       qs("#ac-sin-deuda", box)?.addEventListener("change", (ev) => {
         const on = !!ev.target.checked;
@@ -3286,8 +3338,8 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       if (notaMov) notaMov.textContent = res.desde ? `Mostrando ${movs.length} movimiento(s) del ${fmtFechaCorta(res.desde)} al ${fmtFechaCorta(res.hasta)} (hora de Perú). El buscador filtra dentro de este rango y el Excel descarga exactamente este rango.` : `Mostrando los ${movs.length} movimientos más recientes.`;
       if (!box) return;
       if (!movs.length) { box.innerHTML = `<div class="empty card" style="margin:0">Sin movimientos en el rango elegido (${esc(fmtFechaCorta(dMov))} al ${esc(fmtFechaCorta(hMov))}).</div>`; return; }
-      const tipoLbl = (t) => ({ PAGO_ENTREGA: 'Pago de pedido', COBRO_DEUDA: 'Abono de deuda', DEUDA_MANUAL: 'Deuda registrada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', CARGA_AUTOVENTA: 'Carga de autoventa', AUTOVENTA: 'Venta de autoventa', USUARIO_GUARDADO: 'Usuario guardado', USUARIO_DESCONECTADO: 'Usuario desconectado', CLIENTE_GUARDADO: 'Cliente guardado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_GUARDADO: 'Vendedor guardado', SISTEMA_REINICIADO: 'Sistema reiniciado', SESION: 'Sesión', ENTREGA_GUARDADA: 'Pedido guardado', ENTREGA_ESTADO: 'Estado del pedido', RUTA_ORDEN: 'Orden de ruta', RESPALDO_CREADO: 'Respaldo creado', RESPALDO_DESCARGADO: 'Respaldo descargado', RESPALDO_RESTAURADO: 'Respaldo restaurado', DESCARGA: 'Descarga', MOVIMIENTO_ELIMINADO: 'Registro eliminado', SEGURIDAD: 'Seguridad', USUARIO_ELIMINADO: 'Usuario eliminado', VENDEDOR_ELIMINADO: 'Vendedor eliminado' }[String(t || '').toUpperCase()] || String(t || 'Movimiento'));
-      const resLbl = (r) => ({ PAGO_COMPLETO: 'Pago completo', PAGO_PARCIAL_GENERA_DEUDA: 'Pago parcial (genera deuda)', CANCELA_DEUDA: 'Deuda cancelada', ABONO_DEUDA: 'Abono a deuda', DEUDA_REGISTRADA: 'Deuda registrada', VENTA_AUTOVENTA: 'Venta registrada', VENTA_ANULADA: 'Venta anulada', CARGA_GUARDADA: 'Carga guardada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', USUARIO_CREADO: 'Usuario creado', USUARIO_ACTUALIZADO: 'Usuario actualizado', DESCONEXION_FORZADA: 'Desconexión forzada', CLIENTE_CREADO: 'Cliente creado', CLIENTE_ACTUALIZADO: 'Cliente actualizado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_CREADO: 'Vendedor creado', VENDEDOR_ACTUALIZADO: 'Vendedor actualizado', SESION_INICIADA: 'Sesión iniciada', SESION_CERRADA: 'Sesión cerrada', ORDEN_GUARDADO: 'Orden guardado', RESPALDO_CREADO: 'Respaldo creado', RESPALDO_RESTAURADO: 'Respaldo restaurado', SISTEMA_COMPLETO: 'Sistema completo', EXCEL_MOVIMIENTOS: 'Excel de movimientos', EXCEL_ESTADO_CUENTA: 'Excel de estado de cuenta', CAPTURA_PANTALLA: 'Intento de captura de pantalla', MENU_CONTEXTO: 'Menú contextual bloqueado', MOVIMIENTO_ELIMINADO: 'Registro eliminado', SEGURIDAD: 'Seguridad', USUARIO_ELIMINADO: 'Usuario eliminado', VENDEDOR_ELIMINADO: 'Vendedor eliminado' }[String(r || '').toUpperCase()] || String(r || '-'));
+      const tipoLbl = (t) => ({ PAGO_ENTREGA: 'Pago de pedido', COBRO_DEUDA: 'Abono de deuda', DEUDA_MANUAL: 'Deuda registrada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', CARGA_AUTOVENTA: 'Carga de autoventa', AUTOVENTA: 'Venta de autoventa', USUARIO_GUARDADO: 'Usuario guardado', USUARIO_DESCONECTADO: 'Usuario desconectado', CLIENTE_GUARDADO: 'Cliente guardado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_GUARDADO: 'Vendedor guardado', SISTEMA_REINICIADO: 'Sistema reiniciado', SESION: 'Sesión', ENTREGA_GUARDADA: 'Pedido guardado', ENTREGA_ESTADO: 'Estado del pedido', RUTA_ORDEN: 'Orden de ruta', RESPALDO_CREADO: 'Respaldo creado', RESPALDO_DESCARGADO: 'Respaldo descargado', RESPALDO_RESTAURADO: 'Respaldo restaurado', DESCARGA: 'Descarga', MOVIMIENTO_ELIMINADO: 'Registro eliminado', SEGURIDAD: 'Seguridad', USUARIO_ELIMINADO: 'Usuario eliminado', VENDEDOR_ELIMINADO: 'Vendedor eliminado', COBROS_TEMPORALES: 'Cobros temporales de ruta' }[String(t || '').toUpperCase()] || String(t || 'Movimiento'));
+      const resLbl = (r) => ({ PAGO_COMPLETO: 'Pago completo', PAGO_PARCIAL_GENERA_DEUDA: 'Pago parcial (genera deuda)', CANCELA_DEUDA: 'Deuda cancelada', ABONO_DEUDA: 'Abono a deuda', DEUDA_REGISTRADA: 'Deuda registrada', VENTA_AUTOVENTA: 'Venta registrada', VENTA_ANULADA: 'Venta anulada', CARGA_GUARDADA: 'Carga guardada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', USUARIO_CREADO: 'Usuario creado', USUARIO_ACTUALIZADO: 'Usuario actualizado', DESCONEXION_FORZADA: 'Desconexión forzada', CLIENTE_CREADO: 'Cliente creado', CLIENTE_ACTUALIZADO: 'Cliente actualizado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_CREADO: 'Vendedor creado', VENDEDOR_ACTUALIZADO: 'Vendedor actualizado', SESION_INICIADA: 'Sesión iniciada', SESION_CERRADA: 'Sesión cerrada', ORDEN_GUARDADO: 'Orden guardado', RESPALDO_CREADO: 'Respaldo creado', RESPALDO_RESTAURADO: 'Respaldo restaurado', SISTEMA_COMPLETO: 'Sistema completo', EXCEL_MOVIMIENTOS: 'Excel de movimientos', EXCEL_ESTADO_CUENTA: 'Excel de estado de cuenta', CAPTURA_PANTALLA: 'Intento de captura de pantalla', MENU_CONTEXTO: 'Menú contextual bloqueado', MOVIMIENTO_ELIMINADO: 'Registro eliminado', SEGURIDAD: 'Seguridad', USUARIO_ELIMINADO: 'Usuario eliminado', VENDEDOR_ELIMINADO: 'Vendedor eliminado', COBROS_TEMPORALES: 'Cobros temporales de ruta' }[String(r || '').toUpperCase()] || String(r || '-'));
       const esM = !!state.session?.usuario?.esAdminMaestro;
       box.innerHTML = movs.map(m => `
         <div class="item">
@@ -3717,6 +3769,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
           detalle += `<div class="sm">Sin agregados</div>`;
         }
         if (num(e.ajusteMonto)) detalle += `<div class="sm"><strong>Monto inicial del pedido: S/ ${(totalM - num(e.ajusteMonto)).toFixed(2)}</strong></div><div class="sm"><strong>${e.ajusteTipo === 'CORRECCION' ? 'Corrección de precio' : 'Descuento/reclamo'}: ${num(e.ajusteMonto) > 0 ? '+' : '−'}S/ ${Math.abs(num(e.ajusteMonto)).toFixed(2)}</strong>${e.ajusteMotivo ? ` — Motivo: ${esc(e.ajusteMotivo)}` : ""}</div>`;
+        if (num(e.vueltoMonto)) detalle += `<div class="sm">Pagó con S/ ${e.recibidoEfectivo != null ? num(e.recibidoEfectivo).toFixed(2) : '—'} · <strong>Vuelto S/ ${num(e.vueltoMonto).toFixed(2)}${e.vueltoVia === 'OFICINA_YAPE' ? ' vía Yape de oficina' : e.vueltoVia === 'REPARTIDOR_EFECTIVO' ? ' en efectivo por el repartidor' : ''}</strong>${e.vueltoNota ? ` — ${esc(e.vueltoNota)}` : ""}</div>`;
         detalle += `<div class="sm"><strong>${num(e.ajusteMonto) ? 'Monto final a cobrar' : 'Total'}: ${num(e.ajusteMonto) ? '' : `${esc(totalB)} bultos / `}S/ ${totalM.toFixed(2)}</strong></div>`;
       }
       const zona = e.zona ? ` | Zona: ${esc(e.zona)}` : '';

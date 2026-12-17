@@ -252,6 +252,7 @@ export async function adminRouteDetail(params) {
       telefono,
       totB: totals.totalBultos, montoCobrar: toNum(r.MONTO_COBRAR || totals.totalMonto), totMont: totals.totalMonto,
       ajusteMonto: r.AJUSTE_MONTO != null ? toNum(r.AJUSTE_MONTO) : 0, ajusteTipo: r.AJUSTE_TIPO || '', ajusteMotivo: r.AJUSTE_MOTIVO || '',
+      vueltoMonto: r.VUELTO_MONTO != null ? toNum(r.VUELTO_MONTO) : 0, vueltoVia: r.VUELTO_VIA || '', vueltoNota: r.VUELTO_NOTA || '', recibidoEfectivo: r.RECIBIDO_EFECTIVO != null ? toNum(r.RECIBIDO_EFECTIVO) : null,
       baseBultos: totals.baseBultos, baseMonto: totals.baseMonto, agregados: ag.items,
       efectivo: toNum(r.EFECTIVO), yape: toNum(r.YAPE), transferencia: toNum(r.TRANSFERENCIA),
       totalPagadoHoy: toNum(r.TOTAL_PAGADO_HOY), saldoEntregaHoy: toNum(r.SALDO_ENTREGA_HOY),
@@ -264,7 +265,7 @@ export async function adminRouteDetail(params) {
     };
   });
   const avDet = await getAutoventaRuta(pool, idRuta);
-  return { ok: true, ruta: { idRuta: route.ID_RUTA, fecha: toDateStr(route.FECHA), conductor: route.CONDUCTOR, idUsuario: route.ID_USUARIO || null, estado: route.ESTADO, hoja: route.HOJA, autoventa: avDet }, entregas, autoventa: avDet };
+  return { ok: true, ruta: { idRuta: route.ID_RUTA, fecha: toDateStr(route.FECHA), conductor: route.CONDUCTOR, idUsuario: route.ID_USUARIO || null, estado: route.ESTADO, hoja: route.HOJA, cobrosTemporales: Number(route.COBROS_TEMPORALES_ACTIVOS || 0) === 1, autoventa: avDet }, entregas, autoventa: avDet };
 }
 
 export async function adminDeudas(params) {
@@ -401,8 +402,8 @@ export async function adminMovimientosCSV(params) {
     .input('fin', sql.NVarChar(30), rangoFinCsv.fin)
     .query(`SELECT ID_MOVIMIENTO, FECHA_HORA, TIPO, RESULTADO, ID_CLIENTE, CLIENTE_NOMBRE, ID_RUTA, ID_ENTREGA, ID_DEUDA, MONTO_APLICADO, EFECTIVO, YAPE, TRANSFERENCIA, USUARIO, OBSERVACION
             FROM dbo.MOVIMIENTOS WHERE FECHA_HORA >= CAST(@ini AS DATETIME2) AND FECHA_HORA < CAST(@fin AS DATETIME2)${user.esAdminMaestro ? '' : ` AND TIPO NOT IN (${TIPOS_SOLO_MAESTRO_SQL})`} ORDER BY FECHA_HORA ASC, ID_MOVIMIENTO ASC`);
-  const tipoLblCsv = (t) => ({ PAGO_ENTREGA: 'Pago de pedido', COBRO_DEUDA: 'Abono de deuda', DEUDA_MANUAL: 'Deuda registrada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', CARGA_AUTOVENTA: 'Carga de autoventa', AUTOVENTA: 'Venta de autoventa', USUARIO_GUARDADO: 'Usuario guardado', USUARIO_DESCONECTADO: 'Usuario desconectado', CLIENTE_GUARDADO: 'Cliente guardado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_GUARDADO: 'Vendedor guardado', SISTEMA_REINICIADO: 'Sistema reiniciado', SESION: 'Sesión', ENTREGA_GUARDADA: 'Pedido guardado', ENTREGA_ESTADO: 'Estado del pedido', RUTA_ORDEN: 'Orden de ruta', RESPALDO_CREADO: 'Respaldo creado', RESPALDO_DESCARGADO: 'Respaldo descargado', RESPALDO_RESTAURADO: 'Respaldo restaurado', DESCARGA: 'Descarga', MOVIMIENTO_ELIMINADO: 'Registro eliminado', SEGURIDAD: 'Seguridad', USUARIO_ELIMINADO: 'Usuario eliminado', VENDEDOR_ELIMINADO: 'Vendedor eliminado' }[String(t || '').toUpperCase()] || String(t || ''));
-  const resLblCsv = (r) => ({ PAGO_COMPLETO: 'Pago completo', PAGO_PARCIAL_GENERA_DEUDA: 'Pago parcial (genera deuda)', CANCELA_DEUDA: 'Deuda cancelada', ABONO_DEUDA: 'Abono a deuda', DEUDA_REGISTRADA: 'Deuda registrada', VENTA_AUTOVENTA: 'Venta registrada', VENTA_ANULADA: 'Venta anulada', CARGA_GUARDADA: 'Carga guardada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', USUARIO_CREADO: 'Usuario creado', USUARIO_ACTUALIZADO: 'Usuario actualizado', DESCONEXION_FORZADA: 'Desconexión forzada', CLIENTE_CREADO: 'Cliente creado', CLIENTE_ACTUALIZADO: 'Cliente actualizado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_CREADO: 'Vendedor creado', VENDEDOR_ACTUALIZADO: 'Vendedor actualizado', SESION_INICIADA: 'Sesión iniciada', SESION_CERRADA: 'Sesión cerrada', ORDEN_GUARDADO: 'Orden guardado', RESPALDO_CREADO: 'Respaldo creado', RESPALDO_RESTAURADO: 'Respaldo restaurado', SISTEMA_COMPLETO: 'Sistema completo', EXCEL_MOVIMIENTOS: 'Excel de movimientos', EXCEL_ESTADO_CUENTA: 'Excel de estado de cuenta', MOVIMIENTO_ELIMINADO: 'Registro eliminado', SEGURIDAD: 'Seguridad', USUARIO_ELIMINADO: 'Usuario eliminado', VENDEDOR_ELIMINADO: 'Vendedor eliminado' }[String(r || '').toUpperCase()] || String(r || ''));
+  const tipoLblCsv = (t) => ({ PAGO_ENTREGA: 'Pago de pedido', COBRO_DEUDA: 'Abono de deuda', DEUDA_MANUAL: 'Deuda registrada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', CARGA_AUTOVENTA: 'Carga de autoventa', AUTOVENTA: 'Venta de autoventa', USUARIO_GUARDADO: 'Usuario guardado', USUARIO_DESCONECTADO: 'Usuario desconectado', CLIENTE_GUARDADO: 'Cliente guardado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_GUARDADO: 'Vendedor guardado', SISTEMA_REINICIADO: 'Sistema reiniciado', SESION: 'Sesión', ENTREGA_GUARDADA: 'Pedido guardado', ENTREGA_ESTADO: 'Estado del pedido', RUTA_ORDEN: 'Orden de ruta', RESPALDO_CREADO: 'Respaldo creado', RESPALDO_DESCARGADO: 'Respaldo descargado', RESPALDO_RESTAURADO: 'Respaldo restaurado', DESCARGA: 'Descarga', MOVIMIENTO_ELIMINADO: 'Registro eliminado', SEGURIDAD: 'Seguridad', USUARIO_ELIMINADO: 'Usuario eliminado', VENDEDOR_ELIMINADO: 'Vendedor eliminado', COBROS_TEMPORALES: 'Cobros temporales de ruta' }[String(t || '').toUpperCase()] || String(t || ''));
+  const resLblCsv = (r) => ({ PAGO_COMPLETO: 'Pago completo', PAGO_PARCIAL_GENERA_DEUDA: 'Pago parcial (genera deuda)', CANCELA_DEUDA: 'Deuda cancelada', ABONO_DEUDA: 'Abono a deuda', DEUDA_REGISTRADA: 'Deuda registrada', VENTA_AUTOVENTA: 'Venta registrada', VENTA_ANULADA: 'Venta anulada', CARGA_GUARDADA: 'Carga guardada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', USUARIO_CREADO: 'Usuario creado', USUARIO_ACTUALIZADO: 'Usuario actualizado', DESCONEXION_FORZADA: 'Desconexión forzada', CLIENTE_CREADO: 'Cliente creado', CLIENTE_ACTUALIZADO: 'Cliente actualizado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_CREADO: 'Vendedor creado', VENDEDOR_ACTUALIZADO: 'Vendedor actualizado', SESION_INICIADA: 'Sesión iniciada', SESION_CERRADA: 'Sesión cerrada', ORDEN_GUARDADO: 'Orden guardado', RESPALDO_CREADO: 'Respaldo creado', RESPALDO_RESTAURADO: 'Respaldo restaurado', SISTEMA_COMPLETO: 'Sistema completo', EXCEL_MOVIMIENTOS: 'Excel de movimientos', EXCEL_ESTADO_CUENTA: 'Excel de estado de cuenta', MOVIMIENTO_ELIMINADO: 'Registro eliminado', SEGURIDAD: 'Seguridad', USUARIO_ELIMINADO: 'Usuario eliminado', VENDEDOR_ELIMINADO: 'Vendedor eliminado', COBROS_TEMPORALES: 'Cobros temporales de ruta' }[String(r || '').toUpperCase()] || String(r || ''));
   const dineroCsv = (v) => round2(toNum(v)).toFixed(2).replace('.', ',');
   const head = ['N°', 'Fecha y hora', 'Tipo', 'Resultado', 'Cliente', 'ID Cliente', 'Ruta', 'Entrega', 'Deuda', 'Monto aplicado (S/)', 'Efectivo (S/)', 'Yape (S/)', 'Transferencia (S/)', 'Usuario', 'Observación'];
   const lines = [head.map(csvEsc).join(';')];
@@ -1203,6 +1204,27 @@ export async function adminDeleteRuta(params) {
 
 // Elimina un usuario por completo (sus sesiones mueren al instante; el historial de movimientos se conserva).
 // Protecciones: nadie se borra a sí mismo, el admin maestro es intocable y solo el maestro elimina cuentas administradoras.
+// Permiso TEMPORAL de cobro de deudas solo para una ruta (repartidor sin el permiso global):
+// se activa desde el panel admin y se apaga solo al finalizar la ruta.
+export async function adminActivarCobrosRuta(params) {
+  const user = await requireAuth(params);
+  requireAdmin(user);
+  const idRuta = cleanStr(params.idRuta, 100);
+  if (!idRuta) throw new Error('Falta el identificador de la ruta.');
+  const activo = params.activo === true || String(params.activo) === '1' || String(params.activo).toLowerCase() === 'true';
+  const pool = await getPool();
+  const hasCol = (await pool.request().query("SELECT COL_LENGTH('dbo.INDICE_RUTAS','COBROS_TEMPORALES_ACTIVOS') AS c")).recordset[0]?.c != null;
+  if (!hasCol) throw new Error('La tabla de rutas aún no está actualizada. Reinicia el servicio e inténtalo de nuevo.');
+  const rr = await pool.request().input('idRuta', sql.NVarChar(100), idRuta).query('SELECT TOP 1 ID_RUTA, ESTADO, CONDUCTOR, ID_USUARIO FROM dbo.INDICE_RUTAS WHERE ID_RUTA=@idRuta');
+  const route = rr.recordset[0];
+  if (!route) throw new Error('Ruta no encontrada.');
+  if (['FINALIZADA', 'CERRADA', 'ANULADA'].includes(String(route.ESTADO || '').toUpperCase())) throw new Error('La ruta está cerrada: no se pueden activar cobros temporales.');
+  await pool.request().input('idRuta', sql.NVarChar(100), idRuta).input('activo', sql.Bit, activo ? 1 : 0)
+    .query('UPDATE dbo.INDICE_RUTAS SET COBROS_TEMPORALES_ACTIVOS=@activo, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA=@idRuta');
+  await logMovSuelto(pool, user, { tipo: 'COBROS_TEMPORALES', idRuta, resultado: activo ? 'ACTIVADOS' : 'DESACTIVADOS', observacion: `Cobros temporales ${activo ? 'ACTIVADOS' : 'DESACTIVADOS'} para la ruta ${idRuta} (repartidor ${route.CONDUCTOR || route.ID_USUARIO || '-'})` });
+  return { ok: true, idRuta, activo };
+}
+
 export async function adminDeleteUsuario(params) {
   const user = await requireAuth(params);
   requireAdmin(user);
@@ -1340,7 +1362,7 @@ export async function adminFinalizarRuta(params) {
   const txFin = new sql.Transaction(pool);
   await txFin.begin();
   try {
-    await new sql.Request(txFin).input('idRuta', sql.NVarChar(100), idRuta).query("UPDATE dbo.INDICE_RUTAS SET ESTADO='FINALIZADA', ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA=@idRuta");
+    await new sql.Request(txFin).input('idRuta', sql.NVarChar(100), idRuta).query("UPDATE dbo.INDICE_RUTAS SET ESTADO='FINALIZADA', COBROS_TEMPORALES_ACTIVOS=0, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA=@idRuta");
     await registrarMovimientoTx(txFin, {
       tipo: 'RUTA_FINALIZADA', idCliente: null, clienteNombre: '', idRuta, idEntrega: '', idDeuda: '',
       montoAplicado: montoFinal,
