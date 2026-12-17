@@ -1,4 +1,4 @@
-// Respaldo automatico horario (cron en el servidor) — usa el servicio compartido src/services/backup.js
+// Respaldo automatico 4 veces al dia (cron del servidor: 00, 06, 12 y 18 h) — usa el servicio compartido src/services/backup.js
 // (misma logica que el boton "Crear respaldo ahora" del panel; retencion por niveles hasta 180 dias)
 // Uso: node scripts/backup.mjs   (env: BACKUP_DIR=/opt/mundo_escolar/backups)
 import path from 'path';

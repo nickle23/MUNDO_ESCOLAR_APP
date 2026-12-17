@@ -1,7 +1,7 @@
 import { getPool, sql } from '../db.js';
 import { requireAuth } from './auth.js';
 import { registrarMovimientoTx } from './debts.js';
-import { toNum, round2 } from '../utils.js';
+import { toNum, round2, toDateStr, todayISO } from '../utils.js';
 
 function fmtFechaISO(v) {
   if (!v) return '';
@@ -24,6 +24,8 @@ async function assertRutaAsignada(pool, route, user) {
   const ok = idU ? idU === String(user.id)
     : String(route.CONDUCTOR || '').trim().toUpperCase() === conductor.trim().toUpperCase();
   if (!ok) throw new Error('Esta ruta no está asignada a ti.');
+  // Solo la ruta del día es editable; las rutas de otras fechas (visibles con permiso) son solo lectura
+  if (toDateStr(route.FECHA) !== todayISO()) throw new Error('Solo puedes modificar la ruta del día actual. Las rutas de otras fechas son solo de consulta.');
 }
 
 export async function getAutoventaRuta(pool, idRuta) {
@@ -230,7 +232,7 @@ export async function anularVentaAutoventa(params) {
   if (!idVenta) throw new Error('Falta la venta.');
   const pool = await getPool();
   const vr = await pool.request().input('idVenta', sql.NVarChar(100), idVenta)
-    .query(`SELECT v.*, r.ESTADO AS RUTA_ESTADO, r.ID_USUARIO AS RUTA_ID_USUARIO, r.CONDUCTOR AS RUTA_CONDUCTOR
+    .query(`SELECT v.*, r.ESTADO AS RUTA_ESTADO, r.ID_USUARIO AS RUTA_ID_USUARIO, r.CONDUCTOR AS RUTA_CONDUCTOR, r.FECHA AS RUTA_FECHA
             FROM dbo.VENTAS_AUTOVENTA v INNER JOIN dbo.INDICE_RUTAS r ON r.ID_RUTA = v.ID_RUTA WHERE v.ID_VENTA=@idVenta`);
   const venta = vr.recordset[0];
   if (!venta) throw new Error('Venta no encontrada.');
@@ -238,6 +240,7 @@ export async function anularVentaAutoventa(params) {
   const esAdmin = esAdminUser(user);
   const esDueno = String(venta.ID_USUARIO || '') === String(user.id || '');
   if (!esAdmin && !esDueno) throw new Error('Solo el administrador o quien registró la venta puede anularla.');
+  if (!esAdmin && toDateStr(venta.RUTA_FECHA) !== todayISO()) throw new Error('Solo puedes anular ventas en la ruta del día actual. Las rutas de otras fechas son solo de consulta.');
   if (!esAdmin && ['FINALIZADA', 'CERRADA'].includes(String(venta.RUTA_ESTADO || '').toUpperCase())) throw new Error('La ruta está finalizada: pide al administrador que anule la venta si corresponde.');
   const tx = new sql.Transaction(pool);
   await tx.begin();

@@ -188,7 +188,7 @@
           <div class="detail-head" style="margin-bottom:0">
             <div style="flex:1">
               <h3 style="margin:0">Respaldos</h3>
-              <p class="muted small" style="margin:4px 0 0">Respaldo JSON automático cada hora en el servidor (se conservan las últimas 48 horas completas y luego 1 por día hasta 180 días).</p>
+              <p class="muted small" style="margin:4px 0 0">Respaldo JSON automático 4 veces al día (00, 06, 12 y 18 h) en el servidor; cada respaldo se conserva 6 meses y luego se elimina solo.</p>
               <div id="admin-backup-mini" class="muted small" style="margin-top:4px">Cargando estado de respaldos…</div>
             </div>
             <button id="btn-admin-backup-open" class="btn btn-primary" type="button">Gestionar respaldos</button>
@@ -589,7 +589,7 @@
                 </div>
                 <div class="grid2 mt">
                   <div><label for="p-vuelto">Vuelto entregado (S/)</label><input id="p-vuelto" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0.00"></div>
-                  <div><label for="p-vuelto-via">Vuelto entregado por</label><select id="p-vuelto-via"><option value="">Sin vuelto registrado</option><option value="OFICINA_YAPE">Oficina (Yape al cliente)</option><option value="REPARTIDOR_EFECTIVO">Yo mismo (efectivo)</option></select></div>
+                  <div><label for="p-vuelto-via">Vuelto entregado por *</label><select id="p-vuelto-via"><option value="">Sin vuelto registrado</option><option value="EFECTIVO">Efectivo (repartidor)</option><option value="YAPE">Yape (repartidor)</option><option value="TRANSFERENCIA">Transferencia (repartidor)</option><option value="OFICINA_YAPE">Oficina (Yape al cliente)</option><option value="OFICINA_EFECTIVO">Oficina (efectivo)</option></select></div>
                 </div>
                 <div class="mt"><label for="p-vuelto-nota">Nota del vuelto (opcional)</label><input id="p-vuelto-nota" placeholder="Ej.: oficina yapeó al cliente, yo no tenía sencillo"></div>
                 <p class="muted small" style="margin-top:6px">Registra en Efectivo solo el monto aplicado del pedido (94, no 100): así tu caja cuadra y el vuelto queda evidenciado con su vía y nota.</p>
@@ -780,7 +780,7 @@
         <button type="button" class="btn-back" data-backup-close aria-label="Cerrar">&times; Cerrar</button>
       </div>
       <div class="modal-body">
-        <p class="muted small" style="margin-top:0">Respaldo completo de TODOS los datos del sistema (usuarios, clientes, rutas, pedidos, deudas y movimientos) en <strong>un solo archivo JSON</strong>, restaurable desde este mismo panel. Automático en el servidor <strong>cada hora</strong>: se conservan completas las últimas 48 horas y luego 1 por día hasta 180 días (los más antiguos se eliminan solos). Cada respaldo lleva checksum y conteos para garantizar que restaura íntegro.</p>
+        <p class="muted small" style="margin-top:0">Respaldo completo de TODOS los datos del sistema (usuarios, clientes, rutas, pedidos, deudas y movimientos) en <strong>un solo archivo JSON</strong>, restaurable desde este mismo panel. Automático en el servidor <strong>4 veces al día</strong> (00, 06, 12 y 18 h): cada respaldo se conserva <strong>6 meses</strong> y al cumplirlos se elimina solo. Cada respaldo lleva checksum y conteos para garantizar que restaura íntegro.</p>
         <div class="item-actions" style="margin-top:0">
           <button id="btn-admin-backup-crear" class="btn btn-primary" type="button">Crear respaldo ahora</button>
           <button id="btn-admin-backup" class="btn btn-light" type="button">Descargar respaldo</button>

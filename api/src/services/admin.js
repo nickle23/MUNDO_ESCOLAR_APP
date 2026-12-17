@@ -23,7 +23,8 @@ import { exportarTablas, crearBackupJSON, listarBackups, resolverArchivoBackup, 
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
-import { execFile } from 'child_process';
+import { execFile, execFileSync } from 'child_process';
+import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import { getAutoventaRuta } from './autoventa.js';
 
@@ -1433,10 +1434,12 @@ export async function adminRestore(params) {
   if (!backup || typeof backup !== 'object' || !backup.tablas || !Array.isArray(backup.tablas.USUARIOS) || !backup.tablas.USUARIOS.length) {
     throw new Error('Respaldo inválido o vacío.');
   }
-  // Integridad del archivo unico: las 11 tablas como arreglos y, si el respaldo trae checksum/conteos, deben calzar exacto
-  for (const t of BACKUP_TABLAS) if (!Array.isArray(backup.tablas[t])) throw new Error('Respaldo incompleto: falta la tabla ' + t + '. No se restauró nada.');
+  // Integridad del archivo unico: las tablas canonicas como arreglos y, si el respaldo trae checksum/conteos, deben calzar exacto.
+  // Se aceptan tablas extra (agregadas al sistema despues): entran al final del orden seguro y tambien se verifican.
+  const tablasBackup = [...BACKUP_TABLAS, ...Object.keys(backup.tablas).filter(t => !BACKUP_TABLAS.includes(t))];
+  for (const t of tablasBackup) if (!Array.isArray(backup.tablas[t])) throw new Error('Respaldo incompleto: falta la tabla ' + t + '. No se restauró nada.');
   if (backup.checksumSha256 && backup.checksumSha256 !== checksumTablas(backup.tablas)) throw new Error('El checksum del respaldo no coincide: el archivo está dañado o fue modificado. No se restauró nada.');
-  if (backup.conteos) for (const t of BACKUP_TABLAS) if (Number(backup.conteos[t] ?? -1) !== backup.tablas[t].length) throw new Error('Los conteos del respaldo no calzan con su contenido. No se restauró nada.');
+  if (backup.conteos) for (const t of tablasBackup) if (Number(backup.conteos[t] ?? -1) !== backup.tablas[t].length) throw new Error('Los conteos del respaldo no calzan con su contenido. No se restauró nada.');
   const colsDe = async (t) => {
     const r = await pool.request().input('t', sql.NVarChar(100), t)
       .query("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA='dbo' AND TABLE_NAME=@t");
@@ -1447,11 +1450,11 @@ export async function adminRestore(params) {
   try {
     // Unica via autorizada para borrar movimientos: contexto de sesion solo durante la restauracion confirmada
     await new sql.Request(tx).query("EXEC sp_set_session_context N'ME_PERMITIR_BORRADO_MOVIMIENTOS', '1'");
-    for (const t of BACKUP_ORDEN_BORRADO) {
+    for (const t of [...tablasBackup.filter(t => !BACKUP_TABLAS.includes(t)), ...BACKUP_ORDEN_BORRADO]) {
       const has = (await new sql.Request(tx).query(`SELECT OBJECT_ID('dbo.${t}','U') AS o`)).recordset[0]?.o != null;
       if (has) await new sql.Request(tx).query(`DELETE FROM dbo.${t}`);
     }
-    for (const t of BACKUP_TABLAS) {
+    for (const t of tablasBackup) {
       const filas = Array.isArray(backup.tablas[t]) ? backup.tablas[t] : [];
       if (!filas.length) continue;
       const colsSet = await colsDe(t);
@@ -1468,7 +1471,7 @@ export async function adminRestore(params) {
       }
     }
     // Verificacion final dentro de la transaccion: cada tabla debe quedar con exactamente las filas del respaldo
-    for (const t of BACKUP_TABLAS) {
+    for (const t of tablasBackup) {
       const esperado = backup.tablas[t].length;
       const actual = (await new sql.Request(tx).query(`SELECT COUNT(*) AS n FROM dbo.${t}`)).recordset[0]?.n;
       if (Number(actual) !== esperado) throw new Error(`La restauración no quedó completa en la tabla ${t} (${actual} de ${esperado} filas). No se restauró nada.`);
@@ -1527,7 +1530,8 @@ export async function adminResetSistema(params) {
   return { ok: true, reiniciado: true, respaldoPrevio };
 }
 
-// Paquete completo de emergencia para el admin maestro: codigo de la app + datos (JSON y .bak nativo) + configuracion + guia de restauracion
+// Paquete completo de emergencia para el admin maestro: TODO el codigo vivo del servidor + datos (JSON) + configuracion + nginx + guia.
+// Se copia el arbol completo en el momento de la descarga (no una lista fija), asi siempre lleva las ultimas actualizaciones.
 export async function adminSistemaCompleto(params) {
   const user = await requireAuth(params);
   requireAdmin(user);
@@ -1548,15 +1552,8 @@ export async function adminSistemaCompleto(params) {
     if (base.startsWith('.env.bak') || base.includes(' - copia') || /^qa-.*\.mjs$/i.test(base)) return false;
     return true;
   };
-  const copiar = (rel, destRel) => {
-    const src = path.join(appRoot, rel); const dst = path.join(stage, destRel);
-    if (!fs.existsSync(src)) return;
-    if (fs.statSync(src).isDirectory()) fs.cpSync(src, dst, { recursive: true, filter: excluir });
-    else fs.copyFileSync(src, dst);
-  };
-  ['index.html', 'sw.js', 'manifest.json'].forEach(f => copiar(f, path.join('app', f)));
-  ['css', 'js', 'icons', 'sql'].forEach(d => copiar(d, path.join('app', d)));
-  copiar('api', path.join('app', 'api'));
+  // TODO el arbol vivo (frontend, API, docs, scripts, sql, gas...): cualquier archivo o carpeta nueva entra sola
+  fs.cpSync(appRoot, appDir, { recursive: true, filter: excluir });
   const envSrc = path.join(appRoot, 'api', '.env');
   if (fs.existsSync(envSrc)) { try { fs.copyFileSync(envSrc, path.join(cfgDir, 'api.env.REAL.txt')); } catch (e) {} }
   // Bloques nginx de la app (para recrear el servidor tal cual)
@@ -1576,15 +1573,25 @@ export async function adminSistemaCompleto(params) {
   } catch (e) {}
   const datos = await exportarTablas(pool, 'sistema-completo-' + user.id);
   fs.writeFileSync(path.join(bdDir, 'respaldo-datos.json'), JSON.stringify(datos));
+  // Version del sistema y commit desplegado, para que el paquete diga exactamente que actualizacion lleva
+  let version = '';
+  try { const m = fs.readFileSync(path.join(appRoot, 'js', 'app.js'), 'utf8').match(/APP_VERSION\s*=\s*["']([^"']+)["']/); version = m ? m[1] : ''; } catch (e) {}
+  let commit = '';
+  try { commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: appRoot, encoding: 'utf8' }).trim(); } catch (e) { commit = ''; }
   const leeme = [
     'MUNDO ESCOLAR - PAQUETE COMPLETO DE EMERGENCIA',
-    'Generado: ' + new Date().toISOString() + '  |  De uso exclusivo del admin maestro. Guardar en USB/disco externo seguro.',
+    `Version: ${version || 'desconocida'}  |  Commit: ${commit || 'no disponible'}  |  Generado: ${new Date().toISOString()}`,
+    'De uso exclusivo del admin maestro. Guardar en USB/disco externo seguro.',
     '',
     'CONTENIDO',
-    '- app/        Codigo completo del sistema (panel web + API).',
+    '- app/        Codigo COMPLETO del sistema tal como estaba en el servidor al descargar (panel web, API, docs, scripts, sql, gas, etc.).',
     '- bd/respaldo-datos.json   Respaldo unico de datos del momento de la descarga (JSON, restaurable desde el panel).',
     '- config/api.env.REAL.txt  Variables de entorno reales del servidor (credenciales: tratar como secreto).',
     '- nginx/      Bloques de nginx de la app, si se encontraron.',
+    '- MANIFIESTO.txt  Version, commit y hash SHA-256 de cada archivo para verificar el paquete.',
+    '',
+    'VERIFICAR EL PAQUETE (opcional)',
+    'Extrae el .tar.gz y compara: sha256sum -c desde la lista de MANIFIESTO.txt (cada linea: hash, bytes y ruta).',
     '',
     'RESTAURACION EN UN SERVIDOR NUEVO (resumen)',
     '1) Instalar SQL Server y Node.js. Crear la base de datos MUNDO_ESCOLAR.',
@@ -1597,6 +1604,26 @@ export async function adminSistemaCompleto(params) {
     'El esquema de la base tambien esta en app/sql/schema.sql por si se crea la base desde cero.'
   ].join('\n');
   fs.writeFileSync(path.join(stage, 'LEEME-RESTAURACION.txt'), leeme);
+  // Manifiesto con el hash SHA-256 de cada archivo incluido: permite verificar el paquete tras descargarlo o extraerlo
+  const archivosPaquete = [];
+  const recorrer = (dir, rel = '') => {
+    for (const f of fs.readdirSync(dir)) {
+      const abs = path.join(dir, f); const relF = rel ? path.join(rel, f) : f;
+      const st = fs.statSync(abs);
+      if (st.isDirectory()) recorrer(abs, relF);
+      else archivosPaquete.push({ rel: relF.split(path.sep).join('/'), bytes: st.size, sha: crypto.createHash('sha256').update(fs.readFileSync(abs)).digest('hex') });
+    }
+  };
+  recorrer(stage);
+  const manifiesto = [
+    'MUNDO ESCOLAR - MANIFIESTO DEL PAQUETE COMPLETO',
+    `Version: ${version || 'desconocida'}  |  Commit desplegado: ${commit || 'no disponible'}  |  Generado: ${new Date().toISOString()}`,
+    `Archivos: ${archivosPaquete.length}`,
+    '',
+    'sha256  bytes  archivo (relativo a la raiz del paquete)',
+    ...archivosPaquete.sort((a, b) => (a.rel < b.rel ? -1 : 1)).map(x => `${x.sha}  ${x.bytes}  ${x.rel}`)
+  ].join('\n');
+  fs.writeFileSync(path.join(stage, 'MANIFIESTO.txt'), manifiesto);
   const nombre = `mundo-escolar-SISTEMA-COMPLETO-${stamp}.tar.gz`;
   const outPath = path.join(os.tmpdir(), nombre);
   await new Promise((resolve, reject) => execFile('tar', ['-czf', outPath, '-C', stageRoot, 'sistema'], (err) => err ? reject(new Error('No se pudo comprimir el sistema: ' + err.message)) : resolve()));

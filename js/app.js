@@ -1,7 +1,9 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v167"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v168";
+// Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
+const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -813,16 +815,22 @@
     const vd=qs("#vence-deuda"); if(vd) vd.value = e.venceDeuda || "";
     const frp=qs("#fecha-reprogramacion"); if(frp){ const d=new Date(); d.setDate(d.getDate()+1); frp.value = (e.fechaReprogramacion || d.toISOString().slice(0,10)); }
     const gd=qs("#genera-deuda"); if(gd) gd.checked = !!String(e.idDeudaGenerada || "").trim() || !!(e.deudaGeneradaHoy && Number(e.deudaGeneradaHoy) > 0) || (e.estadoEntrega || "").toUpperCase() === "CREDITO";
-    const cde=qs("#cd-efectivo"); if(cde) cde.value = e.cobroDeudaEfectivo || "";
-    const cdy=qs("#cd-yape"); if(cdy) cdy.value = e.cobroDeudaYape || "";
-    const cdt=qs("#cd-transferencia"); if(cdt) cdt.value = e.cobroDeudaTransferencia || "";
+    // Ya cobrado en esta entrega se muestra como aviso: los campos de cobro quedan vacios y lo nuevo se SUMA (no se duplica)
+    const yaCobrado = roundMoney(num(e.cobroDeudaAnterior));
+    const cde=qs("#cd-efectivo"); if(cde) cde.value = "";
+    const cdy=qs("#cd-yape"); if(cdy) cdy.value = "";
+    const cdt=qs("#cd-transferencia"); if(cdt) cdt.value = "";
     const cdr=qs("#cd-recibido"); if(cdr) cdr.value = "";
     const cdsd=qs("#cd-sindeuda-monto"); if(cdsd) cdsd.value = "";
+    const cobSub=qs("#cobro-subtitle");
+    if (cobSub) cobSub.innerHTML = yaCobrado > 0
+      ? `Ya cobrado en esta entrega: <strong>${money(yaCobrado)}</strong> (Ef ${money(num(e.cobroDeudaEfectivo))} · Yape ${money(num(e.cobroDeudaYape))} · Transf. ${money(num(e.cobroDeudaTransferencia))}). Si el cliente paga MÁS, ingrésalo abajo: se suma a lo registrado, nunca se duplica.`
+      : "Ingresa el pago (Efectivo/Yape/Transferencia). La app lo reparte automáticamente a las deudas más antiguas; si quieres, ajusta el monto de una deuda.";
     const adjT=qs("#adj-tipo"); if(adjT) adjT.value = e.ajusteTipo || (num(e.ajusteMonto) > 0 ? "CORRECCION" : num(e.ajusteMonto) < 0 ? "DESCUENTO" : "");
     const adjM=qs("#adj-monto"); if(adjM) adjM.value = num(e.ajusteMonto) ? Math.abs(num(e.ajusteMonto)) : "";
     const adjMo=qs("#adj-motivo"); if(adjMo) adjMo.value = e.ajusteMotivo || "";
     const pv2=qs("#p-vuelto"); if(pv2){ pv2.value = num(e.vueltoMonto) ? num(e.vueltoMonto) : ""; delete pv2.dataset.manual; }
-    const pvv=qs("#p-vuelto-via"); if(pvv) pvv.value = e.vueltoVia || "";
+    const pvv=qs("#p-vuelto-via"); if(pvv) pvv.value = e.vueltoVia === "REPARTIDOR_EFECTIVO" ? "EFECTIVO" : (e.vueltoVia || "");
     const pvn=qs("#p-vuelto-nota"); if(pvn) pvn.value = e.vueltoNota || "";
     const prr=qs("#p-recibido"); if(prr && e.recibidoEfectivo != null) prr.value = e.recibidoEfectivo;
     const sm=qs("#save-msg"); if(sm){sm.textContent=""; sm.className="msg";}
@@ -1321,6 +1329,7 @@
     if (!noEntrega) {
       pago.recibido = roundMoney(num(qs("#p-recibido")?.value));
       pago.vuelto = { monto: roundMoney(num(qs("#p-vuelto")?.value)), via: qs("#p-vuelto-via")?.value || "", nota: (qs("#p-vuelto-nota")?.value || "").trim() };
+      if (pago.vuelto.monto > 0 && !pago.vuelto.via) { msg.textContent = "Indica por qué medio se entregó el vuelto (efectivo, Yape, transferencia u oficina)."; msg.classList.add("err"); return; }
     }
     const vence = qs("#vence-deuda")?.value || "";
     if (noEntrega && !String(qs("#observacion")?.value || "").trim()) {
@@ -2242,7 +2251,7 @@
             const rid = esc(e.idEntrega);
             const zonaTxt = e.zona ? `· Zona: ${esc(e.zona)}` : '';
             const vendTxt = e.vend ? esc(e.vend) : '<span class="muted">Sin vendedor</span>';
-            const pagoDet = `Ef ${money(e.efectivo||0)} | Ya ${money(e.yape||0)} | Tr ${money(e.transferencia||0)}${num(e.vueltoMonto) ? ` · Pagó con ${e.recibidoEfectivo != null ? money(e.recibidoEfectivo) : "—"} · Vuelto ${money(e.vueltoMonto)}${e.vueltoVia === 'OFICINA_YAPE' ? ' (oficina Yape)' : e.vueltoVia === 'REPARTIDOR_EFECTIVO' ? ' (repartidor)' : ''}` : ""}`;
+            const pagoDet = `Ef ${money(e.efectivo||0)} | Ya ${money(e.yape||0)} | Tr ${money(e.transferencia||0)}${num(e.vueltoMonto) ? ` · Pagó con ${e.recibidoEfectivo != null ? money(e.recibidoEfectivo) : "—"} · Vuelto ${money(e.vueltoMonto)}${e.vueltoVia ? ` (${esc(VUELTO_VIA_LABEL[e.vueltoVia] || e.vueltoVia)})` : ''}` : ""}`;
             return `<tr class="adm-order-row" draggable="true" data-ent-id="${rid}">
             <td data-label="Orden"><div style="display:flex;align-items:center;gap:6px"><span class="adm-drag-handle" title="Arrastrar para ordenar" style="cursor:grab;font-size:18px;line-height:1;user-select:none;color:var(--primary)">&#9776;</span><strong class="adm-order-num" style="min-width:18px;text-align:center">${idx+1}</strong><div style="display:flex;flex-direction:row;gap:4px"><button type="button" class="btn btn-light btn-small adm-move-up" data-move-up="${rid}" title="Subir" style="padding:2px 7px;min-width:28px;line-height:1;font-size:13px;font-weight:700">&#9650;</button><button type="button" class="btn btn-light btn-small adm-move-down" data-move-down="${rid}" title="Bajar" style="padding:2px 7px;min-width:28px;line-height:1;font-size:13px;font-weight:700">&#9660;</button></div></div></td>
             <td data-label="Cliente / Zona"><div><strong>${esc(e.cliente||"-")}</strong></div><div class="muted small">ID: ${esc(e.idCliente||"-")}</div><div class="muted small">Dirección: ${esc(e.direccion||"-")}</div><div class="muted small">Zona: ${esc(e.zona||"-")}</div><div class="muted small">Tel: ${esc(e.telefono||"-")}</div>${e.observacion?`<div class="muted small obs-strong"><strong>Obs.: ${esc(e.observacion)}</strong></div>`:""}</td>
@@ -3929,7 +3938,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
           detalle += `<div class="sm">Sin agregados</div>`;
         }
         if (num(e.ajusteMonto)) detalle += `<div class="sm"><strong>Monto inicial del pedido: S/ ${(totalM - num(e.ajusteMonto)).toFixed(2)}</strong></div><div class="sm"><strong>${e.ajusteTipo === 'CORRECCION' ? 'Corrección de precio' : 'Descuento/reclamo'}: ${num(e.ajusteMonto) > 0 ? '+' : '−'}S/ ${Math.abs(num(e.ajusteMonto)).toFixed(2)}</strong>${e.ajusteMotivo ? ` — Motivo: ${esc(e.ajusteMotivo)}` : ""}</div>`;
-        if (num(e.vueltoMonto)) detalle += `<div class="sm">Pagó con S/ ${e.recibidoEfectivo != null ? num(e.recibidoEfectivo).toFixed(2) : '—'} · <strong>Vuelto S/ ${num(e.vueltoMonto).toFixed(2)}${e.vueltoVia === 'OFICINA_YAPE' ? ' vía Yape de oficina' : e.vueltoVia === 'REPARTIDOR_EFECTIVO' ? ' en efectivo por el repartidor' : ''}</strong>${e.vueltoNota ? ` — ${esc(e.vueltoNota)}` : ""}</div>`;
+        if (num(e.vueltoMonto)) detalle += `<div class="sm">Pagó con S/ ${e.recibidoEfectivo != null ? num(e.recibidoEfectivo).toFixed(2) : '—'} · <strong>Vuelto S/ ${num(e.vueltoMonto).toFixed(2)}${e.vueltoVia ? ' ' + esc(VUELTO_VIA_LABEL[e.vueltoVia] || e.vueltoVia) : ''}</strong>${e.vueltoNota ? ` — ${esc(e.vueltoNota)}` : ""}</div>`;
         detalle += `<div class="sm"><strong>${num(e.ajusteMonto) ? 'Monto final a cobrar' : 'Total'}: ${num(e.ajusteMonto) ? '' : `${esc(totalB)} bultos / `}S/ ${totalM.toFixed(2)}</strong></div>`;
       }
       const zona = e.zona ? ` | Zona: ${esc(e.zona)}` : '';

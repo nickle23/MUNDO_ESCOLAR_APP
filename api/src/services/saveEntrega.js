@@ -3,6 +3,11 @@ import { requireAuth } from './auth.js';
 import { toNum, round2, norm, toDateStr, todayISO, parseAgregados, calcAgregadosTotals } from '../utils.js';
 import { aplicarAbonosDeudaTx, registrarMovimientoTx, actualizarSaldoClienteTx } from './debts.js';
 
+// Medios con los que se puede entregar el vuelto (todos los metodos de pago del sistema + oficina).
+// REPARTIDOR_EFECTIVO es el valor legado y se conserva para leer datos antiguos.
+export const VUELTO_VIAS = ['EFECTIVO', 'YAPE', 'TRANSFERENCIA', 'OFICINA_YAPE', 'OFICINA_EFECTIVO', 'REPARTIDOR_EFECTIVO'];
+export const VUELTO_VIA_LABEL = { EFECTIVO: 'en efectivo por el repartidor', REPARTIDOR_EFECTIVO: 'en efectivo por el repartidor', YAPE: 'por Yape del repartidor', TRANSFERENCIA: 'por transferencia del repartidor', OFICINA_YAPE: 'vía Yape de oficina', OFICINA_EFECTIVO: 'en efectivo de oficina' };
+
 function ensureAssigned(route, user, { adminEdit=false } = {}) {
   const estado = norm(route.ESTADO);
   if (estado === 'ANULADA') throw new Error('Esta ruta está anulada y no permite modificaciones.');
@@ -138,16 +143,17 @@ export async function saveEntrega(payload) {
   const obsAjuste = ajusteMonto !== 0 ? ` · ${ajusteTipoOut === 'CORRECCION' ? 'Corrección de precio' : 'Descuento/reclamo'} ${ajusteMonto > 0 ? '+' : '-'}S/ ${round2(Math.abs(ajusteMonto)).toFixed(2)}: ${ajusteMotivo}` : '';
 
   const pago = payload.pagoHoy || {};
-  // Vuelto evidenciado: el cliente pago con billete mayor y el vuelto lo entrego oficina (Yape) o el repartidor.
+  // Vuelto evidenciado: el cliente pago con billete mayor y el vuelto se entrego por cualquier medio de pago.
   // El efectivo registrado sigue siendo el monto APLICADO (la caja cuadra); el vuelto y el "pago con" quedan como evidencia.
   const vueltoIn = pago.vuelto && typeof pago.vuelto === 'object' ? pago.vuelto : {};
   const vueltoMonto = esNoEntrega ? 0 : round2(toNum(vueltoIn.monto));
-  const vueltoVia = ['OFICINA_YAPE', 'REPARTIDOR_EFECTIVO'].includes(norm(vueltoIn.via)) ? norm(vueltoIn.via) : null;
+  const vueltoVia = VUELTO_VIAS.includes(norm(vueltoIn.via)) ? norm(vueltoIn.via) : null;
   const vueltoNota = String(vueltoIn.nota || '').trim().slice(0, 300);
   const recibidoEf = (!esNoEntrega && pago.recibido != null && String(pago.recibido).trim() !== '') ? round2(toNum(pago.recibido)) : null;
   if (vueltoMonto < 0) throw new Error('El vuelto no puede ser negativo.');
   if (recibidoEf != null && recibidoEf < 0) throw new Error('El monto con el que pagó el cliente no puede ser negativo.');
-  const obsVuelto = vueltoMonto > 0 ? ` · Pagó con S/ ${recibidoEf != null ? recibidoEf.toFixed(2) : '—'} · Vuelto S/ ${vueltoMonto.toFixed(2)}${vueltoVia === 'OFICINA_YAPE' ? ' vía Yape de oficina' : vueltoVia === 'REPARTIDOR_EFECTIVO' ? ' en efectivo por el repartidor' : ''}${vueltoNota ? `: ${vueltoNota}` : ''}` : '';
+  if (vueltoMonto > 0 && !vueltoVia) throw new Error('Indica por qué medio se entregó el vuelto (efectivo, Yape, transferencia u oficina).');
+  const obsVuelto = vueltoMonto > 0 ? ` · Pagó con S/ ${recibidoEf != null ? recibidoEf.toFixed(2) : '—'} · Vuelto S/ ${vueltoMonto.toFixed(2)}${vueltoVia ? ' ' + (VUELTO_VIA_LABEL[vueltoVia] || '') : ''}${vueltoNota ? `: ${vueltoNota}` : ''}` : '';
   const efectivo = esNoEntrega ? 0 : round2(toNum(pago.efectivo));
   const yape = esNoEntrega ? 0 : round2(toNum(pago.yape));
   const transferencia = esNoEntrega ? 0 : round2(toNum(pago.transferencia));
@@ -185,6 +191,11 @@ export async function saveEntrega(payload) {
   const totalCobroConSinDeuda = round2(totalCobroSel + montoSinDeuda);
   if (totalCobroConSinDeuda > 0 && !user.puedeCobrarDeudas && Number(route?.COBROS_TEMPORALES_ACTIVOS || 0) !== 1) throw new Error('No tienes autorización para cobrar deudas. Solicita autorización al administrador.');
   if (totalCobroConSinDeuda > 0 && Math.abs(totalCobroMet - totalCobroConSinDeuda) > 0.011) throw new Error('El desglose del cobro de deudas no coincide con el total abonado.');
+  // Lo ya cobrado en esta entrega se conserva y lo nuevo se SUMA: re-guardar nunca borra ni duplica el cobro registrado
+  const prevCobro = round2(toNum(ent.COBRO_DEUDA_ANTERIOR));
+  const prevCde = round2(toNum(ent.COBRO_DEUDA_EFECTIVO)), prevCdy = round2(toNum(ent.COBRO_DEUDA_YAPE)), prevCdt = round2(toNum(ent.COBRO_DEUDA_TRANSFERENCIA));
+  const cdaFinal = round2(prevCobro + totalCobroConSinDeuda);
+  const cdeFinal = round2(prevCde + cobroEf), cdyFinal = round2(prevCdy + cobroYa), cdtFinal = round2(prevCdt + cobroTr);
 
   const tx = new sql.Transaction(pool);
   await tx.begin();
@@ -204,6 +215,14 @@ export async function saveEntrega(payload) {
         idRuta, idEntrega, usuario: user.nombre || user.id
       });
     }
+    // El detalle de cobros se ACUMULA: el historial previo de la entrega nunca se pierde al re-guardar
+    let detalleFinal = ent.DETALLE_COBRO_DEUDA || null;
+    if (detalleCobro.length) {
+      let prevDet = [];
+      try { prevDet = JSON.parse(ent.DETALLE_COBRO_DEUDA || '[]'); } catch (e) { prevDet = []; }
+      if (!Array.isArray(prevDet)) prevDet = [];
+      detalleFinal = JSON.stringify([...prevDet, ...detalleCobro]);
+    }
 
     let idDeudaGenerada = String(ent.ID_DEUDA_GENERADA || '').trim();
     if (generaDeuda && idCliente) {
@@ -217,12 +236,21 @@ export async function saveEntrega(payload) {
       idDeudaGenerada = '';
     }
 
-    if (totalPagadoHoy > 0 || generaDeuda) {
+    // Caja exacta: se registra solo la DIFERENCIA contra lo ya guardado en esta entrega, no el acumulado otra vez.
+    // Re-guardar la misma entrega (p. ej. tras reabrir la ruta) ya no duplica el monto en la caja del dia.
+    const prevPagado = round2(toNum(ent.TOTAL_PAGADO_HOY));
+    const deltaPago = round2(totalPagadoHoy - prevPagado);
+    const deltaEf = round2(efectivo - toNum(ent.EFECTIVO));
+    const deltaYa = round2(yape - toNum(ent.YAPE));
+    const deltaTr = round2(transferencia - toNum(ent.TRANSFERENCIA));
+    const primerDeuda = generaDeuda && !String(ent.ID_DEUDA_GENERADA || '').trim();
+    if (Math.abs(deltaPago) > 0.009 || primerDeuda) {
+      const notaDelta = Math.abs(deltaPago - totalPagadoHoy) > 0.009 ? `Ajuste de pago: antes S/ ${prevPagado.toFixed(2)} → ahora S/ ${totalPagadoHoy.toFixed(2)} · ` : '';
       await registrarMovimientoTx(tx, {
         tipo:'PAGO_ENTREGA', idCliente, clienteNombre, idRuta, idEntrega, idDeuda: idDeudaGenerada,
-        montoAplicado: totalPagadoHoy, efectivo, yape, transferencia,
+        montoAplicado: deltaPago, efectivo: deltaEf, yape: deltaYa, transferencia: deltaTr,
         resultado: saldoEntrega <= 0.009 ? 'PAGO_COMPLETO' : 'PAGO_PARCIAL_GENERA_DEUDA',
-        vencimientoNuevo, usuario: user.nombre || user.id, observacion: (obsIn + obsAjuste + obsVuelto).trim()
+        vencimientoNuevo, usuario: user.nombre || user.id, observacion: notaDelta + (obsIn + obsAjuste + obsVuelto).trim()
       });
     } else if (esNoEntrega) {
       await registrarMovimientoTx(tx, {
@@ -267,8 +295,8 @@ export async function saveEntrega(payload) {
      u.input('montoCobrar', sql.Decimal(12,2), montoCobrar).input('ef', sql.Decimal(12,2), efectivo).input('ya', sql.Decimal(12,2), yape).input('tr', sql.Decimal(12,2), transferencia)
      .input('tph', sql.Decimal(12,2), totalPagadoHoy).input('saldo', sql.Decimal(12,2), saldoEntrega).input('dgh', sql.Decimal(12,2), montoDeudaNueva)
      .input('venc', sql.Date, vencimientoNuevo ? new Date(vencimientoNuevo) : null)
-     .input('cda', sql.Decimal(12,2), totalCobroConSinDeuda).input('cde', sql.Decimal(12,2), cobroEf).input('cdy', sql.Decimal(12,2), cobroYa).input('cdt', sql.Decimal(12,2), cobroTr)
-     .input('det', sql.NVarChar(sql.MAX), detalleCobro.length ? JSON.stringify(detalleCobro) : (ent.DETALLE_COBRO_DEUDA || null))
+     .input('cda', sql.Decimal(12,2), cdaFinal).input('cde', sql.Decimal(12,2), cdeFinal).input('cdy', sql.Decimal(12,2), cdyFinal).input('cdt', sql.Decimal(12,2), cdtFinal)
+     .input('det', sql.NVarChar(sql.MAX), detalleFinal)
      .input('est', sql.NVarChar(30), estadoEntrega)
      .input('usr', sql.NVarChar(150), user.nombre || user.id)
      .input('idDeuda', sql.NVarChar(100), idDeudaGenerada || null)
@@ -309,7 +337,7 @@ export async function saveEntrega(payload) {
 
     await tx.commit();
 
-    return { ok: true, entrega: { idEntrega, totalPagadoHoy, saldoEntregaHoy: saldoEntrega, deudaGeneradaHoy: montoDeudaNueva, venceDeuda: vencimientoNuevo, estadoEntrega, idDeudaGenerada, cobroDeudaAnterior: totalCobroSel, fechaReprogramacion: fechaReprog || null, montoCobrar, ajusteMonto, ajusteTipo: ajusteTipoOut, ajusteMotivo }, reprogramacion };
+    return { ok: true, entrega: { idEntrega, totalPagadoHoy, saldoEntregaHoy: saldoEntrega, deudaGeneradaHoy: montoDeudaNueva, venceDeuda: vencimientoNuevo, estadoEntrega, idDeudaGenerada, cobroDeudaAnterior: cdaFinal, fechaReprogramacion: fechaReprog || null, montoCobrar, ajusteMonto, ajusteTipo: ajusteTipoOut, ajusteMotivo }, reprogramacion };
   } catch (e) {
     try { await tx.rollback(); } catch (_) { /* la transacción ya pudo haberse cerrado */ }
     throw e;

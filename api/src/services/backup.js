@@ -3,12 +3,11 @@ import path from 'path';
 import crypto from 'crypto';
 import { getPool } from '../db.js';
 
-// Servicio compartido de respaldos: lo usan el cron horario (scripts/backup.mjs) y el panel admin.
+// Servicio compartido de respaldos: lo usan el cron (scripts/backup.mjs, 4 veces al dia: 00/06/12/18 h) y el panel admin.
 // UN SOLO formato automatico: JSON (portable y restaurable desde el propio panel con el PIN maestro).
-// Retencion por niveles: todo lo de las ultimas 48 horas; despues, 1 respaldo por dia hasta cumplir 180 dias.
+// Cada respaldo se conserva integro durante 6 meses; cumplido ese plazo se elimina solo al crear el siguiente.
 export const BACKUP_TABLAS = ['CONFIG', 'USUARIOS', 'VENDEDORES', 'CLIENTES', 'INDICE_RUTAS', 'ENTREGAS', 'DEUDAS', 'MOVIMIENTOS', 'SESIONES_USUARIO', 'CARGA_AUTOVENTA', 'VENTAS_AUTOVENTA'];
 const RETIENE_DIAS = 180; // 6 meses: pasado ese plazo, el respaldo se elimina automaticamente
-const RETIENE_HORAS_COMPLETO = 48; // primeras 48 h se conserva cada respaldo horario
 
 export function checksumTablas(tablas) {
   return crypto.createHash('sha256').update(JSON.stringify(tablas || {})).digest('hex');
@@ -27,8 +26,16 @@ export function backupJsonDirs() {
 }
 
 export async function exportarTablas(pool, generadoPor) {
+  // Lista canonica primero (orden seguro de restauracion) + cualquier tabla nueva que exista en la BD:
+  // asi un respaldo futuro nunca deja fuera una tabla agregada despues.
+  let descubiertas = [];
+  try {
+    const r = await pool.request().query("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA='dbo' AND TABLE_TYPE='BASE TABLE' ORDER BY TABLE_NAME");
+    descubiertas = r.recordset.map(x => String(x.TABLE_NAME));
+  } catch (e) { throw new Error('No se pudo listar las tablas de la base para el respaldo: ' + e.message); }
+  const lista = [...BACKUP_TABLAS, ...descubiertas.filter(t => !BACKUP_TABLAS.includes(t))];
   const tablas = {};
-  for (const t of BACKUP_TABLAS) {
+  for (const t of lista) {
     // Un respaldo jamas debe salir "con exito" con una tabla vacia por un error de lectura: se falla fuerte
     let r;
     try { r = await pool.request().query(`SELECT * FROM dbo.${t}`); }
@@ -36,31 +43,19 @@ export async function exportarTablas(pool, generadoPor) {
     tablas[t] = r.recordset;
   }
   const conteos = {};
-  for (const t of BACKUP_TABLAS) conteos[t] = tablas[t].length;
+  for (const t of lista) conteos[t] = tablas[t].length;
   return { version: 1, generadoEn: new Date().toISOString(), generadoPor: generadoPor || 'panel', tablas, conteos, checksumSha256: checksumTablas(tablas) };
 }
 
 function limpiarRetencion(outDir) {
+  // Politica simple y literal: cada respaldo vive 6 meses integro; al cumplir 180 dias se elimina solo.
   let nombres = [];
   try { nombres = fs.readdirSync(outDir); } catch (e) { return; }
-  const ahora = Date.now();
-  const limiteCompleto = ahora - RETIENE_HORAS_COMPLETO * 3600000;
-  const limiteDias = ahora - RETIENE_DIAS * 86400000;
-  const items = [];
+  const limiteDias = Date.now() - RETIENE_DIAS * 86400000;
   for (const f of nombres) {
     if (!f.startsWith('backup-') || !f.endsWith('.json')) continue;
-    try { items.push({ f, mtime: fs.statSync(path.join(outDir, f)).mtime.getTime() }); } catch (e) {}
-  }
-  items.sort((a, b) => b.mtime - a.mtime);
-  const diasVistos = new Set();
-  for (const it of items) {
     try {
-      if (it.mtime < limiteDias) { fs.unlinkSync(path.join(outDir, it.f)); continue; }
-      if (it.mtime < limiteCompleto) {
-        const dia = new Date(it.mtime).toISOString().slice(0, 10);
-        if (diasVistos.has(dia)) fs.unlinkSync(path.join(outDir, it.f));
-        else diasVistos.add(dia);
-      }
+      if (fs.statSync(path.join(outDir, f)).mtime.getTime() < limiteDias) fs.unlinkSync(path.join(outDir, f));
     } catch (e) {}
   }
 }
