@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v163"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v164"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -379,6 +379,7 @@
     state.isAdmin = false; state.admin = { fecha: "", dashboard: null, deudas: [], movimientos: [], section: "dashboard", usuarios: [], vendedores: [], clientes: [] };
     state.cal = { rep: { cursor: todayISO().slice(0, 7), map: {} }, adm: { cursor: todayISO().slice(0, 7), map: {} } };
     closeAllModals();
+    try { _minimized.clear(); renderMinBar(); sessionStorage.removeItem("me_minimized_v1"); } catch (e) {}
     try { saveSession(); sessionStorage.removeItem(ROUTE_CACHE_KEY); localStorage.removeItem("me_route_date"); localStorage.removeItem("me_admin_fecha"); } catch (e) {}
     const pin = qs("#pin"); if (pin) pin.value = "";
     const hist = qs("#history-panel"); if (hist) hist.classList.add("hidden");
@@ -1607,35 +1608,154 @@
     return b;
   }
   let _avWrapHome = null;
-  // ===== Minimizar modales: el contenido queda intacto (sin recargar ni resetear) y se restaura desde la barra flotante =====
+  // ===== Minimizar modales: cada ventana es INDEPENDIENTE y se acumula (clave = modal + panel si aplica);
+  // el contenido queda intacto y todo persiste en sessionStorage: al refrescar, los minimizados y el borrador siguen ahi =====
   const _minimized = new Map();
+  function minKey(modalEl) {
+    if (modalEl.id === "form-modal") { const p = qs("#form-modal .form-pane:not(.hidden)"); return p ? `form-modal:${p.id}` : "form-modal"; }
+    return modalEl.id;
+  }
+  function serializeVals(container) {
+    const vals = {};
+    if (!container) return vals;
+    qsa("input, select, textarea", container).forEach(el => {
+      if (!el.id) return;
+      if (el.type === "checkbox" || el.type === "radio") { if (el.checked) vals[el.id] = true; }
+      else vals[el.id] = el.value;
+    });
+    return vals;
+  }
+  function applyVals(container, vals) {
+    if (!container || !vals) return;
+    Object.entries(vals).forEach(([id, v]) => {
+      const el = qs("#" + CSS.escape(id), container); if (!el) return;
+      if (el.type === "checkbox" || el.type === "radio") el.checked = !!v;
+      else el.value = v;
+    });
+  }
+  function serializeFormSnapshot() {
+    const snap = { vals: serializeVals(qs("#form-modal")), phones: {}, addrs: {} };
+    try { ["adm-c-tels", "adm-u-tels", "adm-v-tels"].forEach(cid => { if (qs("#" + cid) && typeof getPhoneValues === "function") snap.phones[cid] = getPhoneValues(cid); }); } catch (e) {}
+    try { ["adm-c-dirs", "adm-u-dirs", "adm-v-dirs"].forEach(cid => { if (qs("#" + cid) && typeof getAddressValues === "function") snap.addrs[cid] = getAddressValues(cid); }); } catch (e) {}
+    snap.entregaRows = qsa("#admin-ruta-entregas .admin-entrega-row").map(row => ({
+      cliente: row.querySelector(".ar-cliente")?.value || "", idCliente: row.dataset.clientId || row.querySelector(".ar-idcliente")?.value || "",
+      direccion: row.querySelector(".ar-dir")?.value || "", zona: row.querySelector(".ar-zona")?.value || "", vend: row.querySelector(".ar-vend")?.value || "",
+      observacion: row.querySelector(".ar-obs")?.value || "", baseBultos: row.querySelector(".ar-base-bultos")?.value ?? "", baseMonto: row.querySelector(".ar-base-monto")?.value ?? "",
+      agregados: qsa(".ar-ag-row", row).map(ar => ({ desc: ar.querySelector(".ar-ag-desc")?.value || "", bultos: ar.querySelector(".ar-ag-b")?.value ?? "", monto: ar.querySelector(".ar-ag-m")?.value ?? "" }))
+    }));
+    snap.avRows = qsa("#admin-autoventa-items .avc-row").map(rw => ({ producto: rw.querySelector(".avc-producto")?.value || "", cantidad: rw.querySelector(".avc-cant")?.value ?? "", precioUnitario: rw.querySelector(".avc-precio")?.value ?? "" }));
+    return snap;
+  }
+  function applyFormSnapshot(snap) {
+    if (!snap) return;
+    try { Object.entries(snap.phones || {}).forEach(([cid, vals]) => ensurePhoneRows(cid, vals)); } catch (e) {}
+    try { Object.entries(snap.addrs || {}).forEach(([cid, vals]) => ensureAddressRows(cid, vals)); } catch (e) {}
+    if (Array.isArray(snap.entregaRows) && snap.entregaRows.length) {
+      const boxE = qs("#admin-ruta-entregas");
+      if (boxE) { boxE.innerHTML = ""; snap.entregaRows.forEach(d => addAdminEntregaRow(d)); try { renumberAdminEntregaRows(); } catch (e) {} }
+    }
+    if (Array.isArray(snap.avRows) && snap.avRows.length) {
+      const boxA = qs("#admin-autoventa-items");
+      if (boxA) { boxA.innerHTML = ""; snap.avRows.forEach(d => addAutoventaRow(d)); }
+    }
+    applyVals(qs("#form-modal"), snap.vals);
+  }
+  function buildMinEntry(modalEl) {
+    const id = modalEl.id;
+    const title = (qs(".modal-title", modalEl)?.textContent || id).trim();
+    const pane = id === "form-modal" ? (qs("#form-modal .form-pane:not(.hidden)")?.id || null) : null;
+    let ctx = {}, snapshot = null;
+    if (id === "form-modal") snapshot = serializeFormSnapshot();
+    else if (id === "app-modal") ctx = { idRuta: state.adminRouteId || null };
+    else if (id === "detail-modal") { ctx = { idEntrega: state.current?.idEntrega || null, idRuta: state.route?.idRuta || state.adminRouteId || null }; snapshot = { vals: serializeVals(modalEl) }; }
+    else if (id === "cuenta-modal") ctx = { idCliente: (typeof _cuentaData !== "undefined" && _cuentaData?.cliente?.idCliente) || null };
+    else if (id === "deuda-modal") { snapshot = { vals: serializeVals(modalEl) }; ctx = { idCliente: (typeof _dmClienteId !== "undefined" ? _dmClienteId : "") || null }; }
+    else if (id === "cal-modal") ctx = { scope: state.calScope || "adm" };
+    else if (id === "info-modal") {
+      const t = qs("#info-modal-title")?.textContent || "";
+      if (qs("#info-modal-body")?.contains(qs("#admin-autoventa-wrap"))) ctx = { kind: "av-admin", idRuta: state.adminRouteId || null };
+      else if (t.includes("Autoventa")) ctx = { kind: "av-rep", idRuta: state.route?.idRuta || null };
+      else if (t.includes("Cuadre")) ctx = { kind: state.isAdmin ? "cuadre-admin" : "cuadre-rep", idRuta: state.isAdmin ? state.adminRouteId : (state.route?.idRuta || null) };
+      else ctx = { kind: "generic" };
+    }
+    return { title, pane, ctx, snapshot };
+  }
+  function persistMinimized() {
+    try { sessionStorage.setItem("me_minimized_v1", JSON.stringify([..._minimized.entries()])); } catch (e) {}
+  }
   function renderMinBar() {
     const bar = qs("#minimized-bar"); if (!bar) return;
-    bar.innerHTML = [..._minimized.entries()].map(([id, e]) => `<div class="min-chip"><span class="min-title">${esc(e.title)}</span><button type="button" class="btn btn-primary btn-small" data-restore-modal="${esc(id)}">Restaurar</button><button type="button" class="btn btn-light btn-small" data-discard-modal="${esc(id)}" title="Cerrar sin restaurar">&times;</button></div>`).join("");
+    bar.innerHTML = [..._minimized.entries()].map(([key, e]) => `<div class="min-chip"><span class="min-title">${esc(e.title)}</span><button type="button" class="btn btn-primary btn-small" data-restore-modal="${esc(key)}">Restaurar</button><button type="button" class="btn btn-light btn-small" data-discard-modal="${esc(key)}" title="Cerrar sin restaurar">&times;</button></div>`).join("");
     bar.classList.toggle("hidden", _minimized.size === 0);
     qsa("[data-restore-modal]", bar).forEach(b => b.addEventListener("click", () => restoreMinimized(b.getAttribute("data-restore-modal"))));
-    qsa("[data-discard-modal]", bar).forEach(b => b.addEventListener("click", () => { _minimized.delete(b.getAttribute("data-discard-modal")); renderMinBar(); }));
+    qsa("[data-discard-modal]", bar).forEach(b => b.addEventListener("click", () => { _minimized.delete(b.getAttribute("data-discard-modal")); persistMinimized(); renderMinBar(); }));
   }
   function minimizeModal(modalId) {
     const m = qs("#" + modalId); if (!m || m.classList.contains("hidden")) return;
-    const titleEl = qs(".modal-title", m);
-    const entry = { title: (titleEl?.textContent || modalId).trim(), pane: modalId === "form-modal" ? (qs("#form-modal .form-pane:not(.hidden)")?.id || null) : null };
-    _minimized.set(modalId, entry);
+    const key = minKey(m);
+    _minimized.set(key, buildMinEntry(m));
     hideLayer(modalId);
+    persistMinimized();
     renderMinBar();
   }
-  function restoreMinimized(modalId) {
-    const e = _minimized.get(modalId); if (!e) return;
-    _minimized.delete(modalId);
-    if (modalId === "form-modal" && e.pane) qsa("#form-modal .form-pane").forEach(p => p.classList.toggle("hidden", p.id !== e.pane));
-    showLayer(modalId);
-    renderMinBar();
+  async function restoreMinimized(key) {
+    const e = _minimized.get(key); if (!e) return;
+    _minimized.delete(key); persistMinimized(); renderMinBar();
+    const modalId = key.split(":")[0];
+    try {
+      if (modalId === "app-modal" && e.ctx?.idRuta) { await loadAdminRouteDetail(e.ctx.idRuta); return; }
+      if (modalId === "detail-modal" && e.ctx?.idEntrega) {
+        if (state.isAdmin && e.ctx.idRuta && String(state.adminRouteId || "") !== String(e.ctx.idRuta)) await loadAdminRouteDetail(e.ctx.idRuta);
+        await openDetail(e.ctx.idEntrega, state.isAdmin ? "admin" : "route");
+        if (e.snapshot) applyVals(qs("#detail-modal"), e.snapshot.vals);
+        return;
+      }
+      if (modalId === "info-modal") {
+        const kind = e.ctx?.kind;
+        if (kind === "av-rep") renderAutoventaModal(false);
+        else if (kind === "cuadre-rep") qs("#btn-rep-cuadre")?.click();
+        else if (kind === "cuadre-admin" || kind === "av-admin") {
+          if (e.ctx?.idRuta) await loadAdminRouteDetail(e.ctx.idRuta);
+          (kind === "cuadre-admin" ? qs("#btn-admin-cuadre") : qs("#btn-admin-autoventa"))?.click();
+        }
+        return;
+      }
+      if (modalId === "cuenta-modal" && e.ctx?.idCliente) { openEstadoCuenta(e.ctx.idCliente); return; }
+      if (modalId === "cal-modal") { openCalendar(e.ctx?.scope || "adm"); return; }
+      if (modalId === "backup-modal") { openBackupModal(); return; }
+      if (modalId === "deuda-modal") { openDeudaModal(e.ctx?.idCliente ? { idCliente: e.ctx.idCliente } : {}); if (e.snapshot) applyVals(qs("#deuda-modal"), e.snapshot.vals); return; }
+      if (modalId === "form-modal") {
+        if (e.snapshot) applyFormSnapshot(e.snapshot);
+        if (e.pane) qsa("#form-modal .form-pane").forEach(p => p.classList.toggle("hidden", p.id !== e.pane));
+        showLayer("form-modal");
+        return;
+      }
+      showLayer(modalId);
+    } catch (err) { toast(err?.message || String(err), 4000); }
+  }
+  function loadMinimizedFromStorage() {
+    try {
+      const raw = sessionStorage.getItem("me_minimized_v1");
+      if (!raw) return;
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr)) { arr.forEach(([k, v]) => { if (k && v) _minimized.set(k, v); }); renderMinBar(); }
+    } catch (e) {}
   }
   document.addEventListener("click", (ev) => {
     const mb = ev.target.closest ? ev.target.closest("[data-minimize]") : null;
     if (!mb) return;
     const mid = mb.closest(".modal")?.id;
     if (mid && mid !== "pin-modal") minimizeModal(mid);
+  });
+  window.addEventListener("beforeunload", () => {
+    try {
+      qsa(".modal:not(.hidden)").forEach(m => {
+        if (m.id === "pin-modal") return;
+        const key = minKey(m);
+        if (!_minimized.has(key)) _minimized.set(key, buildMinEntry(m));
+      });
+      persistMinimized();
+    } catch (e) {}
   });
 
   function closeInfoModal() {
@@ -1846,8 +1966,8 @@
   function openFormModal(type, opts = {}) {
     const cfg = FORM_PANES[type]; if (!cfg) return;
     // Abrir de nuevo ESTE panel descarta su version minimizada; otro panel minimizado (p. ej. la ruta) se conserva
-    const eMin = _minimized.get("form-modal");
-    if (eMin && eMin.pane === cfg.pane) { _minimized.delete("form-modal"); renderMinBar(); }
+    const kMin = "form-modal:" + cfg.pane;
+    if (_minimized.has(kMin)) { _minimized.delete(kMin); persistMinimized(); renderMinBar(); }
     qsa("#form-modal .form-pane").forEach(p => p.classList.add("hidden"));
     const pane = qs(cfg.pane); if (pane) pane.classList.remove("hidden");
     const t = qs("#form-modal-title"); if (t) t.textContent = opts.title || cfg.title;
@@ -3921,6 +4041,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   function bind() {
     initTheme();
     initScreenSecurity();
+    loadMinimizedFromStorage();
     // Evitar que la rueda del mouse cambie montos/cantidades en inputs numéricos al hacer scroll
     document.addEventListener('wheel', (e) => {
       const el = e.target;
