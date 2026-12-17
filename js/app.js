@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v164"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v165"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -2150,6 +2150,7 @@
     if (!state.session || !state.isAdmin) return;
     const box = qs("#admin-route-detail");
     if (!box) return;
+    qsa("#app-modal .modal-panel > .order-bar").forEach(el => el.remove());
     state.adminRouteId = idRuta;
     box.innerHTML = '<span class="muted small">Cargando detalle...</span>';
     openModal("Detalle de ruta", "Cargando pedidos de la ruta...");
@@ -2270,6 +2271,10 @@
             </div>
           </td></tr>`; }).join("") || `<tr><td colspan="7">Sin pedidos</td></tr>`}
         </tbody></table></div>`;
+      // La barra de orden es el pie FIJO del panel (fuera del scroll): siempre pegada al borde inferior
+      qsa("#app-modal .modal-panel > .order-bar").forEach(el => el.remove());
+      const _ob = qs(".order-bar", box), _mp = qs("#app-modal .modal-panel");
+      if (_ob && _mp) _mp.appendChild(_ob);
       openModal(`Ruta ${r.hoja || r.idRuta || ""} · ${r.fecha || ""}`, `${r.conductor || "Sin repartidor"} · ${ents.length} pedidos · ${finalizada ? "Finalizada (solo lectura al editar pedidos)" : "Editable"}`);
       qs("#btn-admin-print-ruta", box)?.addEventListener("click", () => printRouteSheet(r, ents));
       qs("#btn-admin-print-ruta2", box)?.addEventListener("click", () => printRouteSheet(r, ents));
@@ -2497,7 +2502,7 @@
       });
       const toggleNe = () => { if (!wrapNe) return; const opening = wrapNe.classList.contains("hidden"); wrapNe.classList.toggle("hidden"); if (opening) { wrapNe.scrollIntoView({ behavior: "smooth", block: "start" }); setTimeout(() => qs("#adm-ne-cliente")?.focus({ preventScroll: true }), 200); } };
       qs("#btn-admin-add-entrega-detail", box)?.addEventListener("click", toggleNe);
-      qs("#btn-admin-add-entrega-detail-2", box)?.addEventListener("click", toggleNe);
+      qs("#btn-admin-add-entrega-detail-2")?.addEventListener("click", toggleNe);
       // ===== Pedido solo cobro =====
       const wrapAc = qs("#admin-add-cobro-wrap");
       let acCliente = null;
@@ -2733,10 +2738,10 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
           }
         });
       });
-      qs('#btn-admin-save-order', box)?.addEventListener('click', async () => {
+      qs('#btn-admin-save-order')?.addEventListener('click', async () => {
         if (!tbody) return;
         const ids = qsa('.adm-order-row', tbody).map(tr => tr.getAttribute('data-ent-id')).filter(Boolean);
-        const msg = qs('#adm-order-msg', box);
+        const msg = qs('#adm-order-msg');
         if (!ids.length) { if (msg) msg.textContent = 'No hay pedidos para ordenar.'; return; }
         if (!confirm('¿Guardar este orden de ruta? El repartidor verá los pedidos en este orden.')) return;
         try {
@@ -2751,7 +2756,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
           toast(err.message || String(err), 4000);
         } finally { showLoading(false); }
       });
-    } catch (e) { box.innerHTML = `<div class="msg err">${esc(e.message||String(e))}</div>`; openModal("Detalle de ruta", "No se pudo cargar la ruta."); console.error("loadAdminRouteDetail", e); }
+    } catch (e) { qsa("#app-modal .modal-panel > .order-bar").forEach(el => el.remove()); box.innerHTML = `<div class="msg err">${esc(e.message||String(e))}</div>`; openModal("Detalle de ruta", "No se pudo cargar la ruta."); console.error("loadAdminRouteDetail", e); }
   }
   async function loadAdminDashboard(opts = {}) {
     if (!state.session || !state.isAdmin) return;

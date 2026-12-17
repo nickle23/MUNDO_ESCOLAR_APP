@@ -720,6 +720,29 @@ body.dark .cuadre-tabla .cuadre-total td { background: #26313d; }
   #admin-backup-card .detail-head .btn { flex: 1 1 100%; margin-top: 8px; }
 }
 
+/* Barras de accion SIEMPRE pegadas al borde inferior del panel: sin vacio ni al deslizar ni con contenido corto */
+.modal-panel { --mpad: 16px; }
+@media (max-width: 760px) { .modal-panel { --mpad: 10px; } }
+@media (max-width: 640px) { .modal-panel { --mpad: 12px; } .modal-body { --mpad: 12px; } }
+.modal-body:has(.form-actions), .modal-body:has(.detail-actions), .modal-body:has(.order-bar) { padding-bottom: 0; }
+.form-actions, .detail-actions, .order-bar { bottom: 0; }
+/* Pie FUERA del area de scroll (hermano del body): pegado al borde inferior, ancho completo, sin franja vacia */
+.modal-panel > .form-actions, .modal-panel > .detail-actions, .modal-panel > .order-bar { position: static; flex: 0 0 auto; margin: 0; border-left: 0; border-right: 0; border-bottom: 0; border-radius: 0; box-shadow: none; padding: 10px var(--mpad, 16px) calc(10px + env(safe-area-inset-bottom)); background: var(--card); z-index: 7; }
+/* Dialogos compactos: el panel se ajusta a su contenido (sin hueco vacio abajo); si crece, el body desplaza */
+#deuda-modal .modal-panel, #cuenta-modal .modal-panel, #backup-modal .modal-panel { height: auto; max-height: 92vh; max-height: 92dvh; }
+/* Formularios y detalle: el panel del formulario llena el alto util del body y el pie va al fondo (corto o largo) */
+#form-modal .modal-body, #detail-modal .modal-body { display: flex; flex-direction: column; }
+#form-modal .form-pane:not(.hidden) { display: flex; flex-direction: column; flex: 1 0 auto; min-height: 100%; }
+#form-modal .form-pane > .form-actions { margin-top: auto; }
+#detail-modal .detail-content { display: flex; flex-direction: column; flex: 1 0 auto; min-height: 100%; }
+#detail-modal .detail-actions { margin-top: auto; }
+@media (max-width: 640px) {
+  #ajuste-wrap .grid3 { grid-template-columns: 1fr 1fr; }
+  #ajuste-wrap .grid3 > div:last-child { grid-column: 1 / -1; }
+  .admin-entrega-row label, .av-item label { min-height: 2.3em; display: flex; align-items: flex-end; }
+  #btn-admin-load { flex: 1 1 100%; }
+}
+
 /* Modal generico de informacion independiente */
 #info-modal { z-index: 75; }
 .modal-panel-info { width: min(880px, 96vw); height: auto; max-height: 92dvh; }
