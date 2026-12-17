@@ -1530,7 +1530,14 @@ export async function adminSistemaCompleto(params) {
   const appDir = path.join(stage, 'app'); const bdDir = path.join(stage, 'bd'); const cfgDir = path.join(stage, 'config'); const ngDir = path.join(stage, 'nginx');
   [appDir, bdDir, cfgDir, ngDir].forEach(d => fs.mkdirSync(d, { recursive: true }));
   const appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-  const excluir = (s) => !['node_modules', '.git', 'backups'].some(seg => s.split(path.sep).includes(seg));
+  const excluir = (s) => {
+    const segs = s.split(path.sep);
+    if (['node_modules', '.git', 'backups'].some(seg => segs.includes(seg))) return false;
+    const base = segs[segs.length - 1] || '';
+    // Fuera del paquete: respaldos viejos de .env, copias " - copia" y scripts de prueba locales
+    if (base.startsWith('.env.bak') || base.includes(' - copia') || /^qa-.*\.mjs$/i.test(base)) return false;
+    return true;
+  };
   const copiar = (rel, destRel) => {
     const src = path.join(appRoot, rel); const dst = path.join(stage, destRel);
     if (!fs.existsSync(src)) return;
