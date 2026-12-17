@@ -712,6 +712,12 @@ body.dark .cuadre-tabla .cuadre-total td { background: #26313d; }
   .item-meta > div { min-width: 0; overflow-wrap: anywhere; }
   .detail-head { flex-wrap: wrap; }
   .totals-sub span { overflow-wrap: anywhere; }
+  /* Alineacion fina en movil: rotulos de igual altura para que valores e inputs queden en una sola linea */
+  .detail-summary .grid3 > div { display: flex; flex-direction: column; }
+  .detail-summary .label { min-height: 2.3em; display: flex; align-items: flex-end; }
+  #pago-card label, #cobro-deuda-card label { min-height: 2.3em; display: flex; align-items: flex-end; }
+  #admin-backup-card .detail-head { flex-wrap: wrap; }
+  #admin-backup-card .detail-head .btn { flex: 1 1 100%; margin-top: 8px; }
 }
 
 /* Modal generico de informacion independiente */
