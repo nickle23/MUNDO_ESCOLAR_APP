@@ -320,6 +320,7 @@
           <h3 id="app-modal-title" class="modal-title">Detalle de ruta</h3>
           <p id="app-modal-sub" class="modal-subtitle">Pedidos, orden y acciones de la ruta.</p>
         </div>
+        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar">&ndash;</button>
         <button type="button" class="btn-back" data-modal-close aria-label="Cerrar">&times; Cerrar</button>
       </div>
       <div class="modal-body">
@@ -337,6 +338,7 @@
           <h3 id="form-modal-title" class="modal-title">Registrar</h3>
           <p id="form-modal-sub" class="modal-subtitle"></p>
         </div>
+        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar">&ndash;</button>
         <button type="button" class="btn-back" data-form-close aria-label="Cerrar">&times; Cerrar</button>
       </div>
       <div class="modal-body" id="form-modal-body">
@@ -532,6 +534,7 @@
           <h3 id="detail-modal-title" class="modal-title">Pedido</h3>
           <p id="detail-modal-sub" class="modal-subtitle"></p>
         </div>
+        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar">&ndash;</button>
         <button type="button" class="btn-back" data-detail-close aria-label="Cerrar">&times; Cerrar</button>
       </div>
       <div class="modal-body" id="detail-modal-body">
@@ -721,6 +724,7 @@
           <h3 id="deuda-modal-title" class="modal-title">Registrar deuda anterior</h3>
           <p id="deuda-modal-sub" class="modal-subtitle">Para saldos que aun no estan en el sistema (papel, acuerdos previos…)</p>
         </div>
+        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar">&ndash;</button>
         <button type="button" class="btn-back" data-deuda-close aria-label="Cerrar">&times; Cerrar</button>
       </div>
       <div class="modal-body">
@@ -751,6 +755,7 @@
           <h3 id="cuenta-modal-title" class="modal-title">Estado de cuenta</h3>
           <p id="cuenta-modal-sub" class="modal-subtitle">Deudas y abonos del cliente, en orden cronologico</p>
         </div>
+        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar">&ndash;</button>
         <button type="button" class="btn-back" data-cuenta-close aria-label="Cerrar">&times; Cerrar</button>
       </div>
       <div class="modal-body"><div id="cuenta-body"><span class="muted">Cargando…</span></div></div>
@@ -771,6 +776,7 @@
           <h3 id="backup-modal-title" class="modal-title">Respaldos</h3>
           <p id="backup-modal-sub" class="modal-subtitle">Crea, descarga y restaura copias de seguridad</p>
         </div>
+        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar">&ndash;</button>
         <button type="button" class="btn-back" data-backup-close aria-label="Cerrar">&times; Cerrar</button>
       </div>
       <div class="modal-body">
@@ -804,6 +810,7 @@
           <h3 id="info-modal-title" class="modal-title">Información</h3>
           <p id="info-modal-sub" class="modal-subtitle"></p>
         </div>
+        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar">&ndash;</button>
         <button type="button" class="btn-back" data-info-close aria-label="Cerrar">&times; Cerrar</button>
       </div>
       <div class="modal-body"><div id="info-modal-body"></div></div>
@@ -819,6 +826,7 @@
           <h3 id="cal-modal-title" class="modal-title">Calendario de rutas</h3>
           <p id="cal-modal-sub" class="modal-subtitle"></p>
         </div>
+        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar">&ndash;</button>
         <button type="button" class="btn-back" data-cal-close aria-label="Cerrar">&times; Cerrar</button>
       </div>
       <div class="modal-body">
@@ -859,6 +867,7 @@
     </div>
   </div>
 
+  <div id="minimized-bar" class="hidden" aria-label="Ventanas minimizadas"></div>
   <div id="watermark" class="hidden" aria-hidden="true"></div>
   <div id="content-shield" class="hidden"><div class="shield-box"><strong>Contenido protegido</strong><span>La vista se difumina por seguridad cuando sales de la app.</span><span class="muted small">Toca para continuar</span></div></div>
   <div id="toast" class="toast hidden"></div>

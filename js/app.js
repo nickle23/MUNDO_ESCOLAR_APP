@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v162"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v163"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -1607,6 +1607,37 @@
     return b;
   }
   let _avWrapHome = null;
+  // ===== Minimizar modales: el contenido queda intacto (sin recargar ni resetear) y se restaura desde la barra flotante =====
+  const _minimized = new Map();
+  function renderMinBar() {
+    const bar = qs("#minimized-bar"); if (!bar) return;
+    bar.innerHTML = [..._minimized.entries()].map(([id, e]) => `<div class="min-chip"><span class="min-title">${esc(e.title)}</span><button type="button" class="btn btn-primary btn-small" data-restore-modal="${esc(id)}">Restaurar</button><button type="button" class="btn btn-light btn-small" data-discard-modal="${esc(id)}" title="Cerrar sin restaurar">&times;</button></div>`).join("");
+    bar.classList.toggle("hidden", _minimized.size === 0);
+    qsa("[data-restore-modal]", bar).forEach(b => b.addEventListener("click", () => restoreMinimized(b.getAttribute("data-restore-modal"))));
+    qsa("[data-discard-modal]", bar).forEach(b => b.addEventListener("click", () => { _minimized.delete(b.getAttribute("data-discard-modal")); renderMinBar(); }));
+  }
+  function minimizeModal(modalId) {
+    const m = qs("#" + modalId); if (!m || m.classList.contains("hidden")) return;
+    const titleEl = qs(".modal-title", m);
+    const entry = { title: (titleEl?.textContent || modalId).trim(), pane: modalId === "form-modal" ? (qs("#form-modal .form-pane:not(.hidden)")?.id || null) : null };
+    _minimized.set(modalId, entry);
+    hideLayer(modalId);
+    renderMinBar();
+  }
+  function restoreMinimized(modalId) {
+    const e = _minimized.get(modalId); if (!e) return;
+    _minimized.delete(modalId);
+    if (modalId === "form-modal" && e.pane) qsa("#form-modal .form-pane").forEach(p => p.classList.toggle("hidden", p.id !== e.pane));
+    showLayer(modalId);
+    renderMinBar();
+  }
+  document.addEventListener("click", (ev) => {
+    const mb = ev.target.closest ? ev.target.closest("[data-minimize]") : null;
+    if (!mb) return;
+    const mid = mb.closest(".modal")?.id;
+    if (mid && mid !== "pin-modal") minimizeModal(mid);
+  });
+
   function closeInfoModal() {
     try {
       const wrap = qs("#admin-autoventa-wrap");
@@ -1786,6 +1817,7 @@
   function isLayerOpen(id) { const m = qs("#" + id); return !!m && !m.classList.contains("hidden"); }
   function showLayer(id) {
     const m = qs("#" + id); if (!m) return;
+    if (id !== "form-modal" && _minimized.has(id)) { _minimized.delete(id); renderMinBar(); }
     m.classList.remove("hidden"); m.setAttribute("aria-hidden", "false");
     syncModalBody();
   }
@@ -1813,6 +1845,9 @@
   };
   function openFormModal(type, opts = {}) {
     const cfg = FORM_PANES[type]; if (!cfg) return;
+    // Abrir de nuevo ESTE panel descarta su version minimizada; otro panel minimizado (p. ej. la ruta) se conserva
+    const eMin = _minimized.get("form-modal");
+    if (eMin && eMin.pane === cfg.pane) { _minimized.delete("form-modal"); renderMinBar(); }
     qsa("#form-modal .form-pane").forEach(p => p.classList.add("hidden"));
     const pane = qs(cfg.pane); if (pane) pane.classList.remove("hidden");
     const t = qs("#form-modal-title"); if (t) t.textContent = opts.title || cfg.title;

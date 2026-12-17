@@ -396,7 +396,7 @@ body.dark .modal-head { background: var(--card); border-bottom-color: var(--bord
   .card { padding: 12px; }
 }
 
-@media print { .topbar, .admin-nav, .route-nav, .noprint, .app-footer, #watermark, #content-shield { display:none !important; } body { background:#fff; } .card { box-shadow:none; border:1px solid #999; } }
+@media print { .topbar, .admin-nav, .route-nav, .noprint, .app-footer, #watermark, #content-shield, #minimized-bar { display:none !important; } body { background:#fff; } .card { box-shadow:none; border:1px solid #999; } }
 @media print {
   .btn, .btn-back, .item-actions, .filters, .toolbar, .admin-date-actions, .form-actions, .detail-actions, .order-bar, .toast, .loading, #app-splash { display: none !important; }
   .card, .item, .debt-row, .history-item { break-inside: avoid; }
@@ -733,3 +733,9 @@ body.dark .cuadre-tabla .cuadre-total td { background: #26313d; }
 .shield-box strong { font-size: 17px; }
 .shield-box span { font-size: 13px; color: var(--muted); }
 body { -webkit-touch-callout: none; }
+
+/* Barra de ventanas minimizadas: acceso rapido para restaurar cualquier modal sin perder lo que estabas haciendo */
+#minimized-bar { position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 115; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; pointer-events: none; }
+#minimized-bar.hidden { display: none; }
+.min-chip { pointer-events: auto; display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--border-strong); border-radius: 8px; padding: 7px 8px 7px 12px; box-shadow: 0 6px 18px rgba(0,0,0,.28); max-width: min(430px, calc(100vw - 24px)); }
+.min-chip .min-title { font-weight: 600; font-size: 13px; color: var(--text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
