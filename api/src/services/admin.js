@@ -19,7 +19,7 @@ async function logMovSuelto(pool, user, data) {
     console.warn('[mov-log]', e.message);
   }
 }
-import { exportarTablas, crearBackupJSON, listarBackups, resolverArchivoBackup, backupNativoDir } from './backup.js';
+import { exportarTablas, crearBackupJSON, listarBackups, resolverArchivoBackup, checksumTablas } from './backup.js';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
@@ -1433,6 +1433,10 @@ export async function adminRestore(params) {
   if (!backup || typeof backup !== 'object' || !backup.tablas || !Array.isArray(backup.tablas.USUARIOS) || !backup.tablas.USUARIOS.length) {
     throw new Error('Respaldo inválido o vacío.');
   }
+  // Integridad del archivo unico: las 11 tablas como arreglos y, si el respaldo trae checksum/conteos, deben calzar exacto
+  for (const t of BACKUP_TABLAS) if (!Array.isArray(backup.tablas[t])) throw new Error('Respaldo incompleto: falta la tabla ' + t + '. No se restauró nada.');
+  if (backup.checksumSha256 && backup.checksumSha256 !== checksumTablas(backup.tablas)) throw new Error('El checksum del respaldo no coincide: el archivo está dañado o fue modificado. No se restauró nada.');
+  if (backup.conteos) for (const t of BACKUP_TABLAS) if (Number(backup.conteos[t] ?? -1) !== backup.tablas[t].length) throw new Error('Los conteos del respaldo no calzan con su contenido. No se restauró nada.');
   const colsDe = async (t) => {
     const r = await pool.request().input('t', sql.NVarChar(100), t)
       .query("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA='dbo' AND TABLE_NAME=@t");
@@ -1462,6 +1466,12 @@ export async function adminRestore(params) {
         colList.forEach((c, i) => req.input('v' + i, fila[c] === undefined ? null : fila[c]));
         await req.query(`INSERT INTO dbo.${t} (${colList.join(',')}) VALUES (${colList.map((c, i) => '@v' + i).join(',')})`);
       }
+    }
+    // Verificacion final dentro de la transaccion: cada tabla debe quedar con exactamente las filas del respaldo
+    for (const t of BACKUP_TABLAS) {
+      const esperado = backup.tablas[t].length;
+      const actual = (await new sql.Request(tx).query(`SELECT COUNT(*) AS n FROM dbo.${t}`)).recordset[0]?.n;
+      if (Number(actual) !== esperado) throw new Error(`La restauración no quedó completa en la tabla ${t} (${actual} de ${esperado} filas). No se restauró nada.`);
     }
     await tx.commit();
   } catch (e) {
@@ -1566,29 +1576,23 @@ export async function adminSistemaCompleto(params) {
   } catch (e) {}
   const datos = await exportarTablas(pool, 'sistema-completo-' + user.id);
   fs.writeFileSync(path.join(bdDir, 'respaldo-datos.json'), JSON.stringify(datos));
-  try {
-    const nlist = listarBackups();
-    const bak = nlist.nativos && nlist.nativos[0];
-    if (bak) fs.copyFileSync(path.join(backupNativoDir(), bak.archivo), path.join(bdDir, 'respaldo-nativo.bak'));
-  } catch (e) {}
   const leeme = [
     'MUNDO ESCOLAR - PAQUETE COMPLETO DE EMERGENCIA',
     'Generado: ' + new Date().toISOString() + '  |  De uso exclusivo del admin maestro. Guardar en USB/disco externo seguro.',
     '',
     'CONTENIDO',
     '- app/        Codigo completo del sistema (panel web + API).',
-    '- bd/respaldo-datos.json   Respaldo de datos del momento de la descarga.',
-    '- bd/respaldo-nativo.bak   Copia nativa de SQL Server (si existia al descargar).',
+    '- bd/respaldo-datos.json   Respaldo unico de datos del momento de la descarga (JSON, restaurable desde el panel).',
     '- config/api.env.REAL.txt  Variables de entorno reales del servidor (credenciales: tratar como secreto).',
     '- nginx/      Bloques de nginx de la app, si se encontraron.',
     '',
     'RESTAURACION EN UN SERVIDOR NUEVO (resumen)',
     '1) Instalar SQL Server y Node.js. Crear la base de datos MUNDO_ESCOLAR.',
-    '2) Restaurar bd/respaldo-nativo.bak con RESTORE DATABASE, o importar bd/respaldo-datos.json desde el panel (Respaldos > Restaurar) tras levantar la app.',
-    '3) Copiar app/ a la ruta elegida; en app/api ejecutar: npm install',
-    '4) Colocar config/api.env.REAL.txt como app/api/.env (o crear el .env con esas mismas claves).',
-    '5) Levantar la API con PM2 (pm2 start src/index.js --name mundo-escolar-api) y publicar app/ con nginx usando los bloques de nginx/.',
-    '6) Abrir la app e ingresar con el PIN del admin maestro.',
+    '2) Copiar app/ a la ruta elegida; en app/api ejecutar: npm install',
+    '3) Colocar config/api.env.REAL.txt como app/api/.env (o crear el .env con esas mismas claves).',
+    '4) Levantar la API con PM2 (pm2 start src/index.js --name mundo-escolar-api) y publicar app/ con nginx usando los bloques de nginx/.',
+    '5) Abrir la app (el esquema se crea solo al arrancar) e importar bd/respaldo-datos.json desde el panel: Respaldos > Restaurar respaldo, con el PIN del admin maestro.',
+    '6) Ingresar con el PIN del admin maestro y verificar tus datos.',
     '',
     'El esquema de la base tambien esta en app/sql/schema.sql por si se crea la base desde cero.'
   ].join('\n');

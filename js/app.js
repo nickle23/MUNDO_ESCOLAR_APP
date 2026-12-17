@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v166"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
+  const APP_VERSION = "v167"; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
   const state = {
     session: null,
@@ -4031,11 +4031,10 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       const fmtF = f => f ? `${esc(fmtFechaLocal(f.fecha, true))} · ${esc(f.mb >= 0.01 ? f.mb + " MB" : Math.max(1, Math.round((f.bytes || 0) / 1024)) + " KB")}` : "—";
       const fila = (f, tipo) => f ? `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:4px 0;border-top:1px solid var(--border)"><span><strong>${tipo}</strong> · ${esc(f.archivo)}<br><span class="muted">${fmtF(f)}</span></span><button type="button" class="btn btn-light btn-small" data-backup-dl="${esc(f.archivo)}">Descargar</button></div>` : "";
       const mini = qs("#admin-backup-mini");
-      if (mini) mini.innerHTML = `Último JSON: <strong>${fmtF(res.ultimoJson)}</strong> · Último nativo (.bak): <strong>${fmtF(res.ultimoNativo)}</strong>`;
-      box.innerHTML = `<div><strong>Último respaldo JSON:</strong> ${fmtF(res.ultimoJson)}</div><div><strong>Último respaldo nativo (.bak):</strong> ${fmtF(res.ultimoNativo)}</div>`
-        + (res.json || []).slice(0, 3).map(f => fila(f, 'JSON')).join("")
-        + (res.nativos || []).slice(0, 3).map(f => fila(f, '.bak')).join("")
-        + (!res.json?.length && !res.nativos?.length ? `<div class="muted" style="margin-top:4px">Aún no hay respaldos en el servidor.</div>` : "");
+      if (mini) mini.innerHTML = `Último respaldo automático: <strong>${fmtF(res.ultimoJson)}</strong>`;
+      box.innerHTML = `<div><strong>Último respaldo automático:</strong> ${fmtF(res.ultimoJson)}</div>`
+        + (res.json || []).slice(0, 6).map(f => fila(f, 'JSON')).join("")
+        + (!(res.json || []).length ? `<div class="muted" style="margin-top:4px">Aún no hay respaldos en el servidor.</div>` : "");
       qsa("[data-backup-dl]", box).forEach(b => b.addEventListener("click", async () => {
         try { await API.adminBackupDescargar(b.getAttribute("data-backup-dl")); toast("Descarga iniciada."); }
         catch (e) { toast(e.message || String(e), 4000); }
