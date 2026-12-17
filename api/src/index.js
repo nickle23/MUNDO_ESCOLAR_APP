@@ -1,5 +1,6 @@
 ﻿import express from 'express';
 import fs from 'fs';
+import crypto from 'crypto';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import { ok, fail } from './utils.js';
@@ -14,7 +15,7 @@ dotenv.config();
 if (!process.env.TZ) process.env.TZ = 'America/Lima';
 
 // Debe coincidir con APP_VERSION en js/app.js y con CACHE en sw.js (subir los tres juntos en cada release)
-const APP_VERSION = 'v158';
+const APP_VERSION = 'v159';
 
 const app = express();
 app.disable('x-powered-by');
@@ -140,46 +141,48 @@ async function dispatch(action, params) {
 
 app.all('/api', async (req, res) => {
   const ip = clientIp(req);
-  const blocked = authBlockRemaining(ip);
-  if (blocked > 0) {
-    const mins = Math.max(1, Math.ceil(blocked / 60000));
-    return res.status(429).json(fail(`Demasiados intentos fallidos. Intenta de nuevo en ${mins} minuto(s).`));
-  }
+  let params = {};
+  let failKey = ip;
   try {
-    const params = mergeParams(req);
+    params = mergeParams(req);
     params._ip = ip;
     params._ua = String(req.headers['user-agent'] || '');
     const action = params.action;
     if (!action) return res.status(400).json(fail('Acción no especificada.'));
+    // Anti fuerza-bruta POR CREDENCIAL (IP + PIN) y solo en login: los fallos de un usuario jamas bloquean a otro que comparte red
+    failKey = `${ip}|${crypto.createHash('sha256').update(String(params.pin || '')).digest('hex').slice(0, 16)}`;
+    if (action === 'login') {
+      const blocked = authBlockRemaining(failKey);
+      if (blocked > 0) {
+        const mins = Math.max(1, Math.ceil(blocked / 60000));
+        return res.status(429).json(fail(`Demasiados intentos fallidos con este PIN. Intenta de nuevo en ${mins} minuto(s).`));
+      }
+    }
     if (action === 'adminSistemaCompleto') {
       const f = await adminSistemaCompleto(params);
-      if (authFailures.has(ip)) authFailures.delete(ip);
       return res.download(f.ruta, f.nombre, () => { try { fs.unlinkSync(f.ruta); } catch (e) {} });
     }
     if (action === 'adminBackupDescargar') {
       const f = await adminBackupArchivo(params);
-      if (authFailures.has(ip)) authFailures.delete(ip);
       return res.download(f.ruta, f.nombre);
     }
     if (action === 'clienteEstadoCuentaDescargar') {
       const r = await clienteEstadoCuentaCSV(params);
-      if (authFailures.has(ip)) authFailures.delete(ip);
       res.setHeader('Content-Disposition', `attachment; filename="${r.nombre}"`);
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       return res.send(r.csv);
     }
     if (action === 'adminMovimientosDescargar') {
       const r = await adminMovimientosCSV(params);
-      if (authFailures.has(ip)) authFailures.delete(ip);
       res.setHeader('Content-Disposition', `attachment; filename="${r.nombre}"`);
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       return res.send(r.csv);
     }
     const result = await dispatch(action, params);
-    if (authFailures.has(ip)) authFailures.delete(ip);
+    if (action === 'login') authFailures.delete(failKey);
     res.json(result);
   } catch (e) {
-    if (isAuthError(e)) registerAuthFailure(ip);
+    if (isAuthError(e)) registerAuthFailure(failKey);
     console.error('[api]', e);
     res.status(200).json(fail(e)); // 200 para compatibilidad con frontend actual que lee JSON ok:false
   }

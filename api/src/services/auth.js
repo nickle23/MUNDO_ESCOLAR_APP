@@ -47,7 +47,15 @@ async function verifyPin(params = {}) {
 const SESION_CERRADA = 'Sesión cerrada o iniciada en otro dispositivo. Ingresa tu PIN nuevamente.';
 
 export async function requireAuth(params = {}) {
-  const user = await verifyPin(params);
+  let user;
+  try {
+    user = await verifyPin(params);
+  } catch (e) {
+    // Con token de sesion presente, si la identidad ya no existe (usuario borrado/desactivado o sistema reiniciado)
+    // la respuesta es SESION_CERRADA: la app del dispositivo cierra sesion al instante en lugar de quedarse abierta.
+    if (String(params.token || params.sesionToken || '').trim()) throw new Error(SESION_CERRADA);
+    throw e;
+  }
   const token = String(params.token || params.sesionToken || '').trim();
   const pool = await getPool();
   let rows = [];
