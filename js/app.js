@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v168";
+  const APP_VERSION = "v169";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -1515,6 +1515,8 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       state.entregas = Array.isArray(res.entregas) ? res.entregas : [];
       state.routeTotals = res.totales || null;
       if (res.deudasPorCliente) state.debtsByClient = { ...state.debtsByClient, ...res.deudasPorCliente };
+      // Sincronizar la fecha mostrada con la ruta seleccionada (antes quedaba la fecha anterior en el selector)
+      if (res.ruta?.fecha) { state.routeDate = res.ruta.fecha; const deFecha = qs("#route-date"); if (deFecha) deFecha.value = res.ruta.fecha; }
       state.viewingHistory = String(idRuta) !== String(state.activeRouteId || "") || String(res.ruta?.fecha || "") !== String(todayISO());
       setRouteSection("hoy", { skipLoad: true });
       renderRoute();
