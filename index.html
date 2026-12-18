@@ -399,8 +399,8 @@
           <h3 id="app-modal-title" class="modal-title">Detalle de ruta</h3>
           <p id="app-modal-sub" class="modal-subtitle">Pedidos, orden y acciones de la ruta.</p>
         </div>
-        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar">&ndash;</button>
-        <button type="button" class="btn-back" data-modal-close aria-label="Cerrar">&times; Cerrar</button>
+        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M3.5 8h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+        <button type="button" class="btn-back" data-modal-close aria-label="Cerrar" title="Cerrar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
       </div>
       <div class="modal-body">
         <div id="admin-route-detail" class="small"><span class="muted">Selecciona una ruta para ver detalle.</span></div>
@@ -417,8 +417,8 @@
           <h3 id="form-modal-title" class="modal-title">Registrar</h3>
           <p id="form-modal-sub" class="modal-subtitle"></p>
         </div>
-        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar">&ndash;</button>
-        <button type="button" class="btn-back" data-form-close aria-label="Cerrar">&times; Cerrar</button>
+        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M3.5 8h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+        <button type="button" class="btn-back" data-form-close aria-label="Cerrar" title="Cerrar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
       </div>
       <div class="modal-body" id="form-modal-body">
 
@@ -429,6 +429,7 @@
             <div class="form-section-title">Datos del cliente</div>
             <div class="form-grid">
               <div class="span2"><label for="adm-c-nombre">Nombre completo *</label><input id="adm-c-nombre" placeholder="Ej: María Fernández" /></div>
+              <div><label for="adm-c-dni">DNI *</label><div class="dni-field"><input id="adm-c-dni" inputmode="numeric" maxlength="8" placeholder="8 dígitos" /><button class="btn btn-light btn-small" type="button" data-dni-cero="adm-c-dni" title="Rellenar con 00000000 si aún no tienes el DNI">Sin DNI</button></div></div>
               <div><label for="adm-c-zona">Zona / barrio</label><input id="adm-c-zona" placeholder="Ej: San Juan" /></div>
               <div><label for="adm-c-cumple">Cumpleaños</label><input id="adm-c-cumple" type="date" /></div>
               <div><label for="adm-c-vendedor">Vendedor asignado</label><select id="adm-c-vendedor"><option value="">Sin vendedor</option></select></div>
@@ -466,6 +467,7 @@
             <div class="form-section-title">Datos del usuario</div>
             <div class="form-grid">
               <div class="span2"><label for="adm-u-nombre">Nombre completo *</label><input id="adm-u-nombre" placeholder="Ej: Juan Pérez" /></div>
+              <div><label for="adm-u-dni">DNI *</label><div class="dni-field"><input id="adm-u-dni" inputmode="numeric" maxlength="8" placeholder="8 dígitos" /><button class="btn btn-light btn-small" type="button" data-dni-cero="adm-u-dni" title="Rellenar con 00000000 si aún no tienes el DNI">Sin DNI</button></div></div>
               <div><label for="adm-u-conductor">Nombre en hoja / ruta</label><input id="adm-u-conductor" placeholder="Si está vacío, se usa el nombre" /></div>
               <div><label for="adm-u-pin">PIN de acceso *</label><input id="adm-u-pin" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Ej: 1234 o clave con letras" /><p class="muted small" style="margin:4px 0 0">PIN único por usuario: no puede repetirse entre cuentas. Puede tener números, letras y símbolos.</p></div>
               <div><label for="adm-u-rol">Rol</label><select id="adm-u-rol"><option value="REPARTIDOR">Repartidor</option><option value="ADMIN">Administrador</option></select></div>
@@ -509,6 +511,7 @@
             <div class="form-section-title">Datos del vendedor</div>
             <div class="form-grid">
               <div class="span2"><label for="adm-v-nombre">Nombre *</label><input id="adm-v-nombre" placeholder="Ej: Carlos Rojas" /></div>
+              <div><label for="adm-v-dni">DNI *</label><div class="dni-field"><input id="adm-v-dni" inputmode="numeric" maxlength="8" placeholder="8 dígitos" /><button class="btn btn-light btn-small" type="button" data-dni-cero="adm-v-dni" title="Rellenar con 00000000 si aún no tienes el DNI">Sin DNI</button></div></div>
               <div><label for="adm-v-cumple">Cumpleaños</label><input id="adm-v-cumple" type="date" /></div>
               <div><label for="adm-v-activo">Estado</label><select id="adm-v-activo"><option value="1">Activo</option><option value="0">Inactivo</option></select></div>
               <div><label for="adm-v-id">ID (opcional)</label><input id="adm-v-id" placeholder="Automático" /></div>
@@ -545,7 +548,7 @@
             <div class="form-section-title">Datos del empleado</div>
             <div class="form-grid">
               <div class="span2"><label for="adm-e-nombre">Nombre completo *</label><input id="adm-e-nombre" placeholder="Ej: María Fernández" /></div>
-              <div><label for="adm-e-dni">DNI *</label><input id="adm-e-dni" inputmode="numeric" maxlength="8" placeholder="8 dígitos" /></div>
+              <div><label for="adm-e-dni">DNI *</label><div class="dni-field"><input id="adm-e-dni" inputmode="numeric" maxlength="8" placeholder="8 dígitos" /><button class="btn btn-light btn-small" type="button" data-dni-cero="adm-e-dni" title="Rellenar con 00000000 si aún no tienes el DNI">Sin DNI</button></div></div>
               <div><label for="adm-e-fing">Fecha de ingreso</label><input id="adm-e-fing" type="date" /></div>
               <div><label for="adm-e-cargo">Cargo</label><input id="adm-e-cargo" placeholder="Ej: Repartidor, almacén…" /></div>
               <div><label for="adm-e-jornada">Jornada</label><select id="adm-e-jornada"><option value="Completa">Completa</option><option value="Media jornada">Media jornada</option><option value="Por turnos">Por turnos</option><option value="Otra">Otra</option></select></div>
@@ -593,6 +596,7 @@
               </div>
               <div class="form-grid">
                 <div class="span2"><label for="adm-qc-nombre">Nombre *</label><div class="ar-search-wrap"><input id="adm-qc-nombre" placeholder="Nombre del cliente" autocomplete="off" /><div id="adm-qc-suggestions" class="ar-suggestions hidden"></div></div></div>
+                <div><label for="adm-qc-dni">DNI *</label><div class="dni-field"><input id="adm-qc-dni" inputmode="numeric" maxlength="8" placeholder="8 dígitos" /><button class="btn btn-light btn-small" type="button" data-dni-cero="adm-qc-dni" title="Rellenar con 00000000 si aún no tienes el DNI">Sin DNI</button></div></div>
                 <div><label for="adm-qc-tel">Teléfono</label><input id="adm-qc-tel" placeholder="Opcional" /></div>
                 <div class="span2"><label for="adm-qc-dir">Dirección</label><input id="adm-qc-dir" placeholder="Dirección de entrega" /></div>
                 <div><label for="adm-qc-zona">Zona</label><input id="adm-qc-zona" placeholder="Zona o barrio" /></div>
@@ -639,8 +643,8 @@
           <h3 id="detail-modal-title" class="modal-title">Pedido</h3>
           <p id="detail-modal-sub" class="modal-subtitle"></p>
         </div>
-        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar">&ndash;</button>
-        <button type="button" class="btn-back" data-detail-close aria-label="Cerrar">&times; Cerrar</button>
+        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M3.5 8h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+        <button type="button" class="btn-back" data-detail-close aria-label="Cerrar" title="Cerrar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
       </div>
       <div class="modal-body" id="detail-modal-body">
         <div id="view-detail" class="detail-content">
@@ -829,8 +833,8 @@
           <h3 id="deuda-modal-title" class="modal-title">Registrar deuda anterior</h3>
           <p id="deuda-modal-sub" class="modal-subtitle">Para saldos que aun no estan en el sistema (papel, acuerdos previos…)</p>
         </div>
-        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar">&ndash;</button>
-        <button type="button" class="btn-back" data-deuda-close aria-label="Cerrar">&times; Cerrar</button>
+        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M3.5 8h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+        <button type="button" class="btn-back" data-deuda-close aria-label="Cerrar" title="Cerrar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
       </div>
       <div class="modal-body">
         <div class="grid2">
@@ -860,8 +864,8 @@
           <h3 id="cuenta-modal-title" class="modal-title">Estado de cuenta</h3>
           <p id="cuenta-modal-sub" class="modal-subtitle">Deudas y abonos del cliente, en orden cronologico</p>
         </div>
-        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar">&ndash;</button>
-        <button type="button" class="btn-back" data-cuenta-close aria-label="Cerrar">&times; Cerrar</button>
+        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M3.5 8h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+        <button type="button" class="btn-back" data-cuenta-close aria-label="Cerrar" title="Cerrar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
       </div>
       <div class="modal-body"><div id="cuenta-body"><span class="muted">Cargando…</span></div></div>
       <div class="form-actions">
@@ -881,8 +885,8 @@
           <h3 id="backup-modal-title" class="modal-title">Respaldos</h3>
           <p id="backup-modal-sub" class="modal-subtitle">Crea, descarga y restaura copias de seguridad</p>
         </div>
-        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar">&ndash;</button>
-        <button type="button" class="btn-back" data-backup-close aria-label="Cerrar">&times; Cerrar</button>
+        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M3.5 8h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+        <button type="button" class="btn-back" data-backup-close aria-label="Cerrar" title="Cerrar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
       </div>
       <div class="modal-body">
         <p class="muted small" style="margin-top:0">Respaldo completo de TODOS los datos del sistema (usuarios, clientes, rutas, pedidos, deudas y movimientos) en <strong>un solo archivo JSON</strong>, restaurable desde este mismo panel. Automático en el servidor <strong>4 veces al día</strong> (00, 06, 12 y 18 h): cada respaldo se conserva <strong>6 meses</strong> y al cumplirlos se elimina solo. Cada respaldo lleva checksum y conteos para garantizar que restaura íntegro.</p>
@@ -915,8 +919,8 @@
           <h3 id="info-modal-title" class="modal-title">Información</h3>
           <p id="info-modal-sub" class="modal-subtitle"></p>
         </div>
-        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar">&ndash;</button>
-        <button type="button" class="btn-back" data-info-close aria-label="Cerrar">&times; Cerrar</button>
+        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M3.5 8h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+        <button type="button" class="btn-back" data-info-close aria-label="Cerrar" title="Cerrar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
       </div>
       <div class="modal-body"><div id="info-modal-body"></div></div>
     </div>
@@ -931,8 +935,8 @@
           <h3 id="cal-modal-title" class="modal-title">Calendario de rutas</h3>
           <p id="cal-modal-sub" class="modal-subtitle"></p>
         </div>
-        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar">&ndash;</button>
-        <button type="button" class="btn-back" data-cal-close aria-label="Cerrar">&times; Cerrar</button>
+        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M3.5 8h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+        <button type="button" class="btn-back" data-cal-close aria-label="Cerrar" title="Cerrar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
       </div>
       <div class="modal-body">
         <div class="cal-nav" style="justify-content:center">
@@ -957,8 +961,8 @@
           <h3 id="asist-modal-title" class="modal-title">Asistencia</h3>
           <p id="asist-modal-sub" class="modal-subtitle"></p>
         </div>
-        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar">&ndash;</button>
-        <button type="button" class="btn-back" data-asist-close aria-label="Cerrar">&times; Cerrar</button>
+        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M3.5 8h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+        <button type="button" class="btn-back" data-asist-close aria-label="Cerrar" title="Cerrar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
       </div>
       <div class="modal-body">
         <div class="form-section">
@@ -999,8 +1003,8 @@
           <h3 id="feriados-modal-title" class="modal-title">Feriados</h3>
           <p id="feriados-modal-sub" class="modal-subtitle">Pasa el mouse (o toca) una fecha resaltada para ver su detalle.</p>
         </div>
-        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar">&ndash;</button>
-        <button type="button" class="btn-back" data-fer-close aria-label="Cerrar">&times; Cerrar</button>
+        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M3.5 8h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+        <button type="button" class="btn-back" data-fer-close aria-label="Cerrar" title="Cerrar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
       </div>
       <div class="modal-body">
         <div class="cal-nav" style="justify-content:space-between">
@@ -1036,8 +1040,8 @@
           <h3 id="empleados-modal-title" class="modal-title">Registro de empleados</h3>
           <p id="empleados-modal-sub" class="modal-subtitle">Jornada, horario programado, DNI y dirección de cada empleado.</p>
         </div>
-        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar">&ndash;</button>
-        <button type="button" class="btn-back" data-emp-close aria-label="Cerrar">&times; Cerrar</button>
+        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M3.5 8h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+        <button type="button" class="btn-back" data-emp-close aria-label="Cerrar" title="Cerrar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
       </div>
       <div class="modal-body">
         <div class="item-actions" style="margin-top:0">
@@ -1060,7 +1064,7 @@
           <h3 id="pin-modal-title" class="modal-title">Confirmar contraseña</h3>
           <p id="pin-modal-sub" class="modal-subtitle">Esta acción es definitiva.</p>
         </div>
-        <button type="button" class="btn-back" data-pin-close aria-label="Cerrar">&times; Cerrar</button>
+        <button type="button" class="btn-back" data-pin-close aria-label="Cerrar" title="Cerrar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
       </div>
       <div class="modal-body">
         <p id="pin-modal-text" class="small" style="margin-top:0"></p>

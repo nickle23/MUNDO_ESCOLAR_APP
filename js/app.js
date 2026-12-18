@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v187";
+  const APP_VERSION = "v188";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -28,6 +28,15 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
   };
 
   function hideSplash() { const s = qs("#app-splash"); if (s) s.style.display = "none"; }
+
+  // DNI obligatorio en todo registro: si el campo esta vacio se rellena solo con 00000000 (se actualiza cuando se obtenga)
+  function dniAuto(id) {
+    const el = qs("#" + id);
+    let v = (el?.value || "").trim();
+    if (!v && el) { v = "00000000"; el.value = v; }
+    if (!/^\d{8}$/.test(v)) throw new Error("El DNI debe tener 8 dígitos. Si aún no lo tienes, pulsa Sin DNI para usar 00000000 y actualízalo después.");
+    return v;
+  }
 
   function nombreCorto(nombre) {
     const t = String(nombre || "").trim().split(/\s+/).filter(Boolean)[0] || "";
@@ -1979,7 +1988,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
   function closeModal() { hideLayer("app-modal"); }
 
   const FORM_PANES = {
-    cliente: { pane: "#form-pane-cliente", title: "Nuevo cliente", sub: "Solo el nombre es obligatorio. Puedes añadir teléfonos y direcciones.", focus: "#adm-c-nombre" },
+    cliente: { pane: "#form-pane-cliente", title: "Nuevo cliente", sub: "El nombre y el DNI son obligatorios. Puedes añadir teléfonos y direcciones.", focus: "#adm-c-nombre" },
     usuario: { pane: "#form-pane-usuario", title: "Nuevo usuario", sub: "Define el PIN y el rol. El nombre de hoja es el que verá el repartidor.", focus: "#adm-u-nombre" },
     vendedor: { pane: "#form-pane-vendedor", title: "Nuevo vendedor", sub: "Registra los datos del vendedor una sola vez.", focus: "#adm-v-nombre" },
     empleado: { pane: "#form-pane-empleado", title: "Nuevo empleado", sub: "Registra al empleado con su jornada y horario programado.", focus: "#adm-e-nombre" },
@@ -2812,12 +2821,13 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         const geoTxt = (u.sesionLatitud != null && u.sesionLongitud != null)
           ? `<div class="item-addr"><a href="https://www.google.com/maps?q=${encodeURIComponent(u.sesionLatitud + "," + u.sesionLongitud)}" target="_blank" rel="noopener">Ver ubicación</a>${u.sesionUbicacionEn ? ` · ${esc(fmtFechaLocal(u.sesionUbicacionEn))}` : ""}${u.sesionPrecisionM ? ` · ±${esc(Math.round(u.sesionPrecisionM))} m` : ""}</div>`
           : "";
-        return `<div class="item"><div class="item-head"><div><div class="item-name">${esc(u.nombre)} (${esc(u.rol)})${esYo ? " · Tú" : ""}${u.esAdminMaestro ? ' <span class="badge st-REPROGRAMADO">ADMIN MAESTRO</span>' : ""}</div><div class="item-addr">ID: ${esc(u.idUsuario)} · PIN: ${esc(u.pin)} · ${u.activo?"Activo":"Inactivo"} ${u.puedeCobrarDeudas?"· Cobra deudas":""}</div>${sesTxt}${geoTxt}</div><div class="item-actions">${u.esAdminMaestro && !esYo ? "" : `<button class="btn btn-light btn-small" data-edit-user="${esc(u.idUsuario)}">Editar</button>`}${u.sesionActiva && !esYo && !u.esAdminMaestro ? `<button class="btn btn-danger btn-small" data-kick-user="${esc(u.idUsuario)}">Desconectar</button>` : ""}${!esYo && !u.esAdminMaestro ? `<button class="btn btn-light btn-small" data-toggle-user="${esc(u.idUsuario)}">${u.activo ? "Desactivar" : "Activar"}</button>` : ""}${!esYo && !u.esAdminMaestro && (state.session?.usuario?.esAdminMaestro || String(u.rol || "").toUpperCase() !== "ADMIN") ? `<button class="btn btn-danger btn-small" data-del-user="${esc(u.idUsuario)}">Eliminar</button>` : ""}</div></div></div>`;
+        return `<div class="item"><div class="item-head"><div><div class="item-name">${esc(u.nombre)} (${esc(u.rol)})${esYo ? " · Tú" : ""}${u.esAdminMaestro ? ' <span class="badge st-REPROGRAMADO">ADMIN MAESTRO</span>' : ""}</div><div class="item-addr">ID: ${esc(u.idUsuario)} · DNI: ${esc(u.dni || "pendiente")} · PIN: ${esc(u.pin)} · ${u.activo?"Activo":"Inactivo"} ${u.puedeCobrarDeudas?"· Cobra deudas":""}</div>${sesTxt}${geoTxt}</div><div class="item-actions">${u.esAdminMaestro && !esYo ? "" : `<button class="btn btn-light btn-small" data-edit-user="${esc(u.idUsuario)}">Editar</button>`}${u.sesionActiva && !esYo && !u.esAdminMaestro ? `<button class="btn btn-danger btn-small" data-kick-user="${esc(u.idUsuario)}">Desconectar</button>` : ""}${!esYo && !u.esAdminMaestro ? `<button class="btn btn-light btn-small" data-toggle-user="${esc(u.idUsuario)}">${u.activo ? "Desactivar" : "Activar"}</button>` : ""}${!esYo && !u.esAdminMaestro && (state.session?.usuario?.esAdminMaestro || String(u.rol || "").toUpperCase() !== "ADMIN") ? `<button class="btn btn-danger btn-small" data-del-user="${esc(u.idUsuario)}">Eliminar</button>` : ""}</div></div></div>`;
       }).join("") || '<div class="empty card" style="margin:0">Sin usuarios.</div>';
       qsa("[data-edit-user]", box || document).forEach(b => b.addEventListener("click", () => {
         const u = users.find(x => String(x.idUsuario) === String(b.getAttribute("data-edit-user")));
         if (!u) return;
         qs("#adm-u-id").value=u.idUsuario||""; qs("#adm-u-nombre").value=u.nombre||""; qs("#adm-u-conductor").value=u.conductorHoja||"";
+        const udn=qs("#adm-u-dni"); if(udn) udn.value=u.dni||"";
         qs("#adm-u-pin").value=u.pin||""; qs("#adm-u-rol").value=u.rol||"REPARTIDOR"; qs("#adm-u-activo").value=u.activo?"1":"0";
         const uc=qs("#adm-u-cumple"); if(uc) uc.value=u.fechaCumpleanos||"";
         qs("#adm-u-pcd").checked=!!u.puedeCobrarDeudas; qs("#adm-u-notas").value=u.notas||"";
@@ -2849,7 +2859,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         if (!confirm(nuevoActivo ? `¿Activar a ${u.nombre || id}?` : `¿Desactivar a ${u.nombre || id}?\n\nNo podrá ingresar y su sesión se cerrará de inmediato.`)) return;
         try {
           showLoading(true);
-          const tr = await API.adminSaveUsuario({ pin: state.session.pin, idUsuario: u.idUsuario, nombre: u.nombre || "", conductorHoja: u.conductorHoja || u.nombre || "", userPin: u.pin || "", rol: u.rol || "REPARTIDOR", activo: nuevoActivo, puedeCobrarDeudas: !!u.puedeCobrarDeudas, puedeVerRutasAntiguas: u.puedeVerRutasAntiguas !== false, puedeVerRutasFuturas: u.puedeVerRutasFuturas !== false, puedeVerDeudas: u.puedeVerDeudas !== false, telefonos: Array.isArray(u.telefonos) ? u.telefonos : [], telefono: u.telefono || "", direcciones: Array.isArray(u.direcciones) ? u.direcciones : [], direccion: u.direccion || "", fechaCumpleanos: u.fechaCumpleanos || "", notas: u.notas || "" });
+          const tr = await API.adminSaveUsuario({ pin: state.session.pin, idUsuario: u.idUsuario, nombre: u.nombre || "", dni: u.dni || "00000000", conductorHoja: u.conductorHoja || u.nombre || "", userPin: u.pin || "", rol: u.rol || "REPARTIDOR", activo: nuevoActivo, puedeCobrarDeudas: !!u.puedeCobrarDeudas, puedeVerRutasAntiguas: u.puedeVerRutasAntiguas !== false, puedeVerRutasFuturas: u.puedeVerRutasFuturas !== false, puedeVerDeudas: u.puedeVerDeudas !== false, telefonos: Array.isArray(u.telefonos) ? u.telefonos : [], telefono: u.telefono || "", direcciones: Array.isArray(u.direcciones) ? u.direcciones : [], direccion: u.direccion || "", fechaCumpleanos: u.fechaCumpleanos || "", notas: u.notas || "" });
           if (!tr || !tr.ok) throw new Error(tr?.error || "No se pudo actualizar el usuario.");
           toast(nuevoActivo ? "Usuario activado" : "Usuario desactivado y desconectado");
           await loadAdminUsuarios({ silent: true });
@@ -2884,7 +2894,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   }
 
   function resetUsuarioForm() {
-    ["adm-u-id","adm-u-nombre","adm-u-conductor","adm-u-pin","adm-u-cumple","adm-u-notas"].forEach(id=>{ const el=qs("#"+id); if(el) el.value=""; });
+    ["adm-u-id","adm-u-nombre","adm-u-dni","adm-u-conductor","adm-u-pin","adm-u-cumple","adm-u-notas"].forEach(id=>{ const el=qs("#"+id); if(el) el.value=""; });
     const rol=qs("#adm-u-rol"); if(rol) rol.value="REPARTIDOR";
     const act=qs("#adm-u-activo"); if(act) act.value="1";
     const pcd=qs("#adm-u-pcd"); if(pcd) pcd.checked=false;
@@ -2906,6 +2916,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         pin: state.session.pin,
         idUsuario,
         nombre: nombreNuevo,
+        dni: dniAuto("adm-u-dni"),
         conductorHoja: qs("#adm-u-conductor").value.trim(),
         userPin: pinNuevo,
         rol: rolNuevo,
@@ -2989,7 +3000,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         if (cur) sel.value = cur;
       }
       if (box) box.innerHTML = vendedores.map(v => `
-        <div class="item"><div class="item-head"><div><div class="item-name">${esc(v.nombre)}</div><div class="item-addr">ID: ${esc(v.idVendedor)} ${v.telefono?`· ${esc(v.telefono)}`:""} ${v.activo?"":"· INACTIVO"}</div></div><div class="item-actions"><button class="btn btn-light btn-small" data-edit-vend="${esc(v.idVendedor)}">Editar</button><button class="btn btn-danger btn-small" data-del-vend="${esc(v.idVendedor)}">Eliminar</button></div></div></div>`).join("") || '<div class="empty card" style="margin:0">Sin vendedores. Registra uno arriba.</div>';
+        <div class="item"><div class="item-head"><div><div class="item-name">${esc(v.nombre)}</div><div class="item-addr">ID: ${esc(v.idVendedor)} · DNI: ${esc(v.dni || "pendiente")} ${v.telefono?`· ${esc(v.telefono)}`:""} ${v.activo?"":"· INACTIVO"}</div></div><div class="item-actions"><button class="btn btn-light btn-small" data-edit-vend="${esc(v.idVendedor)}">Editar</button><button class="btn btn-danger btn-small" data-del-vend="${esc(v.idVendedor)}">Eliminar</button></div></div></div>`).join("") || '<div class="empty card" style="margin:0">Sin vendedores. Registra uno arriba.</div>';
       qsa("[data-del-vend]", box||document).forEach(b=>b.addEventListener("click", async ()=>{
         const id = b.getAttribute("data-del-vend");
         const v = vendedores.find(x=>String(x.idVendedor)===String(id)); if(!v) return;
@@ -3005,7 +3016,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       }));
       qsa("[data-edit-vend]", box||document).forEach(b=>b.addEventListener("click", ()=>{
         const v = vendedores.find(x=>String(x.idVendedor)===String(b.getAttribute("data-edit-vend"))); if(!v) return;
-        qs("#adm-v-id").value=v.idVendedor||""; qs("#adm-v-nombre").value=v.nombre||""; if(qs("#adm-v-cumple")) qs("#adm-v-cumple").value=v.fechaCumpleanos||""; qs("#adm-v-activo").value=v.activo?"1":"0"; qs("#adm-v-notas").value=v.notas||""; ensurePhoneRows("adm-v-tels", Array.isArray(v.telefonos)&&v.telefonos.length?v.telefonos:(v.telefono?[{tipo:"movil",numero:v.telefono}]:[])); ensureAddressRows("adm-v-dirs", Array.isArray(v.direcciones)&&v.direcciones.length?v.direcciones:(v.direccion?[{tipo:"tienda",direccion:v.direccion}]:[]));
+        qs("#adm-v-id").value=v.idVendedor||""; qs("#adm-v-nombre").value=v.nombre||""; if(qs("#adm-v-dni")) qs("#adm-v-dni").value=v.dni||""; if(qs("#adm-v-cumple")) qs("#adm-v-cumple").value=v.fechaCumpleanos||""; qs("#adm-v-activo").value=v.activo?"1":"0"; qs("#adm-v-notas").value=v.notas||""; ensurePhoneRows("adm-v-tels", Array.isArray(v.telefonos)&&v.telefonos.length?v.telefonos:(v.telefono?[{tipo:"movil",numero:v.telefono}]:[])); ensureAddressRows("adm-v-dirs", Array.isArray(v.direcciones)&&v.direcciones.length?v.direcciones:(v.direccion?[{tipo:"tienda",direccion:v.direccion}]:[]));
         openFormModal("vendedor", { title: "Editar vendedor", subtitle: `${v.nombre || v.idVendedor} · ID ${v.idVendedor}` });
       }));
       aplicarFiltroListas("#adm-v-q", "#admin-vendedores-list");
@@ -3014,7 +3025,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   }
 
   function resetVendedorForm() {
-    ["adm-v-id","adm-v-nombre","adm-v-cumple","adm-v-notas"].forEach(id=>{ const el=qs("#"+id); if(el) el.value=""; });
+    ["adm-v-id","adm-v-nombre","adm-v-dni","adm-v-cumple","adm-v-notas"].forEach(id=>{ const el=qs("#"+id); if(el) el.value=""; });
     const act=qs("#adm-v-activo"); if(act) act.value="1";
     ensurePhoneRows("adm-v-tels",[]); ensureAddressRows("adm-v-dirs",[]);
   }
@@ -3024,7 +3035,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     try {
       const telefonos = getPhoneValues("adm-v-tels");
       const direcciones = getAddressValues("adm-v-dirs");
-      const res = await API.adminSaveVendedor({ pin: state.session.pin, idVendedor: qs("#adm-v-id").value.trim(), nombre: qs("#adm-v-nombre").value.trim(), telefonos, telefono: telefonos[0]?.numero||"", direcciones, direccion: direcciones[0]?.direccion||"", fechaCumpleanos: qs("#adm-v-cumple").value, activo: qs("#adm-v-activo").value==="1", notas: qs("#adm-v-notas").value.trim() });
+      const res = await API.adminSaveVendedor({ pin: state.session.pin, idVendedor: qs("#adm-v-id").value.trim(), nombre: qs("#adm-v-nombre").value.trim(), dni: dniAuto("adm-v-dni"), telefonos, telefono: telefonos[0]?.numero||"", direcciones, direccion: direcciones[0]?.direccion||"", fechaCumpleanos: qs("#adm-v-cumple").value, activo: qs("#adm-v-activo").value==="1", notas: qs("#adm-v-notas").value.trim() });
       if (!res || !res.ok) throw new Error(res?.error || "No se pudo guardar vendedor.");
       if (msg) { msg.textContent = "Vendedor guardado: " + res.idVendedor; msg.className="msg ok"; }
       resetVendedorForm();
@@ -3451,7 +3462,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         empleado: {
           idEmpleado: qs("#adm-e-id").value.trim(),
           nombre: qs("#adm-e-nombre").value.trim(),
-          dni: qs("#adm-e-dni")?.value.trim() || "",
+          dni: dniAuto("adm-e-dni"),
           direccion: qs("#adm-e-dir")?.value.trim() || "",
           cargo: qs("#adm-e-cargo").value.trim(),
           jornada: qs("#adm-e-jornada")?.value || "Completa",
@@ -3553,11 +3564,12 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       if (!q) adminClientesCache = clientes;
       clientes.forEach(c => { const i = adminClientesCache.findIndex(x=>String(x.idCliente)===String(c.idCliente)); if (i>=0) adminClientesCache[i]=c; else adminClientesCache.push(c); });
             if (box) box.innerHTML = clientes.map(c => `
-        <div class="item"><div class="item-head"><div><div class="item-name">${esc(c.nombre)} ${c.activo?"":'<span class="muted small">(INACTIVO)</span>'}</div><div class="item-addr">ID: ${esc(c.idCliente)}${c.zona ? `· ${esc(c.zona)}` : ""}${c.direccion ? `· ${esc(c.direccion)}` : ""}</div>${c.telefono?`<div class="muted small">Tel: ${esc(c.telefono)}</div>`:""}</div><div class="item-actions"><button class="btn btn-light" data-cuenta="${esc(c.idCliente)}">Estado de cuenta</button><button class="btn btn-light" data-edit-cli="${esc(c.idCliente)}">Editar</button><button class="btn btn-primary" data-use-cli="${esc(c.idCliente)}">Usar en ruta</button><button class="btn btn-danger btn-small" data-del-cli="${esc(c.idCliente)}">Eliminar</button></div></div></div>`).join("") || '<div class="empty card" style="margin:0">Sin clientes.</div>';
+        <div class="item"><div class="item-head"><div><div class="item-name">${esc(c.nombre)} ${c.activo?"":'<span class="muted small">(INACTIVO)</span>'}</div><div class="item-addr">ID: ${esc(c.idCliente)} · DNI: ${esc(c.dni || "pendiente")}${c.zona ? `· ${esc(c.zona)}` : ""}${c.direccion ? `· ${esc(c.direccion)}` : ""}</div>${c.telefono?`<div class="muted small">Tel: ${esc(c.telefono)}</div>`:""}</div><div class="item-actions"><button class="btn btn-light" data-cuenta="${esc(c.idCliente)}">Estado de cuenta</button><button class="btn btn-light" data-edit-cli="${esc(c.idCliente)}">Editar</button><button class="btn btn-primary" data-use-cli="${esc(c.idCliente)}">Usar en ruta</button><button class="btn btn-danger btn-small" data-del-cli="${esc(c.idCliente)}">Eliminar</button></div></div></div>`).join("") || '<div class="empty card" style="margin:0">Sin clientes.</div>';
       qsa("[data-edit-cli]", box || document).forEach(b => b.addEventListener("click", () => {
         const c = (clientes.find(x => String(x.idCliente) === String(b.getAttribute("data-edit-cli"))) || getAdminClienteById(b.getAttribute("data-edit-cli")));
         if (!c) return;
         qs("#adm-c-id").value = c.idCliente||""; qs("#adm-c-nombre").value = c.nombre||"";
+        const cdn = qs("#adm-c-dni"); if (cdn) cdn.value = c.dni||"";
         qs("#adm-c-zona").value = c.zona||""; qs("#adm-c-activo").value = c.activo?"1":"0"; qs("#adm-c-notas").value = c.notas||""; qs("#adm-c-cumple").value=c.fechaCumpleanos||"";
         ensurePhoneRows("adm-c-tels", Array.isArray(c.telefonos)&&c.telefonos.length?c.telefonos:(c.telefono?[{tipo:"movil",numero:c.telefono}]:[]));
         ensureAddressRows("adm-c-dirs", Array.isArray(c.direcciones)&&c.direcciones.length?c.direcciones:(c.direccion?[{tipo:"casa",direccion:c.direccion}]:[]));
@@ -3592,7 +3604,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   }
 
   function resetClienteForm() {
-    ["adm-c-id","adm-c-nombre","adm-c-zona","adm-c-cumple","adm-c-notas"].forEach(id=>{ const el=qs("#"+id); if(el) el.value=""; });
+    ["adm-c-id","adm-c-nombre","adm-c-dni","adm-c-zona","adm-c-cumple","adm-c-notas"].forEach(id=>{ const el=qs("#"+id); if(el) el.value=""; });
     const act=qs("#adm-c-activo"); if(act) act.value="1";
     const sv=qs("#adm-c-vendedor"); if(sv) sv.value="";
     ensurePhoneRows("adm-c-tels",[]); ensureAddressRows("adm-c-dirs",[]);
@@ -3661,6 +3673,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         pin: state.session.pin,
         idCliente: qs("#adm-c-id").value.trim(),
         nombre: qs("#adm-c-nombre").value.trim(),
+        dni: dniAuto("adm-c-dni"),
         direccion: direcciones[0]?.direccion||"",
         direcciones,
         zona: qs("#adm-c-zona").value.trim(),
@@ -3913,7 +3926,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       if (qcClienteExistente) {
         clienteObj = { idCliente: qcClienteExistente.idCliente, nombre: qcClienteExistente.nombre || nombre, direccion: qcClienteExistente.direccion || direccion, zona: qcClienteExistente.zona || zona, telefono: qcClienteExistente.telefono || telefono, activo: true };
       } else {
-        const res = await API.adminSaveCliente({ pin: state.session.pin, nombre, direccion, zona, telefono, telefonos: telefono ? [{tipo:"movil", numero: telefono}] : [], direcciones: direccion ? [{tipo:"entrega", direccion}] : [], activo: true, notas: "Creado desde Crear Ruta" });
+        const res = await API.adminSaveCliente({ pin: state.session.pin, nombre, dni: dniAuto("adm-qc-dni"), direccion, zona, telefono, telefonos: telefono ? [{tipo:"movil", numero: telefono}] : [], direcciones: direccion ? [{tipo:"entrega", direccion}] : [], activo: true, notas: "Creado desde Crear Ruta" });
         if (!res || !res.ok) throw new Error(res?.error || "No se pudo guardar cliente.");
         creado = !res.duplicado;
         clienteObj = { idCliente: res.idCliente, nombre, direccion, zona, telefono, activo: true };
@@ -3925,7 +3938,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       adminClientesCache.push(clienteObj);
       ensureAdminRouteForm();
       addOrFillAdminEntregaRow({ cliente: clienteObj.nombre, idCliente: clienteObj.idCliente, direccion: clienteObj.direccion || direccion, zona: clienteObj.zona || zona });
-      ["adm-qc-nombre","adm-qc-dir","adm-qc-zona","adm-qc-tel"].forEach(id=>{ const el=qs("#"+id); if(el) el.value=""; });
+      ["adm-qc-nombre","adm-qc-dni","adm-qc-dir","adm-qc-zona","adm-qc-tel"].forEach(id=>{ const el=qs("#"+id); if(el) el.value=""; });
       qcClienteExistente = null;
       const bqc = qs("#btn-admin-quick-save-client"); if (bqc) bqc.textContent = "Guardar y agregar a ruta";
       const sug2 = qs("#adm-qc-suggestions"); if (sug2) { sug2.classList.add("hidden"); sug2.innerHTML = ""; }
@@ -4595,6 +4608,11 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     qs("#btn-logout").addEventListener("click", logout);
     qsa("[data-modal-close]").forEach(el => el.addEventListener("click", closeModal));
     qsa("[data-form-close]").forEach(el => el.addEventListener("click", closeFormModal));
+    // Boton "Sin DNI": rellena 00000000 en su campo (se actualiza cuando se obtenga el DNI real)
+    qsa("[data-dni-cero]").forEach(b => b.addEventListener("click", () => {
+      const el = qs("#" + b.getAttribute("data-dni-cero"));
+      if (el) { el.value = "00000000"; el.dispatchEvent(new Event("input", { bubbles: true })); el.focus(); }
+    }));
     qsa("[data-detail-close]").forEach(el => el.addEventListener("click", () => closeDetailModal()));
     qsa("[data-pin-close]").forEach(el => el.addEventListener("click", () => closePinModal(null)));
     qsa("[data-cal-close]").forEach(el => el.addEventListener("click", () => closeCalModal()));

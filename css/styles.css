@@ -867,3 +867,18 @@ body:has(#view-login:not(.hidden)) #view-login .card { border-top: 3px solid var
 
 /* En monitores muy anchos el contenido no se estira sin fin: queda centrado y legible */
 @media (min-width: 1680px) { main { max-width: 1680px; } }
+
+/* Botones de minimizar/cerrar del modal: iconos cuadrados estilo Fiori, sutiles hasta que se pasa el mouse */
+.modal-head .btn-back { width: 34px; height: 34px; min-height: 34px; padding: 0; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text); transition: background-color .12s ease, color .12s ease, border-color .12s ease; }
+.modal-head .btn-back svg { display: block; }
+.modal-head .btn-back:hover { background: var(--bg-subtle); border-color: var(--border); color: var(--text-strong); }
+.modal-head .btn-back:last-of-type:hover { background: var(--danger-soft); border-color: var(--danger); color: var(--danger); }
+body.dark .modal-head .btn-back:hover { background: var(--bg-subtle); }
+body.dark .modal-head .btn-back:last-of-type:hover { background: rgba(187, 0, 0, 0.22); }
+@media (max-width: 640px) { .modal-head .btn-back { width: 38px; height: 38px; min-height: 38px; } }
+
+/* Campo de DNI con su boton "Sin DNI": si aun no tienes el numero se rellena con 00000000 y se actualiza luego */
+.dni-field { display: flex; align-items: center; gap: 6px; }
+.dni-field input { flex: 1 1 auto; min-width: 0; }
+.dni-field .btn { flex: 0 0 auto; white-space: nowrap; }
+@media (max-width: 640px) { .dni-field .btn { min-height: 42px; } }
