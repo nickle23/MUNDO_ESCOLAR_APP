@@ -320,6 +320,7 @@
           </div>
           <div id="asist-feriado-banner" class="debt-alert ok hidden" style="margin-top:10px"></div>
           <div id="asist-dia-list" class="list mt"></div>
+          <div class="item-actions mt"><button id="btn-asist-borrar-dia" class="btn btn-danger" type="button">Borrar registros de este día</button></div>
         </div>
         <div class="card">
           <div class="detail-head" style="margin-bottom:0">
@@ -356,7 +357,9 @@
           <div class="item-actions mt">
             <button id="btn-asist-reporte" class="btn btn-primary" type="button">Ver reporte</button>
             <button id="btn-asist-print" class="btn btn-light" type="button">Imprimir reporte</button>
+            <button id="btn-asist-del-rango" class="btn btn-danger" type="button">Eliminar registros del rango</button>
           </div>
+          <div class="mt"><label class="check check-field"><input id="asist-rep-generar" type="checkbox" checked /> <span>Incluir faltas automáticas (días sin registro de empleados activos, desde su fecha de ingreso; en modo emergencia puedes desmarcarlo)</span></label></div>
           <div id="asist-reporte-info" class="muted small mt"></div>
           <div id="asist-reporte-list" class="mt"></div>
         </div>
@@ -539,6 +542,7 @@
             <div class="form-grid">
               <div class="span2"><label for="adm-e-nombre">Nombre completo *</label><input id="adm-e-nombre" placeholder="Ej: María Fernández" /></div>
               <div><label for="adm-e-dni">DNI *</label><input id="adm-e-dni" inputmode="numeric" maxlength="8" placeholder="8 dígitos" /></div>
+              <div><label for="adm-e-fing">Fecha de ingreso</label><input id="adm-e-fing" type="date" /></div>
               <div><label for="adm-e-cargo">Cargo</label><input id="adm-e-cargo" placeholder="Ej: Repartidor, almacén…" /></div>
               <div><label for="adm-e-jornada">Jornada</label><select id="adm-e-jornada"><option value="Completa">Completa</option><option value="Media jornada">Media jornada</option><option value="Por turnos">Por turnos</option><option value="Otra">Otra</option></select></div>
               <div><label for="adm-e-hj">Horas por día (jornada)</label><input id="adm-e-hj" type="number" step="0.5" min="0.5" max="16" inputmode="decimal" placeholder="Ej: 8" /></div>

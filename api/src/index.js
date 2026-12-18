@@ -10,13 +10,13 @@ import { saveEntrega, finalizarRuta } from './services/saveEntrega.js';
 import { getClientDebts, listDeudores, cobrarDeudas, registrarDeudaManual, clienteEstadoCuenta, clienteEstadoCuentaCSV } from './services/debts.js';
 import { adminSaveCargaAutoventa, registrarVentaAutoventa, anularVentaAutoventa, buscarClientes } from './services/autoventa.js';
 import { adminDashboard, adminListRutas, adminRouteDetail, adminDeudas, adminMovimientos, adminListUsuarios, adminSaveUsuario, adminKickUsuario, adminListClientes, adminSaveCliente, adminDeleteCliente, adminDeleteRuta, adminReopenRuta, adminCreateRuta, adminUpdateRuta, adminAddEntrega, adminDeleteEntrega, adminReorderEntregas, adminFinalizarRuta, adminListVendedores, adminSaveVendedor, adminBackup, adminRestore, adminPresencia, adminBackupListar, adminBackupCrear, adminBackupArchivo, adminMovimientosCSV, adminResetSistema, adminSistemaCompleto, adminDeleteMovimiento, adminDeleteMovimientosRango, adminCajaDetalle, adminDeleteUsuario, adminDeleteVendedor, adminActivarCobrosRuta } from './services/admin.js';
-import { asistenciasEmpleados, asistenciasGuardarEmpleado, asistenciasEliminarEmpleado, asistenciasDia, asistenciasGuardarDia, asistenciasReporte, asistenciasFeriados, asistenciasGuardarFeriado, asistenciasEliminarFeriado } from './services/asistencias.js';
+import { asistenciasEmpleados, asistenciasGuardarEmpleado, asistenciasEliminarEmpleado, asistenciasDia, asistenciasGuardarDia, asistenciasReporte, asistenciasFeriados, asistenciasGuardarFeriado, asistenciasEliminarFeriado, asistenciasEliminarRegistros } from './services/asistencias.js';
 
 dotenv.config();
 if (!process.env.TZ) process.env.TZ = 'America/Lima';
 
 // Debe coincidir con APP_VERSION en js/app.js y con CACHE en sw.js (subir los tres juntos en cada release)
-const APP_VERSION = 'v179';
+const APP_VERSION = 'v180';
 
 const app = express();
 app.disable('x-powered-by');
@@ -149,6 +149,7 @@ async function dispatch(action, params) {
     case 'asistenciasFeriados': return await asistenciasFeriados(params);
     case 'asistenciasGuardarFeriado': return await asistenciasGuardarFeriado(params);
     case 'asistenciasEliminarFeriado': return await asistenciasEliminarFeriado(params);
+    case 'asistenciasEliminarRegistros': return await asistenciasEliminarRegistros(params);
     default: throw new Error('Acción no soportada: ' + action);
   }
 }

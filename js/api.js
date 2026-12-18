@@ -155,6 +155,7 @@
     asistenciasFeriados: (data) => request("asistenciasFeriados", data),
     asistenciasGuardarFeriado: (data) => request("asistenciasGuardarFeriado", data),
     asistenciasEliminarFeriado: (data) => request("asistenciasEliminarFeriado", data),
+    asistenciasEliminarRegistros: (data) => request("asistenciasEliminarRegistros", data),
     adminSistemaCompleto: (data) => descargarArchivo("adminSistemaCompleto", data),
     adminListClientes: (params) => request("adminListClientes", params),
     adminSaveCliente: (data) => request("adminSaveCliente", data),

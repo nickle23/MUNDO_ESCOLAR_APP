@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v179";
+  const APP_VERSION = "v180";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -3049,7 +3049,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     box.innerHTML = _asistEmpleados.map(e => `
       <div class="item">
         <div class="item-head"><div><div class="item-name">${esc(e.nombre)} ${e.activo ? "" : '<span class="muted small">(INACTIVO)</span>'}</div>
-        <div class="item-addr">ID: ${esc(e.idEmpleado)} · DNI: <strong>${esc(e.dni || "-")}</strong>${e.cargo ? ` · ${esc(e.cargo)}` : ""} · Jornada: <strong>${esc(e.jornada || "-")}</strong>${e.horasJornada ? ` · <strong>${esc(e.horasJornada)} h/día</strong>` : ""}${(e.horaEntradaProg || e.horaSalidaProg) ? ` · Programado: ${esc(e.horaEntradaProg || "--:--")} – ${esc(e.horaSalidaProg || "--:--")}` : ""}${e.direccion ? ` · ${esc(e.direccion)}` : ""}${e.telefono ? ` · Tel: ${esc(e.telefono)}` : ""}</div></div>
+        <div class="item-addr">ID: ${esc(e.idEmpleado)} · DNI: <strong>${esc(e.dni || "-")}</strong>${e.cargo ? ` · ${esc(e.cargo)}` : ""} · Jornada: <strong>${esc(e.jornada || "-")}</strong>${e.horasJornada ? ` · <strong>${esc(e.horasJornada)} h/día</strong>` : ""}${e.fechaIngreso ? ` · Ingreso: ${esc(fmtFechaCorta(e.fechaIngreso))}` : ""}${(e.horaEntradaProg || e.horaSalidaProg) ? ` · Programado: ${esc(e.horaEntradaProg || "--:--")} – ${esc(e.horaSalidaProg || "--:--")}` : ""}${e.direccion ? ` · ${esc(e.direccion)}` : ""}${e.telefono ? ` · Tel: ${esc(e.telefono)}` : ""}</div></div>
         <div class="item-actions"><button class="btn btn-light btn-small" data-edit-emp="${esc(e.idEmpleado)}">Editar</button><button class="btn btn-danger btn-small" data-del-emp="${esc(e.idEmpleado)}">Eliminar</button></div></div>
       </div>`).join("");
     qsa("[data-edit-emp]", box).forEach(b => b.addEventListener("click", () => {
@@ -3061,6 +3061,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       const hep = qs("#adm-e-hep"); if (hep) hep.value = e.horaEntradaProg || "";
       const hsp = qs("#adm-e-hsp"); if (hsp) hsp.value = e.horaSalidaProg || "";
       const hjEl = qs("#adm-e-hj"); if (hjEl) hjEl.value = e.horasJornada ?? "";
+      const fingEl = qs("#adm-e-fing"); if (fingEl) fingEl.value = e.fechaIngreso || "";
       qs("#adm-e-telefono").value = e.telefono || ""; qs("#adm-e-activo").value = e.activo ? "1" : "0"; qs("#adm-e-notas").value = e.notas || "";
       hideLayer("empleados-modal");
       openFormModal("empleado", { title: "Editar empleado", subtitle: `${e.nombre || e.idEmpleado} · ID ${e.idEmpleado}` });
@@ -3256,7 +3257,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const desde = qs("#asist-desde")?.value || todayISO();
     const hasta = qs("#asist-hasta")?.value || desde;
     const idEmpleado = qs("#asist-rep-empleado")?.value || "";
-    const res = await API.asistenciasReporte({ pin: state.session.pin, desde, hasta, idEmpleado });
+    const res = await API.asistenciasReporte({ pin: state.session.pin, desde, hasta, idEmpleado, incluirGeneradas: !!qs("#asist-rep-generar")?.checked });
     if (!res || !res.ok) throw new Error(res?.error || "No se pudo cargar el reporte de asistencias.");
     renderAsistReporte(res);
     return res;
@@ -3335,6 +3336,23 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const btnDel = qs("#btn-fer-del"); if (btnDel) btnDel.classList.add("hidden");
   }
 
+  async function eliminarRegistrosAsistUI(desde, hasta) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(desde || '') || !/^\d{4}-\d{2}-\d{2}$/.test(hasta || '')) { toast("Selecciona las fechas desde y hasta.", 3500); return; }
+    if (hasta < desde) { toast("La fecha hasta no puede ser anterior a la fecha desde.", 3500); return; }
+    if (!confirm(`¿Eliminar TODOS los registros de asistencia del ${fmtFechaCorta(desde)} al ${fmtFechaCorta(hasta)}?\n\nEsta acción no se puede deshacer. Los empleados y los feriados no se borran; solo se eliminan los registros de asistencia de esas fechas.`)) return;
+    const pin = await openPinConfirm({ title: "Eliminar registros de asistencia", text: `Se eliminarán los registros del ${fmtFechaCorta(desde)} al ${fmtFechaCorta(hasta)}.\n\nIngresa tu contraseña para continuar.`, okLabel: "Sí, eliminar" });
+    if (!pin) return;
+    try {
+      showLoading(true);
+      const res = await API.asistenciasEliminarRegistros({ pin: state.session.pin, confirmPin: pin, desde, hasta });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudieron eliminar los registros.");
+      toast(`Se eliminaron ${res.eliminados} registro(s) de asistencia.`);
+      await loadAsistDia();
+      await loadAsistReporte({ silent: true });
+    } catch (e) { toast(e.message || String(e), 4500); }
+    finally { showLoading(false); }
+  }
+
   async function loadAsistFeriados() {
     const res = await API.asistenciasFeriados({ pin: state.session.pin });
     if (!res || !res.ok) throw new Error(res?.error || "No se pudieron cargar los feriados.");
@@ -3400,7 +3418,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       if (sel) { const actual = sel.value; sel.innerHTML = `<option value="">Todos los empleados</option>` + _asistEmpleados.map(e => `<option value="${esc(e.idEmpleado)}">${esc(e.nombre)}</option>`).join(""); sel.value = actual || ""; }
       const f = qs("#asist-fecha"); if (f && !f.value) f.value = todayISO();
       const dEl = qs("#asist-desde"), hEl = qs("#asist-hasta");
-      if (dEl && !dEl.value) { const d30 = new Date(todayISO() + "T12:00:00Z"); d30.setUTCDate(d30.getUTCDate() - 30); dEl.value = d30.toISOString().slice(0, 10); }
+      if (dEl && !dEl.value) dEl.value = todayISO();
       if (hEl && !hEl.value) hEl.value = todayISO();
       await loadAsistFeriados();
       await loadAsistDia();
@@ -3413,7 +3431,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   }
 
   function resetEmpleadoForm() {
-    ["adm-e-id","adm-e-nombre","adm-e-cargo","adm-e-telefono","adm-e-notas","adm-e-hep","adm-e-hsp","adm-e-dni","adm-e-dir","adm-e-hj"].forEach(id => { const el = qs("#" + id); if (el) el.value = ""; });
+    ["adm-e-id","adm-e-nombre","adm-e-cargo","adm-e-telefono","adm-e-notas","adm-e-hep","adm-e-hsp","adm-e-dni","adm-e-dir","adm-e-hj","adm-e-fing"].forEach(id => { const el = qs("#" + id); if (el) el.value = ""; });
     const j = qs("#adm-e-jornada"); if (j) j.value = "Completa";
     const act = qs("#adm-e-activo"); if (act) act.value = "1";
   }
@@ -3434,6 +3452,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
           horaEntradaProg: qs("#adm-e-hep")?.value || "",
           horaSalidaProg: qs("#adm-e-hsp")?.value || "",
           horasJornada: (qs("#adm-e-hj")?.value || "").trim(),
+          fechaIngreso: qs("#adm-e-fing")?.value || "",
           telefono: qs("#adm-e-telefono").value.trim(),
           activo: qs("#adm-e-activo").value === "1",
           notas: qs("#adm-e-notas").value.trim()
@@ -4604,6 +4623,8 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const btnVerEmpleados = qs("#btn-asist-empleados"); if (btnVerEmpleados) btnVerEmpleados.addEventListener("click", () => { const m = qs("#empleados-modal"); if (m) { m.classList.remove("hidden"); m.setAttribute("aria-hidden", "false"); syncModalBody(); } });
     const btnAsistReporte = qs("#btn-asist-reporte"); if (btnAsistReporte) btnAsistReporte.addEventListener("click", () => loadAsistReporte().catch(e => toast(e.message || String(e), 4000)));
     const btnAsistPrint = qs("#btn-asist-print"); if (btnAsistPrint) btnAsistPrint.addEventListener("click", printAsistenciasReporte);
+    const btnAsistBorrarDia = qs("#btn-asist-borrar-dia"); if (btnAsistBorrarDia) btnAsistBorrarDia.addEventListener("click", () => { const f = qs("#asist-fecha")?.value || todayISO(); eliminarRegistrosAsistUI(f, f); });
+    const btnAsistDelRango = qs("#btn-asist-del-rango"); if (btnAsistDelRango) btnAsistDelRango.addEventListener("click", () => eliminarRegistrosAsistUI(qs("#asist-desde")?.value || todayISO(), qs("#asist-hasta")?.value || todayISO()));
     bindListSearch("#adm-u-q", "#admin-users-list");
     bindListSearch("#adm-v-q", "#admin-vendedores-list");
     bindListSearch("#adm-deudas-q", "#admin-deudas");
