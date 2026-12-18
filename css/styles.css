@@ -833,3 +833,37 @@ body:has(#view-login:not(.hidden)) #view-login .card { border-top: 3px solid var
   .modal-panel { max-height: 96dvh; }
   #view-login:not(.hidden) { padding-top: 8px; }
 }
+
+/* ===== v187: modales a la medida del contenido (no de lado a lado en laptop/PC) =====
+   Cada modal declara cuanto necesita de verdad: los cortos quedan angostos y solo los de
+   trabajo pesado (ruta, detalle, estado de cuenta) usan mas ancho. En el celular siguen a pantalla completa. */
+.modal-panel { width: min(720px, calc(100vw - 16px)); }
+.modal-panel-form { width: min(860px, calc(100vw - 16px)); }
+.modal-panel-detail { width: min(1180px, calc(100vw - 16px)); }
+.modal-panel-wide { width: min(1100px, calc(100vw - 16px)); }
+.modal-panel-info { width: min(880px, calc(100vw - 16px)); }
+.modal-panel-pin { width: min(460px, calc(100vw - 16px)); }
+.modal-panel-cal { width: min(560px, calc(100vw - 16px)); }
+#deuda-modal .modal-panel { width: min(640px, calc(100vw - 16px)); }
+#backup-modal .modal-panel { width: min(820px, calc(100vw - 16px)); }
+#cuenta-modal .modal-panel { width: min(1080px, calc(100vw - 16px)); }
+#asist-modal .modal-panel { width: min(760px, calc(100vw - 16px)); }
+@media (max-width: 760px) {
+  .modal-panel, .modal-panel-form, .modal-panel-detail, .modal-panel-wide, .modal-panel-info, .modal-panel-pin, .modal-panel-cal,
+  #deuda-modal .modal-panel, #backup-modal .modal-panel, #cuenta-modal .modal-panel, #asist-modal .modal-panel { width: 100%; }
+}
+
+/* Secciones de formulario claramente delimitadas: titulo con acento, aire interno parejo y filas legibles */
+.form-section { padding: 14px 16px; margin-bottom: 14px; box-shadow: 0 1px 2px rgba(0,0,0,0.04); }
+.form-section-title { display: flex; align-items: center; gap: 8px; }
+.form-section-title::before { content: ""; width: 3px; height: 13px; border-radius: 2px; background: var(--primary); flex: 0 0 auto; }
+.form-grid { gap: 10px 16px; }
+.form-actions { gap: 10px; }
+.admin-table td, .admin-table th { padding: 8px 10px; }
+@media (max-width: 760px) {
+  .form-section { padding: 12px 12px; margin-bottom: 12px; }
+  .form-grid { gap: 8px 12px; }
+}
+
+/* En monitores muy anchos el contenido no se estira sin fin: queda centrado y legible */
+@media (min-width: 1680px) { main { max-width: 1680px; } }
