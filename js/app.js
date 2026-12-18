@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v178";
+  const APP_VERSION = "v179";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -3042,7 +3042,9 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   let _asistReporteRows = [];
 
   function renderAsistEmpleados() {
-    const box = qs("#asist-empleados-list"); if (!box) return;
+    const cnt = qs("#asist-empleados-count");
+    if (cnt) cnt.textContent = _asistEmpleados.length ? `${_asistEmpleados.length} empleado(s) registrado(s). Toca Ver empleados para editarlos.` : "Aún no hay empleados registrados.";
+    const box = qs("#empleados-list"); if (!box) return;
     if (!_asistEmpleados.length) { box.innerHTML = `<div class="empty card" style="margin:0">Aún no hay empleados registrados. Agrega el primero con el botón <strong>+ Nuevo empleado</strong>.</div>`; return; }
     box.innerHTML = _asistEmpleados.map(e => `
       <div class="item">
@@ -3060,6 +3062,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       const hsp = qs("#adm-e-hsp"); if (hsp) hsp.value = e.horaSalidaProg || "";
       const hjEl = qs("#adm-e-hj"); if (hjEl) hjEl.value = e.horasJornada ?? "";
       qs("#adm-e-telefono").value = e.telefono || ""; qs("#adm-e-activo").value = e.activo ? "1" : "0"; qs("#adm-e-notas").value = e.notas || "";
+      hideLayer("empleados-modal");
       openFormModal("empleado", { title: "Editar empleado", subtitle: `${e.nombre || e.idEmpleado} · ID ${e.idEmpleado}` });
     }));
     qsa("[data-del-emp]", box).forEach(b => b.addEventListener("click", async () => {
@@ -3259,44 +3262,126 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     return res;
   }
 
+  let _feriadosList = [];
+  let _ferCursor = todayISO().slice(0, 7);
+  let _ferSel = null;
+  function ferMap() { const m = {}; _feriadosList.forEach(f => { m[f.fecha] = f; }); return m; }
+
+  function mostrarDetalleFeriado(iso, fijar = false) {
+    const f = ferMap()[iso];
+    const det = qs("#fer-detalle"), vacio = qs("#fer-detalle-vacio"), btnDel = qs("#btn-fer-del");
+    if (f) {
+      if (det) { det.classList.remove("hidden"); det.innerHTML = `<strong>${esc(f.nombre)}</strong><br>${esc(fmtFechaCorta(f.fecha))} · ${esc(diaSemanaUI(f.fecha))}${f.observacion ? `<br><span class="muted">${esc(f.observacion)}</span>` : ""}`; }
+      if (vacio) vacio.classList.add("hidden");
+      if (fijar && btnDel) btnDel.classList.toggle("hidden", false);
+    } else {
+      if (det) det.classList.add("hidden");
+      if (vacio) { vacio.classList.remove("hidden"); vacio.textContent = `Sin feriado el ${fmtFechaCorta(iso)} (${diaSemanaUI(iso)}).`; }
+      if (btnDel && fijar) btnDel.classList.toggle("hidden", true);
+    }
+  }
+
+  function renderFerCalendario() {
+    const grid = qs("#fer-cal-grid"); if (!grid) return;
+    const [y, m] = _ferCursor.split('-').map(Number);
+    const label = new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString("es-PE", { timeZone: "UTC", month: "long", year: "numeric" });
+    const lbl = qs("#fer-month-label"); if (lbl) lbl.textContent = label.charAt(0).toUpperCase() + label.slice(1);
+    const map = ferMap();
+    const hoy = todayISO();
+    const firstDow = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7;
+    const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    let html = `<div class="cal-dow">Lun</div><div class="cal-dow">Mar</div><div class="cal-dow">Mié</div><div class="cal-dow">Jue</div><div class="cal-dow">Vie</div><div class="cal-dow">Sáb</div><div class="cal-dow">Dom</div>`;
+    for (let i = 0; i < firstDow; i++) html += `<div class="cal-day outside"></div>`;
+    for (let d = 1; d <= days; d++) {
+      const iso = `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+      const f = map[iso];
+      const cls = ["cal-day"];
+      if (f) cls.push("has-route");
+      if (iso === hoy) cls.push("is-today");
+      if (iso === _ferSel) cls.push("is-selected");
+      const title = f ? `${fmtFechaCorta(iso)} · ${f.nombre}` : `${fmtFechaCorta(iso)} · Sin feriado`;
+      html += `<button type="button" class="${cls.join(" ")}" data-fer-day="${iso}" title="${esc(title)}" aria-label="${esc(title)}">${d}${f ? `<span class="cal-dot"></span>` : ""}</button>`;
+    }
+    grid.innerHTML = html;
+    qsa("[data-fer-day]", grid).forEach(btn => {
+      const iso = btn.getAttribute("data-fer-day");
+      btn.addEventListener("mouseenter", () => mostrarDetalleFeriado(iso, false));
+      btn.addEventListener("focus", () => mostrarDetalleFeriado(iso, false));
+      btn.addEventListener("click", () => {
+        _ferSel = iso;
+        qsa("[data-fer-day]", grid).forEach(x => x.classList.toggle("is-selected", x === btn));
+        mostrarDetalleFeriado(iso, true);
+      });
+    });
+  }
+
+  function moverMesFeriados(delta) {
+    const [y, m] = _ferCursor.split('-').map(Number);
+    const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+    _ferCursor = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+    renderFerCalendario();
+  }
+
+  function closeFeriadosModal() { hideLayer("feriados-modal"); }
+  async function openFeriadosModal() {
+    _ferCursor = (qs("#asist-fecha")?.value || todayISO()).slice(0, 7);
+    _ferSel = null;
+    try { await loadAsistFeriados(); } catch (e) { toast(e.message || String(e), 4000); return; }
+    const m = qs("#feriados-modal");
+    if (m) { m.classList.remove("hidden"); m.setAttribute("aria-hidden", "false"); syncModalBody(); }
+    renderFerCalendario();
+    const vacio = qs("#fer-detalle-vacio"); if (vacio) { vacio.classList.remove("hidden"); vacio.textContent = "Pasa el mouse (o toca) una fecha resaltada para ver su detalle."; }
+    const det = qs("#fer-detalle"); if (det) det.classList.add("hidden");
+    const btnDel = qs("#btn-fer-del"); if (btnDel) btnDel.classList.add("hidden");
+  }
+
   async function loadAsistFeriados() {
-    const box = qs("#asist-feriados-list"); if (!box) return;
     const res = await API.asistenciasFeriados({ pin: state.session.pin });
     if (!res || !res.ok) throw new Error(res?.error || "No se pudieron cargar los feriados.");
-    const fers = Array.isArray(res.feriados) ? res.feriados : [];
-    box.innerHTML = fers.length ? fers.map(f => `
-      <div class="item"><div class="item-head"><div><div class="item-name">${esc(f.nombre)}</div>
-      <div class="item-addr"><strong>${esc(fmtFechaCorta(f.fecha))}</strong> · ${esc(diaSemanaUI(f.fecha))}${f.observacion ? ` · ${esc(f.observacion)}` : ""}</div></div>
-      <div class="item-actions"><button class="btn btn-danger btn-small" data-del-feriado="${esc(f.fecha)}">Eliminar</button></div></div></div>`).join("") : `<div class="empty card" style="margin:0">Sin feriados registrados.</div>`;
-    qsa("[data-del-feriado]", box).forEach(b => b.addEventListener("click", async () => {
-      const fecha = b.getAttribute("data-del-feriado");
-      const ff = fers.find(x => x.fecha === fecha);
-      if (!confirm(`¿Quitar el feriado ${ff?.nombre || fecha} del ${fmtFechaCorta(fecha)}?\n\nLos empleados sin registro ese día volverán a figurar como falta en el reporte.`)) return;
-      try {
-        showLoading(true);
-        const r = await API.asistenciasEliminarFeriado({ pin: state.session.pin, fecha });
-        if (!r || !r.ok) throw new Error(r?.error || "No se pudo quitar el feriado.");
-        toast("Feriado eliminado");
-        await loadAsistFeriados();
-        await loadAsistDia();
-        await loadAsistReporte({ silent: true });
-      } catch (e) { toast(e.message || String(e), 4500); }
-      finally { showLoading(false); }
-    }));
+    _feriadosList = Array.isArray(res.feriados) ? res.feriados : [];
+    const cnt = qs("#asist-feriados-count");
+    if (cnt) cnt.textContent = _feriadosList.length ? `${_feriadosList.length} feriado(s) registrados. Toca Revisar feriados para verlos en el calendario.` : "Sin feriados registrados. Toca Revisar feriados para agregarlos en el calendario.";
+    renderFerCalendario();
   }
 
   async function guardarFeriadoUI() {
-    const fecha = qs("#asist-fer-fecha")?.value || "";
-    const nombre = (qs("#asist-fer-nombre")?.value || "").trim();
+    const fecha = qs("#fer-fecha")?.value || "";
+    const nombre = (qs("#fer-nombre")?.value || "").trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) { toast("Selecciona la fecha del feriado.", 3500); return; }
-    if (!nombre) { toast("Escribe el nombre del feriado.", 3500); qs("#asist-fer-nombre")?.focus({ preventScroll: true }); return; }
+    if (!nombre) { toast("Escribe el nombre del feriado.", 3500); qs("#fer-nombre")?.focus({ preventScroll: true }); return; }
     try {
       showLoading(true);
       const r = await API.asistenciasGuardarFeriado({ pin: state.session.pin, fecha, nombre });
       if (!r || !r.ok) throw new Error(r?.error || "No se pudo guardar el feriado.");
       toast("Feriado guardado");
-      const fn = qs("#asist-fer-nombre"); if (fn) fn.value = "";
+      const fn = qs("#fer-nombre"); if (fn) fn.value = "";
+      _ferCursor = fecha.slice(0, 7);
+      _ferSel = fecha;
       await loadAsistFeriados();
+      renderFerCalendario();
+      mostrarDetalleFeriado(fecha, true);
+      await loadAsistDia();
+      await loadAsistReporte({ silent: true });
+    } catch (e) { toast(e.message || String(e), 4500); }
+    finally { showLoading(false); }
+  }
+
+  async function eliminarFeriadoUI() {
+    const fecha = _ferSel;
+    if (!fecha) return;
+    const f = ferMap()[fecha];
+    if (!f) return;
+    if (!confirm(`¿Quitar el feriado ${f.nombre} del ${fmtFechaCorta(fecha)}?\n\nLos empleados sin registro ese día volverán a figurar como falta en el reporte.`)) return;
+    try {
+      showLoading(true);
+      const r = await API.asistenciasEliminarFeriado({ pin: state.session.pin, fecha });
+      if (!r || !r.ok) throw new Error(r?.error || "No se pudo quitar el feriado.");
+      toast("Feriado eliminado");
+      _ferSel = null;
+      await loadAsistFeriados();
+      renderFerCalendario();
+      const det = qs("#fer-detalle"); if (det) det.classList.add("hidden");
+      const btnDel = qs("#btn-fer-del"); if (btnDel) btnDel.classList.add("hidden");
       await loadAsistDia();
       await loadAsistReporte({ silent: true });
     } catch (e) { toast(e.message || String(e), 4500); }
@@ -3332,7 +3417,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const j = qs("#adm-e-jornada"); if (j) j.value = "Completa";
     const act = qs("#adm-e-activo"); if (act) act.value = "1";
   }
-  function openNewEmpleadoForm() { resetEmpleadoForm(); openFormModal("empleado"); }
+  function openNewEmpleadoForm() { hideLayer("empleados-modal"); resetEmpleadoForm(); openFormModal("empleado"); }
 
   async function saveAdminEmpleado() {
     const msg = qs("#form-modal-msg"); if (msg) { msg.textContent = "Guardando..."; msg.className = "msg muted"; }
@@ -4509,7 +4594,14 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     qsa("[data-asist-close]").forEach(el => el.addEventListener("click", closeAsistModal));
     const asistEstadoSel = qs("#asist-f-estado"); if (asistEstadoSel) asistEstadoSel.addEventListener("change", updateAsistEstadoUI);
     ["asist-f-hi", "asist-f-hib", "asist-f-hfb", "asist-f-hs"].forEach(id => { const el = qs("#" + id); if (el) el.addEventListener("input", updateAsistEstadoUI); });
-    const btnAsistFerAdd = qs("#btn-asist-fer-add"); if (btnAsistFerAdd) btnAsistFerAdd.addEventListener("click", guardarFeriadoUI);
+    const btnAsistFerAdd = qs("#btn-fer-add"); if (btnAsistFerAdd) btnAsistFerAdd.addEventListener("click", guardarFeriadoUI);
+    const btnFerDel = qs("#btn-fer-del"); if (btnFerDel) btnFerDel.addEventListener("click", eliminarFeriadoUI);
+    qsa("[data-fer-close]").forEach(el => el.addEventListener("click", closeFeriadosModal));
+    qsa("[data-emp-close]").forEach(el => el.addEventListener("click", () => hideLayer("empleados-modal")));
+    const btnFerPrev = qs("#fer-prev"); if (btnFerPrev) btnFerPrev.addEventListener("click", () => moverMesFeriados(-1));
+    const btnFerNext = qs("#fer-next"); if (btnFerNext) btnFerNext.addEventListener("click", () => moverMesFeriados(1));
+    const btnRevisarFeriados = qs("#btn-asist-feriados"); if (btnRevisarFeriados) btnRevisarFeriados.addEventListener("click", openFeriadosModal);
+    const btnVerEmpleados = qs("#btn-asist-empleados"); if (btnVerEmpleados) btnVerEmpleados.addEventListener("click", () => { const m = qs("#empleados-modal"); if (m) { m.classList.remove("hidden"); m.setAttribute("aria-hidden", "false"); syncModalBody(); } });
     const btnAsistReporte = qs("#btn-asist-reporte"); if (btnAsistReporte) btnAsistReporte.addEventListener("click", () => loadAsistReporte().catch(e => toast(e.message || String(e), 4000)));
     const btnAsistPrint = qs("#btn-asist-print"); if (btnAsistPrint) btnAsistPrint.addEventListener("click", printAsistenciasReporte);
     bindListSearch("#adm-u-q", "#admin-users-list");

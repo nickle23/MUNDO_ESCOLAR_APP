@@ -325,27 +325,21 @@
           <div class="detail-head" style="margin-bottom:0">
             <div style="flex:1;min-width:220px">
               <h3 style="margin:0">Registro de empleados</h3>
-              <p class="muted small" style="margin:4px 0 0">Empleados con su jornada y horario programado.</p>
-            </div>
-            <div class="item-actions" style="margin-top:0">
-              <button id="btn-asist-new-empleado" class="btn btn-primary" type="button">+ Nuevo empleado</button>
+              <p class="muted small" style="margin:4px 0 0">Empleados con su jornada, horario programado, DNI y dirección.</p>
             </div>
           </div>
-          <div id="asist-empleados-list" class="list mt"></div>
+          <button id="btn-asist-empleados" class="btn btn-primary btn-block mt" type="button">Ver empleados</button>
+          <div id="asist-empleados-count" class="muted small mt"></div>
         </div>
         <div class="card">
           <div class="detail-head" style="margin-bottom:0">
             <div style="flex:1;min-width:220px">
               <h3 style="margin:0">Feriados</h3>
-              <p class="muted small" style="margin:4px 0 0">Días no laborables: quien no registre asistencia ese día figura como <strong>Feriado</strong> en el reporte, no como falta. Los feriados 2026 vienen precargados; agrega los de otros años aquí.</p>
+              <p class="muted small" style="margin:4px 0 0">Días no laborables: quien no registre asistencia ese día figura como <strong>Feriado</strong> en el reporte, no como falta.</p>
             </div>
           </div>
-          <div class="grid3 mt" style="align-items:end">
-            <div><label for="asist-fer-fecha">Fecha</label><input id="asist-fer-fecha" type="date" /></div>
-            <div><label for="asist-fer-nombre">Nombre del feriado *</label><input id="asist-fer-nombre" placeholder="Ej: Fiestas Patrias" /></div>
-            <div><button id="btn-asist-fer-add" class="btn btn-primary" type="button">Agregar feriado</button></div>
-          </div>
-          <div id="asist-feriados-list" class="list mt"></div>
+          <button id="btn-asist-feriados" class="btn btn-primary btn-block mt" type="button">Revisar feriados</button>
+          <div id="asist-feriados-count" class="muted small mt"></div>
         </div>
         <div class="card" id="asist-reporte-card">
           <div class="detail-head" style="margin-bottom:0">
@@ -984,6 +978,67 @@
         <div class="actions-left"><button id="btn-asist-f-eliminar" class="btn btn-danger hidden" type="button">Eliminar registro</button></div>
         <button class="btn btn-light" type="button" data-asist-close>Cancelar</button>
         <button id="btn-asist-f-guardar" class="btn btn-primary" type="button">Guardar asistencia</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Calendario de feriados (flotante, se ajusta a su contenido) -->
+  <div id="feriados-modal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-fer-close></div>
+    <div class="modal-panel" style="width:min(460px,96vw)" role="dialog" aria-modal="true" aria-labelledby="feriados-modal-title">
+      <div class="modal-head">
+        <div class="modal-head-text">
+          <h3 id="feriados-modal-title" class="modal-title">Feriados</h3>
+          <p id="feriados-modal-sub" class="modal-subtitle">Pasa el mouse (o toca) una fecha resaltada para ver su detalle.</p>
+        </div>
+        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar">&ndash;</button>
+        <button type="button" class="btn-back" data-fer-close aria-label="Cerrar">&times; Cerrar</button>
+      </div>
+      <div class="modal-body">
+        <div class="cal-nav" style="justify-content:space-between">
+          <button type="button" class="btn btn-light btn-small" id="fer-prev" title="Mes anterior">&#9664;</button>
+          <span class="cal-month-label" id="fer-month-label">—</span>
+          <button type="button" class="btn btn-light btn-small" id="fer-next" title="Mes siguiente">&#9654;</button>
+        </div>
+        <div class="cal-grid-wrap"><div class="cal-grid" id="fer-cal-grid"></div></div>
+        <div id="fer-detalle" class="debt-alert ok hidden" style="margin-top:10px"></div>
+        <div id="fer-detalle-vacio" class="muted small" style="margin-top:10px;text-align:center">Sin feriados visibles en este mes.</div>
+        <div class="form-section mt" style="margin-bottom:0">
+          <div class="form-section-title">Agregar feriado</div>
+          <div class="grid2" style="align-items:end">
+            <div><label for="fer-fecha">Fecha</label><input id="fer-fecha" type="date" /></div>
+            <div><label for="fer-nombre">Nombre *</label><input id="fer-nombre" placeholder="Ej: Fiestas Patrias" /></div>
+          </div>
+          <div class="item-actions mt"><button id="btn-fer-add" class="btn btn-primary" type="button">Agregar feriado</button></div>
+        </div>
+      </div>
+      <div class="form-actions">
+        <div class="actions-left"><button id="btn-fer-del" class="btn btn-danger hidden" type="button">Eliminar feriado seleccionado</button></div>
+        <button class="btn btn-light" type="button" data-fer-close>Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Registro de empleados (flotante, se ajusta a su contenido) -->
+  <div id="empleados-modal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-emp-close></div>
+    <div class="modal-panel" style="width:min(760px,96vw)" role="dialog" aria-modal="true" aria-labelledby="empleados-modal-title">
+      <div class="modal-head">
+        <div class="modal-head-text">
+          <h3 id="empleados-modal-title" class="modal-title">Registro de empleados</h3>
+          <p id="empleados-modal-sub" class="modal-subtitle">Jornada, horario programado, DNI y dirección de cada empleado.</p>
+        </div>
+        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar">&ndash;</button>
+        <button type="button" class="btn-back" data-emp-close aria-label="Cerrar">&times; Cerrar</button>
+      </div>
+      <div class="modal-body">
+        <div class="item-actions" style="margin-top:0">
+          <button id="btn-asist-new-empleado" class="btn btn-primary" type="button">+ Nuevo empleado</button>
+        </div>
+        <div id="empleados-list" class="list mt"></div>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-light" type="button" data-emp-close>Cerrar</button>
       </div>
     </div>
   </div>
