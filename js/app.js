@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v169";
+  const APP_VERSION = "v170";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -638,7 +638,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       if (!q) return true;
       return `${e.cliente||""} ${e.direccion||""}`.toLowerCase().includes(q);
     });
-    const list = qs("#list") || qs("#route-list");
+    const list = qs("#list");
     const empty = qs("#route-empty");
     if (empty) {
       if (items.length === 0) {
@@ -884,7 +884,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
   }
 
   function renderDeudores() {
-    const q = ((qs("#f-deudor-q")?.value || qs("#search-deudores")?.value || "") || "").toLowerCase().trim();
+    const q = ((qs("#search-deudores")?.value || "") || "").toLowerCase().trim();
     const items = state.deudores.filter(d => !q || `${d.clienteNombre||""} ${d.idCliente||""} ${d.direccion||""}`.toLowerCase().includes(q));
     qs("#deudores-empty").classList.toggle("hidden", items.length !== 0);
     const can = state.puedeCobrarDeudas;
@@ -2287,7 +2287,6 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       const _ob = qs(".order-bar", box), _mp = qs("#app-modal .modal-panel");
       if (_ob && _mp) _mp.appendChild(_ob);
       openModal(`Ruta ${r.hoja || r.idRuta || ""} · ${r.fecha || ""}`, `${r.conductor || "Sin repartidor"} · ${ents.length} pedidos · ${finalizada ? "Finalizada (solo lectura al editar pedidos)" : "Editable"}`);
-      qs("#btn-admin-print-ruta", box)?.addEventListener("click", () => printRouteSheet(r, ents));
       qs("#btn-admin-print-ruta2", box)?.addEventListener("click", () => printRouteSheet(r, ents));
       const delRutaBtn = qs("#btn-admin-delete-ruta", box); if (delRutaBtn) delRutaBtn.classList.toggle("hidden", !state.session?.usuario?.esAdminMaestro);
       // Editar cabecera de la ruta ya creada (fecha / repartidor / hoja)
@@ -4092,10 +4091,6 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const adminLoad = qs("#btn-admin-load"); if (adminLoad) adminLoad.addEventListener("click", () => loadAdminSection());
     qs("#admin-fecha")?.addEventListener("change", () => loadAdminSection());
     qsa(".admin-nav-btn[data-admin-sec]").forEach(btn => btn.addEventListener("click", () => loadAdminSection(btn.getAttribute("data-admin-sec"))));
-    const adminDeudasBtn = qs("#btn-admin-deudas"); if (adminDeudasBtn) adminDeudasBtn.addEventListener("click", () => loadAdminSection("deudas"));
-    const adminMovsBtn = qs("#btn-admin-movs"); if (adminMovsBtn) adminMovsBtn.addEventListener("click", () => loadAdminSection("deudas"));
-    const adminUsersBtn = qs("#btn-admin-users"); if (adminUsersBtn) adminUsersBtn.addEventListener("click", () => loadAdminSection("usuarios"));
-    const adminClientesBtn = qs("#btn-admin-clientes"); if (adminClientesBtn) adminClientesBtn.addEventListener("click", () => loadAdminSection("clientes"));
     const adminBuscarCli = qs("#btn-admin-buscar-cliente"); if (adminBuscarCli) adminBuscarCli.addEventListener("click", () => loadAdminClientes());
     const btnNewCliente = qs("#btn-admin-new-cliente"); if (btnNewCliente) btnNewCliente.addEventListener("click", openNewClienteForm);
     const btnNewUsuario = qs("#btn-admin-new-user"); if (btnNewUsuario) btnNewUsuario.addEventListener("click", openNewUsuarioForm);
@@ -4415,7 +4410,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const routeDate = qs("#route-date"); if (routeDate) { routeDate.value = state.routeDate || savedRouteDateLS() || todayISO(); routeDate.addEventListener("change", async () => { state.routeDate = routeDate.value || todayISO(); await loadRoute({ fecha: state.routeDate, idRuta: null, forceToday: false }); }); }
     const btnRouteToday = qs("#btn-route-today"); if (btnRouteToday) btnRouteToday.addEventListener("click", async () => { const t=todayISO(); const de=qs("#route-date"); if(de) de.value=t; state.routeDate=t; await loadRoute({ fecha:t, idRuta:null, forceToday:true }); });
     const btnRouteLoadDate = qs("#btn-route-load-date"); if (btnRouteLoadDate) btnRouteLoadDate.addEventListener("click", async () => { const d=qs("#route-date")?.value || todayISO(); state.routeDate=d; await loadRoute({ fecha:d, idRuta:null }); });
-    const sd=qs("#search-deudores"); if(sd) sd.addEventListener("input", renderDeudores); const fd=qs("#f-deudor-q"); if(fd) fd.addEventListener("input", renderDeudores);
+    const sd=qs("#search-deudores"); if(sd) sd.addEventListener("input", renderDeudores);
     const searchEl = qs("#search"); if (searchEl) searchEl.addEventListener("input", renderList);
     const fq = qs("#f-q"); if (fq) fq.addEventListener("input", renderList);
     const fe = qs("#f-estado"); if (fe) fe.addEventListener("change", renderList);

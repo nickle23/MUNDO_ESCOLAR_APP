@@ -1410,7 +1410,7 @@ export async function adminBackupCrear(params) {
   return { ok: true, creado: { archivo: creado.archivo, mb: creado.mb, bytes: creado.bytes }, ...listarBackups() };
 }
 
-// Resuelve un archivo de respaldo del servidor (JSON o .bak nativo) para descargarlo; valida auth y sanitiza el nombre
+// Resuelve un archivo de respaldo JSON del servidor para descargarlo; valida auth y sanitiza el nombre
 export async function adminBackupArchivo(params) {
   const user = await requireAuth(params);
   requireAdmin(user);
