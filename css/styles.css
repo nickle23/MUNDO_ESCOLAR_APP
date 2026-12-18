@@ -819,3 +819,17 @@ body:has(#view-login:not(.hidden)) #view-login .card { border-top: 3px solid var
   .view:not(.hidden), .admin-section:not(.hidden), .route-section:not(.hidden) { animation: none !important; }
   .btn:active:not(:disabled) { transform: none; }
 }
+
+/* ===== Revision final v186: lectura comoda en movil, textos largos que nunca desbordan y toques mas generosos ===== */
+* { -webkit-tap-highlight-color: transparent; }
+.item-name, .item-addr, .admin-table td, .card p, .meta { overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  /* 16px en campos: iOS/Android ya no hacen zoom automatico al tocar un campo y el texto se lee mejor */
+  input, select, textarea { font-size: 16px; }
+  .admin-nav-btn, .route-nav-btn { min-height: 42px; }
+  .admin-table td .item-actions .btn { min-height: 36px; font-size: 12px; padding: 6px 10px; }
+}
+@media (max-height: 420px) and (orientation: landscape) {
+  .modal-panel { max-height: 96dvh; }
+  #view-login:not(.hidden) { padding-top: 8px; }
+}

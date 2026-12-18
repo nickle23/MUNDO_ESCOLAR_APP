@@ -21,8 +21,9 @@ export async function crearDeudaTx(tx, { idCliente, clienteNombre, monto, vencim
    .input('venc', sql.Date, vencimiento ? new Date(vencimiento) : null)
    .input('obs', sql.NVarChar(sql.MAX), observacion || null)
    .input('creadoPor', sql.NVarChar(150), creadoPor || null);
-  await r.query(`INSERT INTO dbo.DEUDAS (ID_DEUDA,ID_CLIENTE,CLIENTE_NOMBRE,FECHA_ORIGEN,ID_RUTA_ORIGEN,ID_ENTREGA_ORIGEN,MONTO_ORIGINAL,SALDO_PENDIENTE,FECHA_VENCIMIENTO,ESTADO,OBSERVACION,CREADO_POR)
-    VALUES (@id,@idCliente,@clienteNombre,@fechaOrigen,@idRuta,@idEntrega,@monto,@monto,@venc,'PENDIENTE',@obs,@creadoPor)`);
+  // CREADO_EN/ACTUALIZADO_EN en UTC real: son instantes que se muestran en pantalla (estado de cuenta) y la BD del VPS esta en hora de Europa
+  await r.query(`INSERT INTO dbo.DEUDAS (ID_DEUDA,ID_CLIENTE,CLIENTE_NOMBRE,FECHA_ORIGEN,ID_RUTA_ORIGEN,ID_ENTREGA_ORIGEN,MONTO_ORIGINAL,SALDO_PENDIENTE,FECHA_VENCIMIENTO,ESTADO,OBSERVACION,CREADO_POR,CREADO_EN,ACTUALIZADO_EN)
+    VALUES (@id,@idCliente,@clienteNombre,@fechaOrigen,@idRuta,@idEntrega,@monto,@monto,@venc,'PENDIENTE',@obs,@creadoPor,SYSUTCDATETIME(),SYSUTCDATETIME())`);
   return id;
 }
 
@@ -371,7 +372,7 @@ export async function aplicarAbonosDeudaTx(tx, idCliente, clienteNombre, cobros,
     const nuevoEstado = nuevoSaldo <= 0.009 ? 'PAGADA' : 'PARCIAL';
     const u = new sql.Request(tx);
     u.input('id', sql.NVarChar(100), id).input('saldo', sql.Decimal(12,2), nuevoSaldo).input('est', sql.NVarChar(30), nuevoEstado);
-    await u.query(`UPDATE dbo.DEUDAS SET SALDO_PENDIENTE=@saldo, ESTADO=@est, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_DEUDA=@id`);
+    await u.query(`UPDATE dbo.DEUDAS SET SALDO_PENDIENTE=@saldo, ESTADO=@est, ACTUALIZADO_EN=SYSUTCDATETIME() WHERE ID_DEUDA=@id`);
     detalle.push({ idDeuda: id, monto: abono, saldoRestante: nuevoSaldo, estado: nuevoEstado });
   }
 
