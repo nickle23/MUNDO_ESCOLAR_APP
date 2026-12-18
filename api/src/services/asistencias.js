@@ -41,8 +41,44 @@ function mapEmpleado(r) {
   return {
     idEmpleado: r.ID_EMPLEADO, nombre: r.NOMBRE || '', cargo: r.CARGO || '', jornada: r.JORNADA || '', dni: r.DNI || '', direccion: r.DIRECCION || '',
     horaEntradaProg: r.HORA_ENTRADA_PROG || '', horaSalidaProg: r.HORA_SALIDA_PROG || '',
+    horasJornada: r.HORAS_JORNADA != null ? Number(r.HORAS_JORNADA) : null,
     telefono: r.TELEFONO || '', activo: !!r.ACTIVO, notas: r.NOTAS || ''
   };
+}
+
+function minutosTurno(reg) {
+  const ing = minsDe(reg.horaIngreso), sal = minsDe(reg.horaSalida);
+  if (ing == null || sal == null) return { bruto: null, breakMin: null, neto: null };
+  let bruto = sal - ing; if (bruto < 0) bruto += 1440; // turno que cruza medianoche
+  const b1 = minsDe(reg.horaInicioBreak), b2 = minsDe(reg.horaFinBreak);
+  const breakMin = (b1 != null && b2 != null) ? Math.max(0, b2 - b1) : 0;
+  return { bruto, breakMin, neto: Math.max(0, bruto - breakMin) };
+}
+
+function minutosEsperados(empLike) {
+  const hj = Number(empLike?.horasJornada ?? empLike?.HORAS_JORNADA);
+  if (Number.isFinite(hj) && hj > 0) return Math.round(hj * 60);
+  const pe = minsDe(empLike?.horaEntradaProg ?? empLike?.HORA_ENTRADA_PROG), ps = minsDe(empLike?.horaSalidaProg ?? empLike?.HORA_SALIDA_PROG);
+  if (pe != null && ps != null) { let d = ps - pe; if (d < 0) d += 1440; if (d > 0) return d; }
+  return 480; // jornada por defecto: 8 horas
+}
+
+function saldoRegistro(reg, empLike, esFeriado = false) {
+  const just = !!reg.justificada;
+  if (reg.estado === 'FALTA') {
+    if (just) return { netos: 0, esperados: 0, saldo: 0 };
+    const esp = minutosEsperados(empLike);
+    return { netos: 0, esperados: esp, saldo: -esp };
+  }
+  if (reg.estado === 'FERIADO' || reg.estado === 'DESCANSO') {
+    const m = minutosTurno(reg);
+    if (m.neto == null) return { netos: 0, esperados: 0, saldo: 0 };
+    return { netos: m.neto, esperados: 0, saldo: m.neto };
+  }
+  const m = minutosTurno(reg);
+  if (m.neto == null) return { netos: null, esperados: null, saldo: null, bruto: m.bruto, breakMin: m.breakMin };
+  const esp = esFeriado ? 0 : minutosEsperados(empLike);
+  return { netos: m.neto, esperados: esp, saldo: m.neto - esp, bruto: m.bruto, breakMin: m.breakMin };
 }
 
 const TOLERANCIA_MIN = 10; // minutos de tolerancia sobre la hora de entrada programada antes de contar tardanza
@@ -57,13 +93,22 @@ function estadoCalculado(reg, horaEntradaProg) {
 
 function mapRegistro(r) {
   const fecha = toDateStr(r.FECHA);
-  return {
+  const base = {
     idRegistro: r.ID_REGISTRO || null, idEmpleado: r.ID_EMPLEADO, nombre: r.NOMBRE || '', cargo: r.CARGO || '', jornada: r.JORNADA || '', activo: r.ACTIVO === undefined ? true : !!r.ACTIVO,
-    dni: r.DNI || '', direccion: r.DIRECCION || '', horaEntradaProg: r.HORA_ENTRADA_PROG || '',
+    dni: r.DNI || '', direccion: r.DIRECCION || '', horaEntradaProg: r.HORA_ENTRADA_PROG || '', horaSalidaProg: r.HORA_SALIDA_PROG || '',
+    horasJornada: r.HORAS_JORNADA != null ? Number(r.HORAS_JORNADA) : null,
     fecha, dia: diaSemana(fecha), estado: r.ID_REGISTRO ? (r.ESTADO || 'PRESENTE') : (r.ESTADO || ''), esFaltaGenerada: !!r.FALTA_GENERADA,
     horaIngreso: r.HORA_INGRESO || '', horaInicioBreak: r.HORA_INICIO_BREAK || '', horaFinBreak: r.HORA_FIN_BREAK || '', horaSalida: r.HORA_SALIDA || '',
+    justificada: !!r.JUSTIFICADA, justificacion: r.JUSTIFICACION || '',
     observacion: r.OBSERVACION || ''
   };
+  const saldo = saldoRegistro(base, base, !!r.ES_FERIADO);
+  base.minutosBrutos = saldo.bruto ?? null;
+  base.minutosBreak = saldo.breakMin ?? null;
+  base.minutosTrabajados = saldo.netos;
+  base.minutosEsperados = saldo.esperados;
+  base.saldoMinutos = saldo.saldo;
+  return base;
 }
 
 async function nextEmpleadoId(pool) {
@@ -75,7 +120,10 @@ async function nextEmpleadoId(pool) {
 
 function validarHorasReg(reg) {
   if (reg.horaInicioBreak && reg.horaFinBreak && reg.horaFinBreak < reg.horaInicioBreak) throw new Error('La hora de fin de break no puede ser anterior a la hora de inicio de break.');
-  if (reg.horaIngreso && reg.horaSalida && reg.horaSalida < reg.horaIngreso) throw new Error('La hora de salida no puede ser anterior a la hora de ingreso.');
+  if (reg.horaIngreso && reg.horaSalida) {
+    let bruto = minsDe(reg.horaSalida) - minsDe(reg.horaIngreso); if (bruto < 0) bruto += 1440; // turno nocturno que cruza medianoche
+    if (bruto <= 0 || bruto > 18 * 60) throw new Error('El turno (ingreso a salida) no puede superar 18 horas: revisa las horas marcadas.');
+  }
 }
 
 export async function asistenciasEmpleados(params) {
@@ -105,6 +153,12 @@ export async function asistenciasGuardarEmpleado(params) {
   const horaSalidaProg = horaVal(emp.horaSalidaProg, 'hora de salida programada');
   const telefono = cleanStr(emp.telefono, 50);
   const notas = cleanStr(emp.notas, 500);
+  let horasJornada = null;
+  if (emp.horasJornada !== undefined && emp.horasJornada !== null && String(emp.horasJornada).trim() !== '') {
+    const hj = round2(toNum(emp.horasJornada));
+    if (!(hj > 0 && hj <= 16)) throw new Error('Las horas por día (jornada) deben estar entre 0.5 y 16.');
+    horasJornada = hj;
+  }
   const activo = emp.activo === false || String(emp.activo) === '0' ? 0 : 1;
   if (!idEmpleado) idEmpleado = await nextEmpleadoId(pool);
   const ex = await pool.request().input('id', sql.NVarChar(50), idEmpleado).query('SELECT TOP 1 ID_EMPLEADO FROM dbo.EMPLEADOS_ASISTENCIA WHERE ID_EMPLEADO=@id');
@@ -113,11 +167,11 @@ export async function asistenciasGuardarEmpleado(params) {
     .input('cargo', sql.NVarChar(150), cargo || null).input('jornada', sql.NVarChar(100), jornada)
     .input('hep', sql.NVarChar(11), horaEntradaProg).input('hsp', sql.NVarChar(11), horaSalidaProg)
     .input('tel', sql.NVarChar(50), telefono || null).input('activo', sql.Bit, activo).input('notas', sql.NVarChar(500), notas || null)
-    .input('dni', sql.NVarChar(15), dni).input('dir', sql.NVarChar(300), direccion);
+    .input('dni', sql.NVarChar(15), dni).input('dir', sql.NVarChar(300), direccion).input('hj', sql.Decimal(6, 2), horasJornada);
   if (ex.recordset[0]) {
-    await req.query('UPDATE dbo.EMPLEADOS_ASISTENCIA SET NOMBRE=@nombre, CARGO=@cargo, JORNADA=@jornada, HORA_ENTRADA_PROG=@hep, HORA_SALIDA_PROG=@hsp, TELEFONO=@tel, ACTIVO=@activo, NOTAS=@notas, DNI=@dni, DIRECCION=@dir, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_EMPLEADO=@id');
+    await req.query('UPDATE dbo.EMPLEADOS_ASISTENCIA SET NOMBRE=@nombre, CARGO=@cargo, JORNADA=@jornada, HORA_ENTRADA_PROG=@hep, HORA_SALIDA_PROG=@hsp, HORAS_JORNADA=@hj, TELEFONO=@tel, ACTIVO=@activo, NOTAS=@notas, DNI=@dni, DIRECCION=@dir, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_EMPLEADO=@id');
   } else {
-    await req.query('INSERT INTO dbo.EMPLEADOS_ASISTENCIA (ID_EMPLEADO,NOMBRE,CARGO,JORNADA,HORA_ENTRADA_PROG,HORA_SALIDA_PROG,TELEFONO,ACTIVO,NOTAS,DNI,DIRECCION) VALUES (@id,@nombre,@cargo,@jornada,@hep,@hsp,@tel,@activo,@notas,@dni,@dir)');
+    await req.query('INSERT INTO dbo.EMPLEADOS_ASISTENCIA (ID_EMPLEADO,NOMBRE,CARGO,JORNADA,HORA_ENTRADA_PROG,HORA_SALIDA_PROG,HORAS_JORNADA,TELEFONO,ACTIVO,NOTAS,DNI,DIRECCION) VALUES (@id,@nombre,@cargo,@jornada,@hep,@hsp,@hj,@tel,@activo,@notas,@dni,@dir)');
   }
   return { ok: true, idEmpleado };
 }
@@ -142,8 +196,8 @@ export async function asistenciasDia(params) {
   await assertPuedeAsistencias(pool, user);
   const fecha = fechaValida(params.fecha || todayISO());
   const r = await pool.request().input('fecha', sql.Date, fecha).query(`
-    SELECT e.ID_EMPLEADO, e.NOMBRE, e.CARGO, e.JORNADA, e.HORA_ENTRADA_PROG, e.HORA_SALIDA_PROG, e.TELEFONO, e.ACTIVO, e.NOTAS, e.DNI, e.DIRECCION,
-           a.ID_REGISTRO, a.FECHA, a.HORA_INGRESO, a.HORA_INICIO_BREAK, a.HORA_FIN_BREAK, a.HORA_SALIDA, a.ESTADO, a.OBSERVACION
+    SELECT e.ID_EMPLEADO, e.NOMBRE, e.CARGO, e.JORNADA, e.HORA_ENTRADA_PROG, e.HORA_SALIDA_PROG, e.HORAS_JORNADA, e.TELEFONO, e.ACTIVO, e.NOTAS, e.DNI, e.DIRECCION,
+           a.ID_REGISTRO, a.FECHA, a.HORA_INGRESO, a.HORA_INICIO_BREAK, a.HORA_FIN_BREAK, a.HORA_SALIDA, a.ESTADO, a.JUSTIFICADA, a.JUSTIFICACION, a.OBSERVACION
     FROM dbo.EMPLEADOS_ASISTENCIA e
     LEFT JOIN dbo.REGISTROS_ASISTENCIA a ON a.ID_EMPLEADO = e.ID_EMPLEADO AND a.FECHA = @fecha
     ORDER BY e.ACTIVO DESC, e.NOMBRE ASC`);
@@ -162,6 +216,9 @@ export async function asistenciasGuardarDia(params) {
   const preparados = items.map(it => {
     const estadoManual = cleanStr(it.estado, 20).toUpperCase();
     if (estadoManual && !['PRESENTE', 'TARDANZA', ...ESTADOS_MANUALES].includes(estadoManual)) throw new Error('Estado inválido: ' + estadoManual + '. Usa Presente/Tardanza automáticos, Falta, Feriado o Descanso.');
+    const justificadaIn = it.justificada === true || it.justificada === 1 || String(it.justificada) === '1';
+    const justMotivo = cleanStr(it.justificacion ?? it.motivoJustificacion, 300);
+    if (justificadaIn && !justMotivo) throw new Error('Indica el motivo de la justificación.');
     const reg = {
       idEmpleado: cleanStr(it.idEmpleado, 50),
       horaIngreso: horaVal(it.horaIngreso, 'hora de ingreso'),
@@ -169,7 +226,8 @@ export async function asistenciasGuardarDia(params) {
       horaFinBreak: horaVal(it.horaFinBreak, 'fin de break'),
       horaSalida: horaVal(it.horaSalida, 'hora de salida'),
       observacion: cleanStr(it.observacion, 500),
-      estadoManual: ESTADOS_MANUALES.includes(estadoManual) ? estadoManual : ''
+      estadoManual: ESTADOS_MANUALES.includes(estadoManual) ? estadoManual : '',
+      justificadaIn, justMotivo
     };
     if (!reg.idEmpleado) throw new Error('Falta el empleado en un registro del día.');
     if (reg.estadoManual) { reg.horaIngreso = null; reg.horaInicioBreak = null; reg.horaFinBreak = null; reg.horaSalida = null; }
@@ -184,9 +242,12 @@ export async function asistenciasGuardarDia(params) {
       const exE = await new sql.Request(tx).input('id', sql.NVarChar(50), reg.idEmpleado).query('SELECT TOP 1 ID_EMPLEADO, HORA_ENTRADA_PROG FROM dbo.EMPLEADOS_ASISTENCIA WHERE ID_EMPLEADO=@id');
       if (!exE.recordset[0]) throw new Error('El empleado ' + reg.idEmpleado + ' no existe.');
       reg.estado = estadoCalculado(reg, exE.recordset[0].HORA_ENTRADA_PROG || '');
+      const justifAplica = !!reg.justificadaIn && (reg.estado === 'FALTA' || reg.estado === 'TARDANZA');
+      reg.justificada = justifAplica ? 1 : 0;
+      reg.justificacion = justifAplica ? reg.justMotivo : null;
       const exR = await new sql.Request(tx).input('id', sql.NVarChar(50), reg.idEmpleado).input('fecha', sql.Date, fecha)
         .query('SELECT TOP 1 ID_REGISTRO FROM dbo.REGISTROS_ASISTENCIA WHERE ID_EMPLEADO=@id AND FECHA=@fecha');
-      const sinDatos = !reg.estadoManual && !reg.horaIngreso && !reg.horaInicioBreak && !reg.horaFinBreak && !reg.horaSalida && !reg.observacion;
+      const sinDatos = !reg.estadoManual && !reg.justificadaIn && !reg.horaIngreso && !reg.horaInicioBreak && !reg.horaFinBreak && !reg.horaSalida && !reg.observacion;
       if (sinDatos) {
         if (exR.recordset[0]) { await new sql.Request(tx).input('id', sql.NVarChar(50), reg.idEmpleado).input('fecha', sql.Date, fecha).query('DELETE FROM dbo.REGISTROS_ASISTENCIA WHERE ID_EMPLEADO=@id AND FECHA=@fecha'); eliminados++; }
         continue;
@@ -196,13 +257,14 @@ export async function asistenciasGuardarDia(params) {
         .input('hi', sql.NVarChar(11), reg.horaIngreso).input('hib', sql.NVarChar(11), reg.horaInicioBreak)
         .input('hfb', sql.NVarChar(11), reg.horaFinBreak).input('hs', sql.NVarChar(11), reg.horaSalida)
         .input('obs', sql.NVarChar(500), reg.observacion || null).input('usr', sql.NVarChar(150), user.nombre || user.id)
-        .input('estado', sql.NVarChar(20), reg.estado);
+        .input('estado', sql.NVarChar(20), reg.estado)
+        .input('jus', sql.Bit, reg.justificada).input('jusm', sql.NVarChar(300), reg.justificacion);
       if (exR.recordset[0]) {
-        await rq.query('UPDATE dbo.REGISTROS_ASISTENCIA SET HORA_INGRESO=@hi, HORA_INICIO_BREAK=@hib, HORA_FIN_BREAK=@hfb, HORA_SALIDA=@hs, ESTADO=@estado, OBSERVACION=@obs, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_EMPLEADO=@idEmp AND FECHA=@fecha');
+        await rq.query('UPDATE dbo.REGISTROS_ASISTENCIA SET HORA_INGRESO=@hi, HORA_INICIO_BREAK=@hib, HORA_FIN_BREAK=@hfb, HORA_SALIDA=@hs, ESTADO=@estado, JUSTIFICADA=@jus, JUSTIFICACION=@jusm, OBSERVACION=@obs, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_EMPLEADO=@idEmp AND FECHA=@fecha');
       } else {
         const idReg = 'ASI_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8).toUpperCase();
         rq.input('idReg', sql.NVarChar(100), idReg);
-        await rq.query('INSERT INTO dbo.REGISTROS_ASISTENCIA (ID_REGISTRO,ID_EMPLEADO,FECHA,HORA_INGRESO,HORA_INICIO_BREAK,HORA_FIN_BREAK,HORA_SALIDA,ESTADO,OBSERVACION,CREADO_POR) VALUES (@idReg,@idEmp,@fecha,@hi,@hib,@hfb,@hs,@estado,@obs,@usr)');
+        await rq.query('INSERT INTO dbo.REGISTROS_ASISTENCIA (ID_REGISTRO,ID_EMPLEADO,FECHA,HORA_INGRESO,HORA_INICIO_BREAK,HORA_FIN_BREAK,HORA_SALIDA,ESTADO,JUSTIFICADA,JUSTIFICACION,OBSERVACION,CREADO_POR) VALUES (@idReg,@idEmp,@fecha,@hi,@hib,@hfb,@hs,@estado,@jus,@jusm,@obs,@usr)');
       }
       guardados++;
     }
@@ -228,18 +290,25 @@ export async function asistenciasReporte(params) {
   const req = pool.request().input('desde', sql.Date, desde).input('hasta', sql.Date, hasta);
   if (idEmpleado) req.input('idEmp', sql.NVarChar(50), idEmpleado);
   const r = await req.query(`
-    SELECT a.ID_REGISTRO, a.ID_EMPLEADO, a.FECHA, a.HORA_INGRESO, a.HORA_INICIO_BREAK, a.HORA_FIN_BREAK, a.HORA_SALIDA, a.ESTADO, a.OBSERVACION,
-           e.NOMBRE, e.CARGO, e.JORNADA, e.DNI, e.DIRECCION, e.HORA_ENTRADA_PROG
+    SELECT a.ID_REGISTRO, a.ID_EMPLEADO, a.FECHA, a.HORA_INGRESO, a.HORA_INICIO_BREAK, a.HORA_FIN_BREAK, a.HORA_SALIDA, a.ESTADO, a.JUSTIFICADA, a.JUSTIFICACION, a.OBSERVACION,
+           e.NOMBRE, e.CARGO, e.JORNADA, e.DNI, e.DIRECCION, e.HORA_ENTRADA_PROG, e.HORA_SALIDA_PROG, e.HORAS_JORNADA
     FROM dbo.REGISTROS_ASISTENCIA a
     INNER JOIN dbo.EMPLEADOS_ASISTENCIA e ON e.ID_EMPLEADO = a.ID_EMPLEADO
     WHERE a.FECHA >= @desde AND a.FECHA <= @hasta${idEmpleado ? ' AND a.ID_EMPLEADO = @idEmp' : ''}
     ORDER BY a.FECHA ASC, CASE WHEN a.HORA_INGRESO IS NULL THEN 1 ELSE 0 END, a.HORA_INGRESO ASC, e.NOMBRE ASC`);
-  const reales = r.recordset.map(mapRegistro);
-  // Faltas/feriados generados: por cada empleado activo y cada dia del rango sin registro explicito
   const ferR = await pool.request().input('desde', sql.Date, desde).input('hasta', sql.Date, hasta)
     .query('SELECT FECHA, NOMBRE FROM dbo.FERIADOS_ASISTENCIA WHERE FECHA >= @desde AND FECHA <= @hasta');
   const feriadoPorFecha = {};
   for (const f of ferR.recordset) feriadoPorFecha[toDateStr(f.FECHA)] = f.NOMBRE || 'Feriado';
+  const reales = r.recordset.map(mapRegistro);
+  // En un feriado, lo trabajado cuenta completo como extras (esperado 0), no contra la jornada diaria
+  for (const reg of reales) {
+    if (feriadoPorFecha[reg.fecha] && (reg.estado === 'PRESENTE' || reg.estado === 'TARDANZA')) {
+      const s = saldoRegistro(reg, reg, true);
+      reg.minutosEsperados = s.esperados; reg.saldoMinutos = s.saldo;
+    }
+  }
+  // Faltas/feriados generados: por cada empleado activo y cada dia del rango sin registro explicito
   const empR = idEmpleado
     ? await pool.request().input('idEmp', sql.NVarChar(50), idEmpleado).query('SELECT * FROM dbo.EMPLEADOS_ASISTENCIA WHERE ID_EMPLEADO=@idEmp')
     : await pool.request().query('SELECT * FROM dbo.EMPLEADOS_ASISTENCIA WHERE ACTIVO=1 ORDER BY NOMBRE ASC');
@@ -254,9 +323,12 @@ export async function asistenciasReporte(params) {
         const esFeriado = !!feriadoPorFecha[f];
         generados.push({
           idRegistro: null, idEmpleado: emp.idEmpleado, nombre: emp.nombre, cargo: emp.cargo, jornada: emp.jornada, activo: true,
-          dni: emp.dni || '', direccion: emp.direccion || '', horaEntradaProg: emp.horaEntradaProg || '',
+          dni: emp.dni || '', direccion: emp.direccion || '', horaEntradaProg: emp.horaEntradaProg || '', horaSalidaProg: emp.horaSalidaProg || '', horasJornada: emp.horasJornada ?? null,
           fecha: f, dia: diaSemana(f), estado: esFeriado ? 'FERIADO' : 'FALTA', esFaltaGenerada: true,
           horaIngreso: '', horaInicioBreak: '', horaFinBreak: '', horaSalida: '',
+          justificada: false, justificacion: '',
+          minutosBrutos: 0, minutosBreak: 0, minutosTrabajados: 0,
+          minutosEsperados: esFeriado ? 0 : minutosEsperados(emp), saldoMinutos: esFeriado ? 0 : -minutosEsperados(emp),
           observacion: esFeriado ? ('Feriado: ' + feriadoPorFecha[f]) : 'Sin registro de asistencia'
         });
       }
@@ -268,7 +340,19 @@ export async function asistenciasReporte(params) {
     ((a.horaIngreso ? 0 : 1) - (b.horaIngreso ? 0 : 1)) ||
     (a.horaIngreso < b.horaIngreso ? -1 : a.horaIngreso > b.horaIngreso ? 1 : 0) ||
     String(a.nombre).localeCompare(String(b.nombre)));
-  return { ok: true, desde, hasta, total: registros.length, faltasGeneradas: generados.filter(x => x.estado === 'FALTA').length, feriadosGenerados: generados.filter(x => x.estado === 'FERIADO').length, registros };
+  // Resumen por empleado para calcular el pago: trabajadas, esperadas, extras y debe (incompletos aparte)
+  const resumenMap = new Map();
+  for (const reg of registros) {
+    if (!resumenMap.has(reg.idEmpleado)) resumenMap.set(reg.idEmpleado, { idEmpleado: reg.idEmpleado, nombre: reg.nombre, minNetos: 0, minEsperados: 0, minExtras: 0, minDebe: 0, saldo: 0, incompletos: 0 });
+    const s = resumenMap.get(reg.idEmpleado);
+    if (reg.minutosTrabajados == null || reg.saldoMinutos == null) { s.incompletos++; continue; }
+    s.minNetos += reg.minutosTrabajados;
+    s.minEsperados += reg.minutosEsperados || 0;
+    if (reg.saldoMinutos > 0) s.minExtras += reg.saldoMinutos; else if (reg.saldoMinutos < 0) s.minDebe += -reg.saldoMinutos;
+    s.saldo += reg.saldoMinutos;
+  }
+  const resumenPorEmpleado = [...resumenMap.values()].sort((a, b) => String(a.nombre).localeCompare(String(b.nombre)));
+  return { ok: true, desde, hasta, total: registros.length, faltasGeneradas: generados.filter(x => x.estado === 'FALTA').length, feriadosGenerados: generados.filter(x => x.estado === 'FERIADO').length, resumenPorEmpleado, registros };
 }
 
 export async function asistenciasFeriados(params) {

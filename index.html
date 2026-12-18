@@ -547,6 +547,7 @@
               <div><label for="adm-e-dni">DNI *</label><input id="adm-e-dni" inputmode="numeric" maxlength="8" placeholder="8 dígitos" /></div>
               <div><label for="adm-e-cargo">Cargo</label><input id="adm-e-cargo" placeholder="Ej: Repartidor, almacén…" /></div>
               <div><label for="adm-e-jornada">Jornada</label><select id="adm-e-jornada"><option value="Completa">Completa</option><option value="Media jornada">Media jornada</option><option value="Por turnos">Por turnos</option><option value="Otra">Otra</option></select></div>
+              <div><label for="adm-e-hj">Horas por día (jornada)</label><input id="adm-e-hj" type="number" step="0.5" min="0.5" max="16" inputmode="decimal" placeholder="Ej: 8" /></div>
               <div><label for="adm-e-hep">Hora de entrada programada</label><input id="adm-e-hep" type="time" /></div>
               <div><label for="adm-e-hsp">Hora de salida programada</label><input id="adm-e-hsp" type="time" /></div>
               <div><label for="adm-e-telefono">Teléfono</label><input id="adm-e-telefono" placeholder="Opcional" /></div>
@@ -972,6 +973,9 @@
             <div><label for="asist-f-hfb">Fin de break</label><input id="asist-f-hfb" type="time" /></div>
             <div><label for="asist-f-hs">Hora de salida</label><input id="asist-f-hs" type="time" /></div>
           </div>
+          <div class="mt"><label class="check check-field"><input id="asist-f-jus" type="checkbox" /> <span>Justificada (aplica a falta o tardanza)</span></label></div>
+          <div class="mt"><label for="asist-f-jusmotivo">Motivo de la justificación</label><input id="asist-f-jusmotivo" placeholder="Ej: cita médica, tráfico, emergencia familiar…" /></div>
+          <div id="asist-f-horas-hint" class="muted small mt"></div>
           <div class="mt"><label for="asist-f-obs">Observación</label><input id="asist-f-obs" placeholder="Opcional" /></div>
           <div id="asist-f-msg" class="msg"></div>
         </div>

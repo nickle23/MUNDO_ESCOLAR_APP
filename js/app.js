@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v177";
+  const APP_VERSION = "v178";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -3047,7 +3047,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     box.innerHTML = _asistEmpleados.map(e => `
       <div class="item">
         <div class="item-head"><div><div class="item-name">${esc(e.nombre)} ${e.activo ? "" : '<span class="muted small">(INACTIVO)</span>'}</div>
-        <div class="item-addr">ID: ${esc(e.idEmpleado)} · DNI: <strong>${esc(e.dni || "-")}</strong>${e.cargo ? ` · ${esc(e.cargo)}` : ""} · Jornada: <strong>${esc(e.jornada || "-")}</strong>${(e.horaEntradaProg || e.horaSalidaProg) ? ` · Programado: ${esc(e.horaEntradaProg || "--:--")} – ${esc(e.horaSalidaProg || "--:--")}` : ""}${e.direccion ? ` · ${esc(e.direccion)}` : ""}${e.telefono ? ` · Tel: ${esc(e.telefono)}` : ""}</div></div>
+        <div class="item-addr">ID: ${esc(e.idEmpleado)} · DNI: <strong>${esc(e.dni || "-")}</strong>${e.cargo ? ` · ${esc(e.cargo)}` : ""} · Jornada: <strong>${esc(e.jornada || "-")}</strong>${e.horasJornada ? ` · <strong>${esc(e.horasJornada)} h/día</strong>` : ""}${(e.horaEntradaProg || e.horaSalidaProg) ? ` · Programado: ${esc(e.horaEntradaProg || "--:--")} – ${esc(e.horaSalidaProg || "--:--")}` : ""}${e.direccion ? ` · ${esc(e.direccion)}` : ""}${e.telefono ? ` · Tel: ${esc(e.telefono)}` : ""}</div></div>
         <div class="item-actions"><button class="btn btn-light btn-small" data-edit-emp="${esc(e.idEmpleado)}">Editar</button><button class="btn btn-danger btn-small" data-del-emp="${esc(e.idEmpleado)}">Eliminar</button></div></div>
       </div>`).join("");
     qsa("[data-edit-emp]", box).forEach(b => b.addEventListener("click", () => {
@@ -3058,6 +3058,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       const j = qs("#adm-e-jornada"); if (j) j.value = e.jornada || "Completa";
       const hep = qs("#adm-e-hep"); if (hep) hep.value = e.horaEntradaProg || "";
       const hsp = qs("#adm-e-hsp"); if (hsp) hsp.value = e.horaSalidaProg || "";
+      const hjEl = qs("#adm-e-hj"); if (hjEl) hjEl.value = e.horasJornada ?? "";
       qs("#adm-e-telefono").value = e.telefono || ""; qs("#adm-e-activo").value = e.activo ? "1" : "0"; qs("#adm-e-notas").value = e.notas || "";
       openFormModal("empleado", { title: "Editar empleado", subtitle: `${e.nombre || e.idEmpleado} · ID ${e.idEmpleado}` });
     }));
@@ -3077,10 +3078,26 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
 
   let _asistDiaRegs = [];
   let _asistFeriadoDia = null;
-  function asistEstadoBadge(estado) {
+  function asistEstadoBadge(estado, justificada = false) {
     const map = { PRESENTE: ['st-PAGADO', 'Presente'], TARDANZA: ['st-PARCIAL', 'Tardanza'], FALTA: ['st-RECHAZADO', 'Falta'], FERIADO: ['st-REPROGRAMADO', 'Feriado'], DESCANSO: ['st-PENDIENTE', 'Descanso'] };
-    const m = map[String(estado || '').toUpperCase()];
-    return m ? `<span class="badge ${m[0]}">${m[1]}</span>` : '';
+    const key = String(estado || '').toUpperCase();
+    const m = map[key];
+    if (!m) return '';
+    let txt = m[1];
+    let cls = m[0];
+    if (justificada && key === 'FALTA') { txt = 'Falta justificada'; cls = 'st-REPROGRAMADO'; }
+    if (justificada && key === 'TARDANZA') txt = 'Tardanza justificada';
+    return `<span class="badge ${cls}">${txt}</span>`;
+  }
+  function fmtHoras(min) {
+    if (min == null || isNaN(min)) return '—';
+    const m = Math.abs(Math.round(min));
+    return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
+  }
+  function fmtSaldoHoras(min) {
+    if (min == null || isNaN(min)) return '—';
+    if (min === 0) return '0:00';
+    return `${min < 0 ? '−' : '+'}${fmtHoras(min)}`;
   }
 
   async function loadAsistDia() {
@@ -3095,9 +3112,10 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     if (banner) { banner.classList.toggle("hidden", !_asistFeriadoDia); banner.textContent = _asistFeriadoDia ? `Feriado: ${_asistFeriadoDia.nombre} — quien no registre asistencia figurará como Feriado en el reporte (no como falta).` : ""; }
     if (!_asistDiaRegs.length) { box.innerHTML = `<div class="empty card" style="margin:0">Aún no hay empleados registrados. Agrega el primero con el botón <strong>+ Nuevo empleado</strong>.</div>`; return; }
     box.innerHTML = _asistDiaRegs.map(r => {
-      const badge = r.idRegistro ? asistEstadoBadge(r.estado) : (_asistFeriadoDia ? asistEstadoBadge('FERIADO') : '<span class="badge st-PENDIENTE">Sin registrar</span>');
+      const badge = r.idRegistro ? asistEstadoBadge(r.estado, r.justificada) : (_asistFeriadoDia ? asistEstadoBadge('FERIADO') : '<span class="badge st-PENDIENTE">Sin registrar</span>');
+      const netasTxt = r.minutosTrabajados != null ? ` · Netas <strong>${fmtHoras(r.minutosTrabajados)}</strong>` : (r.idRegistro && r.estado !== 'FALTA' && r.estado !== 'FERIADO' && r.estado !== 'DESCANSO' ? ' · <span class="text-danger">Incompleto (falta ingreso o salida)</span>' : '');
       const resumen = r.idRegistro
-        ? `Ingreso <strong>${esc(r.horaIngreso || "—")}</strong> · Break ${esc(r.horaInicioBreak || "—")}–${esc(r.horaFinBreak || "—")} · Salida <strong>${esc(r.horaSalida || "—")}</strong>${r.observacion ? ` · ${esc(r.observacion)}` : ""}`
+        ? `Ingreso <strong>${esc(r.horaIngreso || "—")}</strong> · Break ${esc(r.horaInicioBreak || "—")}–${esc(r.horaFinBreak || "—")} · Salida <strong>${esc(r.horaSalida || "—")}</strong>${netasTxt}${r.observacion ? ` · ${esc(r.observacion)}` : ""}`
         : (_asistFeriadoDia ? "Dia feriado. Toca para registrar si trabajó." : "Toca para registrar su asistencia.");
       return `
       <div class="item asist-card" data-emp="${esc(r.idEmpleado)}" role="button" tabindex="0" style="cursor:pointer" title="Clic para registrar o editar la asistencia">
@@ -3120,21 +3138,42 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const sel = qs("#asist-f-estado"); const manual = ["FALTA", "FERIADO", "DESCANSO"].includes(sel?.value || "");
     ["asist-f-hi", "asist-f-hib", "asist-f-hfb", "asist-f-hs"].forEach(id => { const el = qs("#" + id); if (el) el.disabled = manual; });
     const hint = qs("#asist-f-estado-hint");
+    const mins = v => { if (!v) return null; const pp = String(v).split(":").map(Number); return (pp[0] || 0) * 60 + (pp[1] || 0); };
     if (hint) {
       if (manual) hint.textContent = `Estado ${sel.value}: no se registran horas para este día.`;
       else {
         const hi = qs("#asist-f-hi")?.value || "";
         const prog = _asistEdit?.horaEntradaProg || "";
-        const mins = v => { const pp = v.split(":").map(Number); return (pp[0] || 0) * 60 + (pp[1] || 0); };
         if (hi && prog) hint.textContent = mins(hi) > mins(prog) + 10 ? `Se guardará como: Tardanza (ingreso ${hi} supera en más de 10 min la entrada programada ${prog}).` : `Se guardará como: Presente.`;
         else if (hi) hint.textContent = "Se guardará como: Presente (sin horario programado).";
         else hint.textContent = "Automático: presente, o tardanza si el ingreso supera en más de 10 minutos la hora programada" + (prog ? ` (${prog})` : "") + ".";
       }
     }
+    const hh = qs("#asist-f-horas-hint");
+    if (hh) {
+      if (manual) { hh.textContent = sel.value === 'FALTA' ? "Sin horas trabajadas: el día cuenta como debe (salvo que esté justificada)." : "Sin horas trabajadas este día."; }
+      else {
+        const ing = mins(qs("#asist-f-hi")?.value), sal = mins(qs("#asist-f-hs")?.value);
+        const b1 = mins(qs("#asist-f-hib")?.value), b2 = mins(qs("#asist-f-hfb")?.value);
+        if (ing != null && sal != null) {
+          let bruto = sal - ing; if (bruto < 0) bruto += 1440;
+          const brk = (b1 != null && b2 != null) ? Math.max(0, b2 - b1) : 0;
+          const neto = Math.max(0, bruto - brk);
+          let esp = null;
+          const hj = Number(_asistEdit?.horasJornada);
+          const pe = mins(_asistEdit?.horaEntradaProg), ps = mins(_asistEdit?.horaSalidaProg);
+          if (Number.isFinite(hj) && hj > 0) esp = Math.round(hj * 60);
+          else if (pe != null && ps != null) { let d = ps - pe; if (d < 0) d += 1440; if (d > 0) esp = d; }
+          if (esp == null) esp = 480;
+          const saldo = neto - esp;
+          hh.textContent = `Trabajadas netas: ${fmtHoras(neto)} (bruto ${fmtHoras(bruto)}${brk ? ` − break ${fmtHoras(brk)}` : ""}) · Esperadas: ${fmtHoras(esp)} · Saldo: ${fmtSaldoHoras(saldo)}${saldo > 0 ? " (horas extras)" : saldo < 0 ? " (debe horas)" : " (exacto)"}.`;
+        } else hh.textContent = "Completa ingreso y salida para ver las horas trabajadas netas (se descuenta el break).";
+      }
+    }
   }
   function openAsistModal(reg) {
     const fecha = qs("#asist-fecha")?.value || todayISO();
-    _asistEdit = { idEmpleado: reg.idEmpleado, fecha, horaEntradaProg: reg.horaEntradaProg || "", idRegistro: reg.idRegistro || null };
+    _asistEdit = { idEmpleado: reg.idEmpleado, fecha, horaEntradaProg: reg.horaEntradaProg || "", horaSalidaProg: reg.horaSalidaProg || "", horasJornada: reg.horasJornada ?? null, idRegistro: reg.idRegistro || null };
     const t = qs("#asist-modal-title"); if (t) t.textContent = reg.nombre || "Asistencia";
     const s = qs("#asist-modal-sub"); if (s) s.textContent = `${reg.idRegistro ? "Editar asistencia" : "Registrar asistencia"} · ${reg.cargo || ""} · Jornada ${reg.jornada || "-"}${reg.dni ? " · DNI " + reg.dni : ""}`;
     const empTitle = qs("#asist-form-empleado"); if (empTitle) empTitle.textContent = `${reg.nombre || ""}${reg.horaEntradaProg ? ` · Entrada programada ${reg.horaEntradaProg}` : ""}`;
@@ -3143,6 +3182,8 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const est = qs("#asist-f-estado"); if (est) est.value = (reg.idRegistro && ["FALTA", "FERIADO", "DESCANSO"].includes(String(reg.estado || "").toUpperCase())) ? String(reg.estado).toUpperCase() : "";
     const setV = (id, v) => { const el = qs("#" + id); if (el) el.value = v || ""; };
     setV("asist-f-hi", reg.horaIngreso); setV("asist-f-hib", reg.horaInicioBreak); setV("asist-f-hfb", reg.horaFinBreak); setV("asist-f-hs", reg.horaSalida); setV("asist-f-obs", reg.observacion);
+    const jusEl = qs("#asist-f-jus"); if (jusEl) jusEl.checked = !!reg.justificada;
+    setV("asist-f-jusmotivo", reg.justificacion);
     const msgF = qs("#asist-f-msg"); if (msgF) { msgF.textContent = ""; msgF.className = "msg"; }
     const btnDel = qs("#btn-asist-f-eliminar"); if (btnDel) btnDel.classList.toggle("hidden", !reg.idRegistro);
     updateAsistEstadoUI();
@@ -3160,6 +3201,8 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       horaInicioBreak: manual ? "" : (qs("#asist-f-hib")?.value || ""),
       horaFinBreak: manual ? "" : (qs("#asist-f-hfb")?.value || ""),
       horaSalida: manual ? "" : (qs("#asist-f-hs")?.value || ""),
+      justificada: !!qs("#asist-f-jus")?.checked,
+      justificacion: (qs("#asist-f-jusmotivo")?.value || "").trim(),
       observacion: (qs("#asist-f-obs")?.value || "").trim()
     };
     try {
@@ -3198,8 +3241,9 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     if (info) info.textContent = regs.length ? `${regs.length} registro(s) del ${fmtFechaCorta(res.desde)} al ${fmtFechaCorta(res.hasta)}, ordenados por fecha y hora de ingreso.${res.faltasGeneradas ? ` Incluye ${res.faltasGeneradas} falta(s) generada(s) por días sin registro.` : ""}${res.feriadosGenerados ? ` ${res.feriadosGenerados} día(s) feriado.` : ""}` : "";
     if (!box) return;
     if (!regs.length) { box.innerHTML = `<div class="empty card" style="margin:0">Sin registros de asistencia en el rango elegido.</div>`; return; }
-    box.innerHTML = `<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Fecha</th><th>Día</th><th>Empleado</th><th>Jornada</th><th>Estado</th><th>Ingreso</th><th>Inicio break</th><th>Fin break</th><th>Salida</th><th>Observación</th></tr></thead><tbody>${
-      regs.map(r => `<tr><td><strong>${esc(fmtFechaCorta(r.fecha))}</strong></td><td>${esc(r.dia || "")}</td><td><strong>${esc(r.nombre)}</strong>${r.dni ? `<div class="muted small">DNI ${esc(r.dni)}</div>` : ""}${r.cargo ? `<div class="muted small">${esc(r.cargo)}</div>` : ""}</td><td>${esc(r.jornada || "-")}</td><td>${asistEstadoBadge(r.estado)}${r.esFaltaGenerada ? '<div class="muted small">Sin registro</div>' : ""}</td><td><strong>${esc(r.horaIngreso || "—")}</strong></td><td>${esc(r.horaInicioBreak || "—")}</td><td>${esc(r.horaFinBreak || "—")}</td><td><strong>${esc(r.horaSalida || "—")}</strong></td><td>${esc(r.observacion || "")}</td></tr>`).join("")
+    const resumenHtml = (Array.isArray(res?.resumenPorEmpleado) && res.resumenPorEmpleado.length) ? `<div class="cuadre-titulo">Resumen por empleado (base para el pago)</div><div class="admin-table-wrap" style="margin-bottom:12px"><table class="admin-table"><thead><tr><th>Empleado</th><th>Trabajadas</th><th>Esperadas</th><th>Extras</th><th>Debe</th><th>Saldo</th></tr></thead><tbody>${res.resumenPorEmpleado.map(s => `<tr><td><strong>${esc(s.nombre)}</strong></td><td><strong>${fmtHoras(s.minNetos)}</strong></td><td>${fmtHoras(s.minEsperados)}</td><td><span class="text-success"><strong>${s.minExtras ? '+' + fmtHoras(s.minExtras) : '—'}</strong></span></td><td><span class="text-danger"><strong>${s.minDebe ? '−' + fmtHoras(s.minDebe) : '—'}</strong></span></td><td><span class="${s.saldo > 0 ? 'text-success' : s.saldo < 0 ? 'text-danger' : ''}"><strong>${fmtSaldoHoras(s.saldo)}</strong></span>${s.incompletos ? `<div class="muted small">${s.incompletos} incompleto(s)</div>` : ""}</td></tr>`).join("")}</tbody></table></div>` : "";
+    box.innerHTML = resumenHtml + `<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Fecha</th><th>Día</th><th>Empleado</th><th>Jornada</th><th>Estado</th><th>Ingreso</th><th>Inicio break</th><th>Fin break</th><th>Salida</th><th>Trabajadas</th><th>Saldo</th><th>Observación</th></tr></thead><tbody>${
+      regs.map(r => `<tr><td><strong>${esc(fmtFechaCorta(r.fecha))}</strong></td><td>${esc(r.dia || "")}</td><td><strong>${esc(r.nombre)}</strong>${r.dni ? `<div class="muted small">DNI ${esc(r.dni)}</div>` : ""}${r.cargo ? `<div class="muted small">${esc(r.cargo)}</div>` : ""}</td><td>${esc(r.jornada || "-")}</td><td>${asistEstadoBadge(r.estado, r.justificada)}${r.esFaltaGenerada ? '<div class="muted small">Sin registro</div>' : ""}${r.justificacion ? `<div class="muted small">${esc(r.justificacion)}</div>` : ""}</td><td><strong>${esc(r.horaIngreso || "—")}</strong></td><td>${esc(r.horaInicioBreak || "—")}</td><td>${esc(r.horaFinBreak || "—")}</td><td><strong>${esc(r.horaSalida || "—")}</strong></td><td><strong>${fmtHoras(r.minutosTrabajados)}</strong></td><td><span class="${r.saldoMinutos > 0 ? 'text-success' : r.saldoMinutos < 0 ? 'text-danger' : ''}"><strong>${fmtSaldoHoras(r.saldoMinutos)}</strong></span></td><td>${esc(r.observacion || "")}</td></tr>`).join("")
     }</tbody></table></div>`;
   }
 
@@ -3284,7 +3328,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   }
 
   function resetEmpleadoForm() {
-    ["adm-e-id","adm-e-nombre","adm-e-cargo","adm-e-telefono","adm-e-notas","adm-e-hep","adm-e-hsp","adm-e-dni","adm-e-dir"].forEach(id => { const el = qs("#" + id); if (el) el.value = ""; });
+    ["adm-e-id","adm-e-nombre","adm-e-cargo","adm-e-telefono","adm-e-notas","adm-e-hep","adm-e-hsp","adm-e-dni","adm-e-dir","adm-e-hj"].forEach(id => { const el = qs("#" + id); if (el) el.value = ""; });
     const j = qs("#adm-e-jornada"); if (j) j.value = "Completa";
     const act = qs("#adm-e-activo"); if (act) act.value = "1";
   }
@@ -3304,6 +3348,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
           jornada: qs("#adm-e-jornada")?.value || "Completa",
           horaEntradaProg: qs("#adm-e-hep")?.value || "",
           horaSalidaProg: qs("#adm-e-hsp")?.value || "",
+          horasJornada: (qs("#adm-e-hj")?.value || "").trim(),
           telefono: qs("#adm-e-telefono").value.trim(),
           activo: qs("#adm-e-activo").value === "1",
           notas: qs("#adm-e-notas").value.trim()
@@ -3325,7 +3370,8 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       if (!regs.length) { toast("No hay registros para imprimir en ese rango.", 3500); return; }
       const empSel = qs("#asist-rep-empleado");
       const empNom = empSel?.selectedOptions?.[0]?.textContent || "Todos los empleados";
-      const rows = regs.map(r => `<tr><td><strong>${esc(fmtFechaCorta(r.fecha))}</strong></td><td>${esc(r.dia || "")}</td><td><strong>${esc(r.nombre)}</strong>${r.dni ? `<div class="sm">DNI ${esc(r.dni)}</div>` : ""}${r.cargo ? `<div class="sm">${esc(r.cargo)}</div>` : ""}</td><td>${esc(r.jornada || "-")}</td><td class="c"><strong>${esc(r.estado || "")}</strong></td><td class="c"><strong>${esc(r.horaIngreso || "—")}</strong></td><td class="c">${esc(r.horaInicioBreak || "—")}</td><td class="c">${esc(r.horaFinBreak || "—")}</td><td class="c"><strong>${esc(r.horaSalida || "—")}</strong></td><td>${esc(r.observacion || "")}</td></tr>`).join("");
+      const rows = regs.map(r => `<tr><td><strong>${esc(fmtFechaCorta(r.fecha))}</strong></td><td>${esc(r.dia || "")}</td><td><strong>${esc(r.nombre)}</strong>${r.dni ? `<div class="sm">DNI ${esc(r.dni)}</div>` : ""}${r.cargo ? `<div class="sm">${esc(r.cargo)}</div>` : ""}</td><td>${esc(r.jornada || "-")}</td><td class="c"><strong>${esc(r.estado || "")}${r.justificada ? " (justificada)" : ""}</strong></td><td class="c"><strong>${esc(r.horaIngreso || "—")}</strong></td><td class="c">${esc(r.horaInicioBreak || "—")}</td><td class="c">${esc(r.horaFinBreak || "—")}</td><td class="c"><strong>${esc(r.horaSalida || "—")}</strong></td><td class="c"><strong>${fmtHoras(r.minutosTrabajados)}</strong></td><td class="c"><strong>${fmtSaldoHoras(r.saldoMinutos)}</strong></td><td>${esc(r.observacion || "")}</td></tr>`).join("");
+      const resumenPrint = (Array.isArray(res.resumenPorEmpleado) && res.resumenPorEmpleado.length) ? `<h2 style="margin-top:12pt"><strong>RESUMEN POR EMPLEADO (base para el pago)</strong></h2><table><colgroup><col style="width:34%"><col style="width:14%"><col style="width:14%"><col style="width:13%"><col style="width:13%"><col style="width:12%"></colgroup><thead><tr><th>Empleado</th><th class="c">Trabajadas</th><th class="c">Esperadas</th><th class="c">Extras</th><th class="c">Debe</th><th class="c">Saldo</th></tr></thead><tbody>${res.resumenPorEmpleado.map(s => `<tr><td><strong>${esc(s.nombre)}</strong></td><td class="c"><strong>${fmtHoras(s.minNetos)}</strong></td><td class="c">${fmtHoras(s.minEsperados)}</td><td class="c">${s.minExtras ? '+' + fmtHoras(s.minExtras) : '—'}</td><td class="c">${s.minDebe ? '−' + fmtHoras(s.minDebe) : '—'}</td><td class="c"><strong>${fmtSaldoHoras(s.saldo)}</strong></td></tr>`).join("")}</tbody></table>` : "";
       const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Reporte de Asistencias</title>
         <style>
           @page { size: A4 landscape; margin: 10mm; }
@@ -3347,9 +3393,10 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         <h1>Mundo Escolar - Reporte de Asistencias</h1>
         <h2>Ordenado por fecha y hora de ingreso. Horas en horario de Trujillo (Perú).</h2>
         <div class="meta"><span><strong>Rango:</strong> ${esc(fmtFechaCorta(res.desde))} al ${esc(fmtFechaCorta(res.hasta))}</span><span><strong>Empleado:</strong> ${esc(empNom)}</span><span><strong>Registros:</strong> ${regs.length}</span><span><strong>Generado:</strong> ${esc(fmtFechaLocal(new Date().toISOString(), true))}</span></div>
-        <table><colgroup><col style="width:10%"><col style="width:9%"><col style="width:18%"><col style="width:10%"><col style="width:9%"><col style="width:8%"><col style="width:9%"><col style="width:9%"><col style="width:8%"><col style="width:10%"></colgroup>
-        <thead><tr><th>Fecha</th><th>Día</th><th>Empleado</th><th>Jornada</th><th>Estado</th><th class="c">Ingreso</th><th class="c">Inicio break</th><th class="c">Fin break</th><th class="c">Salida</th><th>Observación</th></tr></thead>
+        <table><colgroup><col style="width:9%"><col style="width:8%"><col style="width:15%"><col style="width:9%"><col style="width:9%"><col style="width:7%"><col style="width:8%"><col style="width:8%"><col style="width:7%"><col style="width:7%"><col style="width:7%"><col style="width:6%"></colgroup>
+        <thead><tr><th>Fecha</th><th>Día</th><th>Empleado</th><th>Jornada</th><th>Estado</th><th class="c">Ingreso</th><th class="c">Inicio break</th><th class="c">Fin break</th><th class="c">Salida</th><th class="c">Trabajadas</th><th class="c">Saldo</th><th>Observación</th></tr></thead>
         <tbody>${rows}</tbody></table>
+        ${resumenPrint}
         <div class="foot"><div><strong>Total de registros:</strong> ${regs.length}</div><div>Mundo Escolar · Control de Asistencias</div></div>
         </body></html>`;
       const w = window.open("", "_blank");
@@ -4461,7 +4508,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const btnAsistEliminarReg = qs("#btn-asist-f-eliminar"); if (btnAsistEliminarReg) btnAsistEliminarReg.addEventListener("click", deleteAsistModal);
     qsa("[data-asist-close]").forEach(el => el.addEventListener("click", closeAsistModal));
     const asistEstadoSel = qs("#asist-f-estado"); if (asistEstadoSel) asistEstadoSel.addEventListener("change", updateAsistEstadoUI);
-    const asistHiEl = qs("#asist-f-hi"); if (asistHiEl) asistHiEl.addEventListener("input", updateAsistEstadoUI);
+    ["asist-f-hi", "asist-f-hib", "asist-f-hfb", "asist-f-hs"].forEach(id => { const el = qs("#" + id); if (el) el.addEventListener("input", updateAsistEstadoUI); });
     const btnAsistFerAdd = qs("#btn-asist-fer-add"); if (btnAsistFerAdd) btnAsistFerAdd.addEventListener("click", guardarFeriadoUI);
     const btnAsistReporte = qs("#btn-asist-reporte"); if (btnAsistReporte) btnAsistReporte.addEventListener("click", () => loadAsistReporte().catch(e => toast(e.message || String(e), 4000)));
     const btnAsistPrint = qs("#btn-asist-print"); if (btnAsistPrint) btnAsistPrint.addEventListener("click", printAsistenciasReporte);
