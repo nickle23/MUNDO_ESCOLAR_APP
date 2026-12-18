@@ -1382,8 +1382,8 @@ export async function adminFinalizarRuta(params) {
 }
 
 // ===== ADMIN: RESPALDOS =====
-const BACKUP_TABLAS = ['CONFIG', 'USUARIOS', 'VENDEDORES', 'CLIENTES', 'INDICE_RUTAS', 'ENTREGAS', 'DEUDAS', 'MOVIMIENTOS', 'SESIONES_USUARIO', 'CARGA_AUTOVENTA', 'VENTAS_AUTOVENTA', 'EMPLEADOS_ASISTENCIA', 'REGISTROS_ASISTENCIA'];
-const BACKUP_ORDEN_BORRADO = ['REGISTROS_ASISTENCIA', 'EMPLEADOS_ASISTENCIA', 'VENTAS_AUTOVENTA', 'CARGA_AUTOVENTA', 'SESIONES_USUARIO', 'MOVIMIENTOS', 'DEUDAS', 'ENTREGAS', 'INDICE_RUTAS', 'CLIENTES', 'VENDEDORES', 'USUARIOS', 'CONFIG'];
+const BACKUP_TABLAS = ['CONFIG', 'USUARIOS', 'VENDEDORES', 'CLIENTES', 'INDICE_RUTAS', 'ENTREGAS', 'DEUDAS', 'MOVIMIENTOS', 'SESIONES_USUARIO', 'CARGA_AUTOVENTA', 'VENTAS_AUTOVENTA', 'EMPLEADOS_ASISTENCIA', 'REGISTROS_ASISTENCIA', 'FERIADOS_ASISTENCIA'];
+const BACKUP_ORDEN_BORRADO = ['REGISTROS_ASISTENCIA', 'EMPLEADOS_ASISTENCIA', 'FERIADOS_ASISTENCIA', 'VENTAS_AUTOVENTA', 'CARGA_AUTOVENTA', 'SESIONES_USUARIO', 'MOVIMIENTOS', 'DEUDAS', 'ENTREGAS', 'INDICE_RUTAS', 'CLIENTES', 'VENDEDORES', 'USUARIOS', 'CONFIG'];
 
 export async function adminBackup(params) {
   const user = await requireAuth(params);
@@ -1440,7 +1440,7 @@ export async function adminRestore(params) {
   // Se aceptan tablas extra (agregadas al sistema despues): entran al final del orden seguro y tambien se verifican.
   const tablasBackup = [...BACKUP_TABLAS, ...Object.keys(backup.tablas).filter(t => !BACKUP_TABLAS.includes(t))];
   // Compatibilidad: respaldos anteriores a la seccion Asistencias no traen sus dos tablas; se verifican tal cual vienen y luego se completan vacias
-  const tablasNuevasAsist = ['EMPLEADOS_ASISTENCIA', 'REGISTROS_ASISTENCIA'];
+  const tablasNuevasAsist = ['EMPLEADOS_ASISTENCIA', 'REGISTROS_ASISTENCIA', 'FERIADOS_ASISTENCIA'];
   for (const t of tablasBackup) if (!Array.isArray(backup.tablas[t]) && !tablasNuevasAsist.includes(t)) throw new Error('Respaldo incompleto: falta la tabla ' + t + '. No se restauró nada.');
   if (backup.checksumSha256 && backup.checksumSha256 !== checksumTablas(backup.tablas)) throw new Error('El checksum del respaldo no coincide: el archivo está dañado o fue modificado. No se restauró nada.');
   if (backup.conteos) for (const t of tablasBackup) if (Array.isArray(backup.tablas[t]) && Number(backup.conteos[t] ?? -1) !== backup.tablas[t].length) throw new Error('Los conteos del respaldo no calzan con su contenido. No se restauró nada.');

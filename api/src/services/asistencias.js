@@ -45,11 +45,22 @@ function mapEmpleado(r) {
   };
 }
 
+const TOLERANCIA_MIN = 10; // minutos de tolerancia sobre la hora de entrada programada antes de contar tardanza
+const ESTADOS_MANUALES = ['FALTA', 'FERIADO', 'DESCANSO'];
+function minsDe(hhmm) { if (!hhmm) return null; const p = String(hhmm).split(':').map(Number); return (p[0] || 0) * 60 + (p[1] || 0); }
+function estadoCalculado(reg, horaEntradaProg) {
+  if (ESTADOS_MANUALES.includes(reg.estadoManual)) return reg.estadoManual;
+  const ing = minsDe(reg.horaIngreso), prog = minsDe(horaEntradaProg);
+  if (ing != null && prog != null && ing > prog + TOLERANCIA_MIN) return 'TARDANZA';
+  return 'PRESENTE';
+}
+
 function mapRegistro(r) {
   const fecha = toDateStr(r.FECHA);
   return {
     idRegistro: r.ID_REGISTRO || null, idEmpleado: r.ID_EMPLEADO, nombre: r.NOMBRE || '', cargo: r.CARGO || '', jornada: r.JORNADA || '', activo: r.ACTIVO === undefined ? true : !!r.ACTIVO,
-    fecha, dia: diaSemana(fecha),
+    dni: r.DNI || '', direccion: r.DIRECCION || '', horaEntradaProg: r.HORA_ENTRADA_PROG || '',
+    fecha, dia: diaSemana(fecha), estado: r.ID_REGISTRO ? (r.ESTADO || 'PRESENTE') : (r.ESTADO || ''), esFaltaGenerada: !!r.FALTA_GENERADA,
     horaIngreso: r.HORA_INGRESO || '', horaInicioBreak: r.HORA_INICIO_BREAK || '', horaFinBreak: r.HORA_FIN_BREAK || '', horaSalida: r.HORA_SALIDA || '',
     observacion: r.OBSERVACION || ''
   };
@@ -131,12 +142,14 @@ export async function asistenciasDia(params) {
   await assertPuedeAsistencias(pool, user);
   const fecha = fechaValida(params.fecha || todayISO());
   const r = await pool.request().input('fecha', sql.Date, fecha).query(`
-    SELECT e.ID_EMPLEADO, e.NOMBRE, e.CARGO, e.JORNADA, e.HORA_ENTRADA_PROG, e.HORA_SALIDA_PROG, e.TELEFONO, e.ACTIVO, e.NOTAS,
-           a.ID_REGISTRO, a.FECHA, a.HORA_INGRESO, a.HORA_INICIO_BREAK, a.HORA_FIN_BREAK, a.HORA_SALIDA, a.OBSERVACION
+    SELECT e.ID_EMPLEADO, e.NOMBRE, e.CARGO, e.JORNADA, e.HORA_ENTRADA_PROG, e.HORA_SALIDA_PROG, e.TELEFONO, e.ACTIVO, e.NOTAS, e.DNI, e.DIRECCION,
+           a.ID_REGISTRO, a.FECHA, a.HORA_INGRESO, a.HORA_INICIO_BREAK, a.HORA_FIN_BREAK, a.HORA_SALIDA, a.ESTADO, a.OBSERVACION
     FROM dbo.EMPLEADOS_ASISTENCIA e
     LEFT JOIN dbo.REGISTROS_ASISTENCIA a ON a.ID_EMPLEADO = e.ID_EMPLEADO AND a.FECHA = @fecha
     ORDER BY e.ACTIVO DESC, e.NOMBRE ASC`);
-  return { ok: true, fecha, dia: diaSemana(fecha), registros: r.recordset.map(mapRegistro) };
+  const fer = await pool.request().input('fecha', sql.Date, fecha).query('SELECT FECHA, NOMBRE FROM dbo.FERIADOS_ASISTENCIA WHERE FECHA=@fecha');
+  const feriado = fer.recordset[0] ? { fecha: toDateStr(fer.recordset[0].FECHA), nombre: fer.recordset[0].NOMBRE || '' } : null;
+  return { ok: true, fecha, dia: diaSemana(fecha), feriado, registros: r.recordset.map(mapRegistro) };
 }
 
 export async function asistenciasGuardarDia(params) {
@@ -147,16 +160,20 @@ export async function asistenciasGuardarDia(params) {
   const items = Array.isArray(params.registros) ? params.registros : [];
   if (items.length > 500) throw new Error('Demasiados registros para guardar de una vez.');
   const preparados = items.map(it => {
+    const estadoManual = cleanStr(it.estado, 20).toUpperCase();
+    if (estadoManual && !['PRESENTE', 'TARDANZA', ...ESTADOS_MANUALES].includes(estadoManual)) throw new Error('Estado inválido: ' + estadoManual + '. Usa Presente/Tardanza automáticos, Falta, Feriado o Descanso.');
     const reg = {
       idEmpleado: cleanStr(it.idEmpleado, 50),
       horaIngreso: horaVal(it.horaIngreso, 'hora de ingreso'),
       horaInicioBreak: horaVal(it.horaInicioBreak, 'inicio de break'),
       horaFinBreak: horaVal(it.horaFinBreak, 'fin de break'),
       horaSalida: horaVal(it.horaSalida, 'hora de salida'),
-      observacion: cleanStr(it.observacion, 500)
+      observacion: cleanStr(it.observacion, 500),
+      estadoManual: ESTADOS_MANUALES.includes(estadoManual) ? estadoManual : ''
     };
     if (!reg.idEmpleado) throw new Error('Falta el empleado en un registro del día.');
-    validarHorasReg(reg);
+    if (reg.estadoManual) { reg.horaIngreso = null; reg.horaInicioBreak = null; reg.horaFinBreak = null; reg.horaSalida = null; }
+    else validarHorasReg(reg);
     return reg;
   });
   const tx = new sql.Transaction(pool);
@@ -164,11 +181,12 @@ export async function asistenciasGuardarDia(params) {
   let guardados = 0, eliminados = 0;
   try {
     for (const reg of preparados) {
-      const exE = await new sql.Request(tx).input('id', sql.NVarChar(50), reg.idEmpleado).query('SELECT TOP 1 ID_EMPLEADO FROM dbo.EMPLEADOS_ASISTENCIA WHERE ID_EMPLEADO=@id');
+      const exE = await new sql.Request(tx).input('id', sql.NVarChar(50), reg.idEmpleado).query('SELECT TOP 1 ID_EMPLEADO, HORA_ENTRADA_PROG FROM dbo.EMPLEADOS_ASISTENCIA WHERE ID_EMPLEADO=@id');
       if (!exE.recordset[0]) throw new Error('El empleado ' + reg.idEmpleado + ' no existe.');
+      reg.estado = estadoCalculado(reg, exE.recordset[0].HORA_ENTRADA_PROG || '');
       const exR = await new sql.Request(tx).input('id', sql.NVarChar(50), reg.idEmpleado).input('fecha', sql.Date, fecha)
         .query('SELECT TOP 1 ID_REGISTRO FROM dbo.REGISTROS_ASISTENCIA WHERE ID_EMPLEADO=@id AND FECHA=@fecha');
-      const sinDatos = !reg.horaIngreso && !reg.horaInicioBreak && !reg.horaFinBreak && !reg.horaSalida && !reg.observacion;
+      const sinDatos = !reg.estadoManual && !reg.horaIngreso && !reg.horaInicioBreak && !reg.horaFinBreak && !reg.horaSalida && !reg.observacion;
       if (sinDatos) {
         if (exR.recordset[0]) { await new sql.Request(tx).input('id', sql.NVarChar(50), reg.idEmpleado).input('fecha', sql.Date, fecha).query('DELETE FROM dbo.REGISTROS_ASISTENCIA WHERE ID_EMPLEADO=@id AND FECHA=@fecha'); eliminados++; }
         continue;
@@ -177,13 +195,14 @@ export async function asistenciasGuardarDia(params) {
         .input('idEmp', sql.NVarChar(50), reg.idEmpleado).input('fecha', sql.Date, fecha)
         .input('hi', sql.NVarChar(11), reg.horaIngreso).input('hib', sql.NVarChar(11), reg.horaInicioBreak)
         .input('hfb', sql.NVarChar(11), reg.horaFinBreak).input('hs', sql.NVarChar(11), reg.horaSalida)
-        .input('obs', sql.NVarChar(500), reg.observacion || null).input('usr', sql.NVarChar(150), user.nombre || user.id);
+        .input('obs', sql.NVarChar(500), reg.observacion || null).input('usr', sql.NVarChar(150), user.nombre || user.id)
+        .input('estado', sql.NVarChar(20), reg.estado);
       if (exR.recordset[0]) {
-        await rq.query('UPDATE dbo.REGISTROS_ASISTENCIA SET HORA_INGRESO=@hi, HORA_INICIO_BREAK=@hib, HORA_FIN_BREAK=@hfb, HORA_SALIDA=@hs, OBSERVACION=@obs, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_EMPLEADO=@idEmp AND FECHA=@fecha');
+        await rq.query('UPDATE dbo.REGISTROS_ASISTENCIA SET HORA_INGRESO=@hi, HORA_INICIO_BREAK=@hib, HORA_FIN_BREAK=@hfb, HORA_SALIDA=@hs, ESTADO=@estado, OBSERVACION=@obs, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_EMPLEADO=@idEmp AND FECHA=@fecha');
       } else {
         const idReg = 'ASI_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8).toUpperCase();
         rq.input('idReg', sql.NVarChar(100), idReg);
-        await rq.query('INSERT INTO dbo.REGISTROS_ASISTENCIA (ID_REGISTRO,ID_EMPLEADO,FECHA,HORA_INGRESO,HORA_INICIO_BREAK,HORA_FIN_BREAK,HORA_SALIDA,OBSERVACION,CREADO_POR) VALUES (@idReg,@idEmp,@fecha,@hi,@hib,@hfb,@hs,@obs,@usr)');
+        await rq.query('INSERT INTO dbo.REGISTROS_ASISTENCIA (ID_REGISTRO,ID_EMPLEADO,FECHA,HORA_INGRESO,HORA_INICIO_BREAK,HORA_FIN_BREAK,HORA_SALIDA,ESTADO,OBSERVACION,CREADO_POR) VALUES (@idReg,@idEmp,@fecha,@hi,@hib,@hfb,@hs,@estado,@obs,@usr)');
       }
       guardados++;
     }
@@ -203,15 +222,87 @@ export async function asistenciasReporte(params) {
   const hastaRaw = toDateStr(params.hasta || '');
   const hasta = /^\d{4}-\d{2}-\d{2}$/.test(hastaRaw) ? hastaRaw : desde;
   if (hasta < desde) throw new Error('La fecha hasta no puede ser anterior a la fecha desde.');
+  const diasRango = Math.round((Date.parse(hasta + 'T12:00:00Z') - Date.parse(desde + 'T12:00:00Z')) / 86400000) + 1;
+  if (diasRango > 366) throw new Error('El rango del reporte no puede superar 366 días. Acorta las fechas e inténtalo de nuevo.');
   const idEmpleado = cleanStr(params.idEmpleado, 50);
   const req = pool.request().input('desde', sql.Date, desde).input('hasta', sql.Date, hasta);
   if (idEmpleado) req.input('idEmp', sql.NVarChar(50), idEmpleado);
   const r = await req.query(`
-    SELECT a.ID_REGISTRO, a.ID_EMPLEADO, a.FECHA, a.HORA_INGRESO, a.HORA_INICIO_BREAK, a.HORA_FIN_BREAK, a.HORA_SALIDA, a.OBSERVACION,
-           e.NOMBRE, e.CARGO, e.JORNADA, e.DNI, e.DIRECCION
+    SELECT a.ID_REGISTRO, a.ID_EMPLEADO, a.FECHA, a.HORA_INGRESO, a.HORA_INICIO_BREAK, a.HORA_FIN_BREAK, a.HORA_SALIDA, a.ESTADO, a.OBSERVACION,
+           e.NOMBRE, e.CARGO, e.JORNADA, e.DNI, e.DIRECCION, e.HORA_ENTRADA_PROG
     FROM dbo.REGISTROS_ASISTENCIA a
     INNER JOIN dbo.EMPLEADOS_ASISTENCIA e ON e.ID_EMPLEADO = a.ID_EMPLEADO
     WHERE a.FECHA >= @desde AND a.FECHA <= @hasta${idEmpleado ? ' AND a.ID_EMPLEADO = @idEmp' : ''}
     ORDER BY a.FECHA ASC, CASE WHEN a.HORA_INGRESO IS NULL THEN 1 ELSE 0 END, a.HORA_INGRESO ASC, e.NOMBRE ASC`);
-  return { ok: true, desde, hasta, total: r.recordset.length, registros: r.recordset.map(mapRegistro) };
+  const reales = r.recordset.map(mapRegistro);
+  // Faltas/feriados generados: por cada empleado activo y cada dia del rango sin registro explicito
+  const ferR = await pool.request().input('desde', sql.Date, desde).input('hasta', sql.Date, hasta)
+    .query('SELECT FECHA, NOMBRE FROM dbo.FERIADOS_ASISTENCIA WHERE FECHA >= @desde AND FECHA <= @hasta');
+  const feriadoPorFecha = {};
+  for (const f of ferR.recordset) feriadoPorFecha[toDateStr(f.FECHA)] = f.NOMBRE || 'Feriado';
+  const empR = idEmpleado
+    ? await pool.request().input('idEmp', sql.NVarChar(50), idEmpleado).query('SELECT * FROM dbo.EMPLEADOS_ASISTENCIA WHERE ID_EMPLEADO=@idEmp')
+    : await pool.request().query('SELECT * FROM dbo.EMPLEADOS_ASISTENCIA WHERE ACTIVO=1 ORDER BY NOMBRE ASC');
+  const empleadosRep = empR.recordset.map(mapEmpleado);
+  const existentes = new Set(reales.map(x => x.idEmpleado + '|' + x.fecha));
+  const generados = [];
+  for (const emp of empleadosRep) {
+    const cursor = new Date(desde + 'T12:00:00Z');
+    for (let i = 0; i < diasRango; i++) {
+      const f = cursor.toISOString().slice(0, 10);
+      if (!existentes.has(emp.idEmpleado + '|' + f)) {
+        const esFeriado = !!feriadoPorFecha[f];
+        generados.push({
+          idRegistro: null, idEmpleado: emp.idEmpleado, nombre: emp.nombre, cargo: emp.cargo, jornada: emp.jornada, activo: true,
+          dni: emp.dni || '', direccion: emp.direccion || '', horaEntradaProg: emp.horaEntradaProg || '',
+          fecha: f, dia: diaSemana(f), estado: esFeriado ? 'FERIADO' : 'FALTA', esFaltaGenerada: true,
+          horaIngreso: '', horaInicioBreak: '', horaFinBreak: '', horaSalida: '',
+          observacion: esFeriado ? ('Feriado: ' + feriadoPorFecha[f]) : 'Sin registro de asistencia'
+        });
+      }
+      cursor.setUTCDate(cursor.getUTCDate() + 1);
+    }
+  }
+  const registros = [...reales, ...generados].sort((a, b) =>
+    a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 :
+    ((a.horaIngreso ? 0 : 1) - (b.horaIngreso ? 0 : 1)) ||
+    (a.horaIngreso < b.horaIngreso ? -1 : a.horaIngreso > b.horaIngreso ? 1 : 0) ||
+    String(a.nombre).localeCompare(String(b.nombre)));
+  return { ok: true, desde, hasta, total: registros.length, faltasGeneradas: generados.filter(x => x.estado === 'FALTA').length, feriadosGenerados: generados.filter(x => x.estado === 'FERIADO').length, registros };
+}
+
+export async function asistenciasFeriados(params) {
+  const user = await requireAuth(params);
+  const pool = await getPool();
+  await assertPuedeAsistencias(pool, user);
+  const r = await pool.request().query('SELECT FECHA, NOMBRE, OBSERVACION FROM dbo.FERIADOS_ASISTENCIA ORDER BY FECHA ASC');
+  return { ok: true, feriados: r.recordset.map(f => ({ fecha: toDateStr(f.FECHA), nombre: f.NOMBRE || '', observacion: f.OBSERVACION || '' })) };
+}
+
+export async function asistenciasGuardarFeriado(params) {
+  const user = await requireAuth(params);
+  const pool = await getPool();
+  await assertPuedeAsistencias(pool, user);
+  const fecha = fechaValida(params.fecha);
+  const nombre = cleanStr(params.nombre, 150);
+  if (!nombre) throw new Error('El nombre del feriado es obligatorio (ej.: Navidad).');
+  const observacion = cleanStr(params.observacion, 300);
+  const ex = await pool.request().input('fecha', sql.Date, fecha).query('SELECT TOP 1 FECHA FROM dbo.FERIADOS_ASISTENCIA WHERE FECHA=@fecha');
+  if (ex.recordset[0]) {
+    await pool.request().input('fecha', sql.Date, fecha).input('nombre', sql.NVarChar(150), nombre).input('obs', sql.NVarChar(300), observacion || null)
+      .query('UPDATE dbo.FERIADOS_ASISTENCIA SET NOMBRE=@nombre, OBSERVACION=@obs WHERE FECHA=@fecha');
+  } else {
+    await pool.request().input('fecha', sql.Date, fecha).input('nombre', sql.NVarChar(150), nombre).input('obs', sql.NVarChar(300), observacion || null)
+      .query('INSERT INTO dbo.FERIADOS_ASISTENCIA (FECHA,NOMBRE,OBSERVACION) VALUES (@fecha,@nombre,@obs)');
+  }
+  return { ok: true, fecha, nombre };
+}
+
+export async function asistenciasEliminarFeriado(params) {
+  const user = await requireAuth(params);
+  const pool = await getPool();
+  await assertPuedeAsistencias(pool, user);
+  const fecha = fechaValida(params.fecha);
+  await pool.request().input('fecha', sql.Date, fecha).query('DELETE FROM dbo.FERIADOS_ASISTENCIA WHERE FECHA=@fecha');
+  return { ok: true, fecha };
 }

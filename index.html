@@ -310,7 +310,7 @@
           <div class="detail-head" style="margin-bottom:0">
             <div style="flex:1;min-width:220px">
               <h3 style="margin:0">Control de asistencias</h3>
-              <p class="muted small" style="margin:4px 0 0">Registro diario por empleado: ingreso, break y salida. Completa las horas y pulsa Guardar día (dejar todo vacío borra el registro de ese empleado en la fecha).</p>
+              <p class="muted small" style="margin:4px 0 0">Toca un empleado para registrar o editar su asistencia del día (ingreso, break y salida). El estado se calcula solo: presente o tardanza según su horario programado; también puedes marcar falta, feriado o descanso.</p>
             </div>
           </div>
           <div id="asist-msg" class="msg"></div>
@@ -318,8 +318,8 @@
             <div><label for="asist-fecha">Fecha</label><input id="asist-fecha" type="date" /></div>
             <div><span class="label">Día</span><div id="asist-dia-nombre" class="value">—</div></div>
           </div>
+          <div id="asist-feriado-banner" class="debt-alert ok hidden" style="margin-top:10px"></div>
           <div id="asist-dia-list" class="list mt"></div>
-          <div class="item-actions mt"><button id="btn-asist-guardar-dia" class="btn btn-primary" type="button">Guardar día</button></div>
         </div>
         <div class="card">
           <div class="detail-head" style="margin-bottom:0">
@@ -332,6 +332,20 @@
             </div>
           </div>
           <div id="asist-empleados-list" class="list mt"></div>
+        </div>
+        <div class="card">
+          <div class="detail-head" style="margin-bottom:0">
+            <div style="flex:1;min-width:220px">
+              <h3 style="margin:0">Feriados</h3>
+              <p class="muted small" style="margin:4px 0 0">Días no laborables: quien no registre asistencia ese día figura como <strong>Feriado</strong> en el reporte, no como falta. Los feriados 2026 vienen precargados; agrega los de otros años aquí.</p>
+            </div>
+          </div>
+          <div class="grid3 mt" style="align-items:end">
+            <div><label for="asist-fer-fecha">Fecha</label><input id="asist-fer-fecha" type="date" /></div>
+            <div><label for="asist-fer-nombre">Nombre del feriado *</label><input id="asist-fer-nombre" placeholder="Ej: Fiestas Patrias" /></div>
+            <div><button id="btn-asist-fer-add" class="btn btn-primary" type="button">Agregar feriado</button></div>
+          </div>
+          <div id="asist-feriados-list" class="list mt"></div>
         </div>
         <div class="card" id="asist-reporte-card">
           <div class="detail-head" style="margin-bottom:0">
@@ -927,6 +941,45 @@
         <div id="cal-modal-grid" class="cal-grid-wrap"><span class="muted small">Cargando calendario…</span></div>
         <div class="cal-legend" style="justify-content:center"><span><i class="cal-dot has-route"></i>Hay ruta</span><span><i class="cal-dot has-open"></i>Hay ruta abierta</span><span><i class="cal-dot is-today"></i>Hoy</span><span><i class="cal-dot is-selected"></i>Seleccionada</span></div>
         <p class="muted small" style="text-align:center;margin:8px 0 0">Toca un día para ver sus rutas.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Registro de asistencia de un empleado en un dia (admin) -->
+  <div id="asist-modal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-asist-close></div>
+    <div class="modal-panel modal-panel-form" role="dialog" aria-modal="true" aria-labelledby="asist-modal-title">
+      <div class="modal-head">
+        <div class="modal-head-text">
+          <h3 id="asist-modal-title" class="modal-title">Asistencia</h3>
+          <p id="asist-modal-sub" class="modal-subtitle"></p>
+        </div>
+        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar">&ndash;</button>
+        <button type="button" class="btn-back" data-asist-close aria-label="Cerrar">&times; Cerrar</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-section">
+          <div class="form-section-title" id="asist-form-empleado">Empleado</div>
+          <div class="form-grid">
+            <div><label>Fecha</label><input id="asist-f-fecha" type="date" disabled /></div>
+            <div><label>Día</label><input id="asist-f-dia" disabled /></div>
+            <div><label for="asist-f-estado">Estado</label><select id="asist-f-estado"><option value="">Automático (presente / tardanza)</option><option value="FALTA">Falta</option><option value="FERIADO">Feriado</option><option value="DESCANSO">Descanso</option></select></div>
+          </div>
+          <div id="asist-f-estado-hint" class="muted small mt"></div>
+          <div class="grid4 mt">
+            <div><label for="asist-f-hi">Hora de ingreso</label><input id="asist-f-hi" type="time" /></div>
+            <div><label for="asist-f-hib">Inicio de break</label><input id="asist-f-hib" type="time" /></div>
+            <div><label for="asist-f-hfb">Fin de break</label><input id="asist-f-hfb" type="time" /></div>
+            <div><label for="asist-f-hs">Hora de salida</label><input id="asist-f-hs" type="time" /></div>
+          </div>
+          <div class="mt"><label for="asist-f-obs">Observación</label><input id="asist-f-obs" placeholder="Opcional" /></div>
+          <div id="asist-f-msg" class="msg"></div>
+        </div>
+      </div>
+      <div class="form-actions">
+        <div class="actions-left"><button id="btn-asist-f-eliminar" class="btn btn-danger hidden" type="button">Eliminar registro</button></div>
+        <button class="btn btn-light" type="button" data-asist-close>Cancelar</button>
+        <button id="btn-asist-f-guardar" class="btn btn-primary" type="button">Guardar asistencia</button>
       </div>
     </div>
   </div>

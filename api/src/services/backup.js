@@ -6,7 +6,7 @@ import { getPool } from '../db.js';
 // Servicio compartido de respaldos: lo usan el cron (scripts/backup.mjs, 4 veces al dia: 00/06/12/18 h) y el panel admin.
 // UN SOLO formato automatico: JSON (portable y restaurable desde el propio panel con el PIN maestro).
 // Cada respaldo se conserva integro durante 6 meses; cumplido ese plazo se elimina solo al crear el siguiente.
-export const BACKUP_TABLAS = ['CONFIG', 'USUARIOS', 'VENDEDORES', 'CLIENTES', 'INDICE_RUTAS', 'ENTREGAS', 'DEUDAS', 'MOVIMIENTOS', 'SESIONES_USUARIO', 'CARGA_AUTOVENTA', 'VENTAS_AUTOVENTA', 'EMPLEADOS_ASISTENCIA', 'REGISTROS_ASISTENCIA'];
+export const BACKUP_TABLAS = ['CONFIG', 'USUARIOS', 'VENDEDORES', 'CLIENTES', 'INDICE_RUTAS', 'ENTREGAS', 'DEUDAS', 'MOVIMIENTOS', 'SESIONES_USUARIO', 'CARGA_AUTOVENTA', 'VENTAS_AUTOVENTA', 'EMPLEADOS_ASISTENCIA', 'REGISTROS_ASISTENCIA', 'FERIADOS_ASISTENCIA'];
 const RETIENE_DIAS = 180; // 6 meses: pasado ese plazo, el respaldo se elimina automaticamente
 
 export function checksumTablas(tablas) {
