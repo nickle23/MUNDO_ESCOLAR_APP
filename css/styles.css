@@ -781,3 +781,16 @@ body { -webkit-touch-callout: none; }
 
 /* Todos los modales se ajustan a su contenido: solo ocupan el alto que usan (tope 92% de la pantalla; si el contenido crece, el cuerpo desplaza) */
 .modal-panel { height: auto; max-height: 92vh; max-height: 92dvh; }
+
+/* ===== Pulido visual SAP Fiori (shell bar, pestañas con acento, insignias pildora, entrada de modales) ===== */
+.topbar { box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18); }
+.brand .title { font-weight: 700; letter-spacing: 0.01em; }
+.admin-nav-btn.active, .route-nav-btn.active { color: var(--primary); font-weight: 700; border-bottom: 3px solid var(--primary); }
+body.dark .admin-nav-btn.active, body.dark .route-nav-btn.active { color: var(--primary); border-bottom-color: var(--primary); }
+.badge { border-radius: 999px; padding: 3px 10px; }
+.pill { border-radius: 999px; }
+input:not(:disabled):hover, select:not(:disabled):hover, textarea:not(:disabled):hover { border-color: var(--muted); }
+body:has(#view-login:not(.hidden)) #view-login .card { border-top: 3px solid var(--primary); }
+@keyframes meModalIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+.modal:not(.hidden) .modal-panel { animation: meModalIn 0.16s ease-out; }
+@media (prefers-reduced-motion: reduce) { .modal-panel { animation: none !important; } }
