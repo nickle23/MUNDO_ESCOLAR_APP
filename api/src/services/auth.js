@@ -61,7 +61,7 @@ export async function requireAuth(params = {}) {
   let rows = [];
   try {
     const r = await pool.request().input('id', sql.NVarChar(50), user.id)
-      .query('SELECT TOP 1 ID_SESION, TOKEN_HASH, DATEDIFF(day, CONECTADO_EN, SYSDATETIME()) AS DIAS FROM dbo.SESIONES_USUARIO WHERE ID_USUARIO=@id AND ACTIVA=1 ORDER BY CONECTADO_EN DESC');
+      .query('SELECT TOP 1 ID_SESION, TOKEN_HASH, DATEDIFF(day, CONECTADO_EN, SYSUTCDATETIME()) AS DIAS FROM dbo.SESIONES_USUARIO WHERE ID_USUARIO=@id AND ACTIVA=1 ORDER BY CONECTADO_EN DESC');
     rows = r.recordset || [];
   } catch (e) { return user; }
   if (!rows.length) {
@@ -69,13 +69,13 @@ export async function requireAuth(params = {}) {
     return user;
   }
   if (Number(rows[0].DIAS || 0) > 7) {
-    try { await pool.request().input('sid', sql.NVarChar(64), String(rows[0].ID_SESION)).query('UPDATE dbo.SESIONES_USUARIO SET ACTIVA=0, DESCONECTADO_EN=SYSDATETIME() WHERE ID_SESION=@sid'); } catch (e) {}
+    try { await pool.request().input('sid', sql.NVarChar(64), String(rows[0].ID_SESION)).query('UPDATE dbo.SESIONES_USUARIO SET ACTIVA=0, DESCONECTADO_EN=SYSUTCDATETIME() WHERE ID_SESION=@sid'); } catch (e) {}
     throw new Error(SESION_CERRADA);
   }
   if (!token || hashToken(token) !== String(rows[0].TOKEN_HASH || '')) throw new Error(SESION_CERRADA);
   try {
     await pool.request().input('sid', sql.NVarChar(64), String(rows[0].ID_SESION))
-      .query('UPDATE dbo.SESIONES_USUARIO SET ULTIMA_VEZ=SYSDATETIME() WHERE ID_SESION=@sid AND ULTIMA_VEZ < DATEADD(minute,-1,SYSDATETIME())');
+      .query('UPDATE dbo.SESIONES_USUARIO SET ULTIMA_VEZ=SYSUTCDATETIME() WHERE ID_SESION=@sid AND ULTIMA_VEZ < DATEADD(minute,-1,SYSUTCDATETIME())');
   } catch (e) {}
   return { ...user, idSesion: String(rows[0].ID_SESION) };
 }
@@ -95,7 +95,7 @@ export async function reportarUbicacion(params = {}) {
       .input('lat', sql.Decimal(10, 6), lat)
       .input('lon', sql.Decimal(10, 6), lon)
       .input('prec', sql.Decimal(10, 0), precision)
-      .query('UPDATE dbo.SESIONES_USUARIO SET LATITUD=@lat, LONGITUD=@lon, PRECISION_M=@prec, UBICACION_EN=SYSDATETIME(), ULTIMA_VEZ=SYSDATETIME() WHERE ID_SESION=@sid AND ACTIVA=1');
+      .query('UPDATE dbo.SESIONES_USUARIO SET LATITUD=@lat, LONGITUD=@lon, PRECISION_M=@prec, UBICACION_EN=SYSUTCDATETIME(), ULTIMA_VEZ=SYSUTCDATETIME() WHERE ID_SESION=@sid AND ACTIVA=1');
   } catch (e) {
     return { ok: true, sinColumnas: true };
   }
@@ -113,8 +113,8 @@ async function logMovAuth(user, tipo, resultado, observacion) {
       .input('res', sql.NVarChar(60), resultado || null)
       .input('usr', sql.NVarChar(150), user?.nombre || user?.id || null)
       .input('obs', sql.NVarChar(sql.MAX), observacion || null)
-      .query(`INSERT INTO dbo.MOVIMIENTOS (ID_MOVIMIENTO,TIPO,ID_CLIENTE,CLIENTE_NOMBRE,ID_RUTA,ID_ENTREGA,ID_DEUDA,MONTO_APLICADO,EFECTIVO,YAPE,TRANSFERENCIA,RESULTADO,VENCIMIENTO_NUEVO,USUARIO,OBSERVACION)
-        VALUES (@id,@tipo,NULL,NULL,NULL,NULL,NULL,0,0,0,0,@res,NULL,@usr,@obs)`);
+      .query(`INSERT INTO dbo.MOVIMIENTOS (ID_MOVIMIENTO,FECHA_HORA,TIPO,ID_CLIENTE,CLIENTE_NOMBRE,ID_RUTA,ID_ENTREGA,ID_DEUDA,MONTO_APLICADO,EFECTIVO,YAPE,TRANSFERENCIA,RESULTADO,VENCIMIENTO_NUEVO,USUARIO,OBSERVACION)
+        VALUES (@id,SYSUTCDATETIME(),@tipo,NULL,NULL,NULL,NULL,NULL,0,0,0,0,@res,NULL,@usr,@obs)`);
   } catch (e) {}
 }
 
@@ -124,7 +124,7 @@ export async function logoutUser(params = {}) {
     if (user.idSesion) {
       const pool = await getPool();
       await pool.request().input('sid', sql.NVarChar(64), String(user.idSesion))
-        .query('UPDATE dbo.SESIONES_USUARIO SET ACTIVA=0, DESCONECTADO_EN=SYSDATETIME() WHERE ID_SESION=@sid');
+        .query('UPDATE dbo.SESIONES_USUARIO SET ACTIVA=0, DESCONECTADO_EN=SYSUTCDATETIME() WHERE ID_SESION=@sid');
       await logMovAuth(user, 'SESION', 'SESION_CERRADA', `Sesión cerrada por el usuario (dispositivo registrado en su sesión)`);
     }
   } catch (e) {}
@@ -183,7 +183,7 @@ export async function loginUser(params = {}) {
   let prev = null;
   try {
     const pr = await pool.request().input('id', sql.NVarChar(50), user.id)
-      .query('SELECT TOP 1 ID_SESION, DISPOSITIVO, CASE WHEN ULTIMA_VEZ >= DATEADD(minute,-15,SYSDATETIME()) THEN 1 ELSE 0 END AS RECIENTE FROM dbo.SESIONES_USUARIO WHERE ID_USUARIO=@id AND ACTIVA=1 ORDER BY CONECTADO_EN DESC');
+      .query('SELECT TOP 1 ID_SESION, DISPOSITIVO, CASE WHEN ULTIMA_VEZ >= DATEADD(minute,-15,SYSUTCDATETIME()) THEN 1 ELSE 0 END AS RECIENTE FROM dbo.SESIONES_USUARIO WHERE ID_USUARIO=@id AND ACTIVA=1 ORDER BY CONECTADO_EN DESC');
     prev = pr.recordset[0] || null;
   } catch (e) { prev = null; }
   if (prev && Number(prev.RECIENTE || 0) === 1) {
@@ -196,16 +196,16 @@ export async function loginUser(params = {}) {
   const token = crypto.randomBytes(24).toString('hex');
   const idSesion = 'SES_' + Date.now().toString(36).toUpperCase() + '_' + crypto.randomBytes(6).toString('hex').toUpperCase();
   await pool.request().input('id', sql.NVarChar(50), user.id)
-    .query('UPDATE dbo.SESIONES_USUARIO SET ACTIVA=0, DESCONECTADO_EN=SYSDATETIME() WHERE ID_USUARIO=@id AND ACTIVA=1');
+    .query('UPDATE dbo.SESIONES_USUARIO SET ACTIVA=0, DESCONECTADO_EN=SYSUTCDATETIME() WHERE ID_USUARIO=@id AND ACTIVA=1');
   await pool.request()
     .input('sid', sql.NVarChar(64), idSesion)
     .input('id', sql.NVarChar(50), user.id)
     .input('hash', sql.NVarChar(128), hashToken(token))
     .input('disp', sql.NVarChar(300), dispositivo)
     .input('ip', sql.NVarChar(100), ip)
-    .query('INSERT INTO dbo.SESIONES_USUARIO (ID_SESION, ID_USUARIO, TOKEN_HASH, DISPOSITIVO, IP, CONECTADO_EN, ULTIMA_VEZ, ACTIVA) VALUES (@sid,@id,@hash,@disp,@ip,SYSDATETIME(),SYSDATETIME(),1)');
+    .query('INSERT INTO dbo.SESIONES_USUARIO (ID_SESION, ID_USUARIO, TOKEN_HASH, DISPOSITIVO, IP, CONECTADO_EN, ULTIMA_VEZ, ACTIVA) VALUES (@sid,@id,@hash,@disp,@ip,SYSUTCDATETIME(),SYSUTCDATETIME(),1)');
   // Limpieza ordenada: sesiones inactivas de mas de 7 dias se borran (la tabla no crece para siempre)
-  try { await pool.request().query('DELETE FROM dbo.SESIONES_USUARIO WHERE ACTIVA=0 AND ULTIMA_VEZ < DATEADD(day,-7,SYSDATETIME())'); } catch (e) {}
+  try { await pool.request().query('DELETE FROM dbo.SESIONES_USUARIO WHERE ACTIVA=0 AND ULTIMA_VEZ < DATEADD(day,-7,SYSUTCDATETIME())'); } catch (e) {}
   await logMovAuth(user, 'SESION', 'SESION_INICIADA', `Sesión iniciada${dispositivo ? ' · ' + dispositivo : ''}${ip ? ' · IP ' + ip : ''}`);
   return { ...user, token, idSesion };
 }

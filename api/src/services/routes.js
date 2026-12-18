@@ -220,8 +220,8 @@ export async function listRouteDates(params) {
   let desde = toDateStr(params.desde || params.fechaDesde) || (hoy.slice(0, 8) + '01');
   let hasta = toDateStr(params.hasta || params.fechaHasta) || hoy;
   if (hasta < desde) [desde, hasta] = [hasta, desde];
-  const maxHasta = new Date(desde + 'T12:00:00');
-  maxHasta.setDate(maxHasta.getDate() + 119);
+  const maxHasta = new Date(desde + 'T12:00:00Z');
+  maxHasta.setUTCDate(maxHasta.getUTCDate() + 119);
   const maxHastaStr = toDateStr(maxHasta.toISOString().slice(0, 10));
   if (hasta > maxHastaStr) hasta = maxHastaStr;
   const isAdmin = String(user.rol || '').toUpperCase() === 'ADMIN';

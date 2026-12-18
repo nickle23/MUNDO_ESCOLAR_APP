@@ -130,7 +130,7 @@ export async function adminDashboard(params) {
   try {
     const hasSesD = (await pool.request().query("SELECT OBJECT_ID('dbo.SESIONES_USUARIO','U') AS o")).recordset[0]?.o != null;
     if (hasSesD) {
-      const en = await pool.request().query('SELECT COUNT(*) AS C FROM dbo.SESIONES_USUARIO WHERE ACTIVA=1 AND ULTIMA_VEZ >= DATEADD(minute,-5,SYSDATETIME())');
+      const en = await pool.request().query('SELECT COUNT(*) AS C FROM dbo.SESIONES_USUARIO WHERE ACTIVA=1 AND ULTIMA_VEZ >= DATEADD(minute,-5,SYSUTCDATETIME())');
       enLinea = Number(en.recordset[0]?.C || 0);
     }
   } catch (e) {}
@@ -174,7 +174,7 @@ export async function adminPresencia(params) {
   if (!hasSes) return { ok: true, enLinea: 0, usuarios: [] };
   const r = await pool.request().query(`
     SELECT u.ID_USUARIO, u.NOMBRE, u.ROL, s.DISPOSITIVO, s.ULTIMA_VEZ, s.CONECTADO_EN,
-      CASE WHEN s.ULTIMA_VEZ >= DATEADD(minute,-5,SYSDATETIME()) THEN 1 ELSE 0 END AS ENLINEA
+      CASE WHEN s.ULTIMA_VEZ >= DATEADD(minute,-5,SYSUTCDATETIME()) THEN 1 ELSE 0 END AS ENLINEA
     FROM dbo.SESIONES_USUARIO s
     INNER JOIN dbo.USUARIOS u ON u.ID_USUARIO = s.ID_USUARIO
     WHERE s.ACTIVA = 1
@@ -444,7 +444,7 @@ export async function adminListUsuarios(params) {
     ${hasTel1?', TELEFONO':''}${hasTel?', TELEFONOS_JSON':''}${hasDir?', DIRECCION':''}${hasDirs?', DIRECCIONES_JSON':''}${hasCumple?', FECHA_CUMPLEANOS':''}${hasPvaL?', PUEDE_VER_RUTAS_ANTIGUAS':''}${hasPvfL?', PUEDE_VER_RUTAS_FUTURAS':''}${hasPvdL?', PUEDE_VER_DEUDAS':''}${hasMaestro?', ES_ADMIN_MAESTRO':''}
     ${hasSes ? ', s.DISPOSITIVO AS SES_DISPOSITIVO, s.CONECTADO_EN AS SES_CONECTADO, s.ULTIMA_VEZ AS SES_ULTIMA, s.IP AS SES_IP, s.ENLINEA AS SES_ENLINEA' : ', NULL AS SES_DISPOSITIVO, NULL AS SES_CONECTADO, NULL AS SES_ULTIMA, NULL AS SES_IP, 0 AS SES_ENLINEA'}${hasGeo ? ', s.LATITUD AS SES_LAT, s.LONGITUD AS SES_LON, s.PRECISION_M AS SES_PREC, s.UBICACION_EN AS SES_UBI_EN' : ', NULL AS SES_LAT, NULL AS SES_LON, NULL AS SES_PREC, NULL AS SES_UBI_EN'}${hasSes ? ', u.U_DISPOSITIVO AS SESU_DISPOSITIVO, u.U_CONECTADO AS SESU_CONECTADO, u.U_ULTIMA AS SESU_ULTIMA, u.U_DESCONECTADO AS SESU_DESCONECTADO' : ', NULL AS SESU_DISPOSITIVO, NULL AS SESU_CONECTADO, NULL AS SESU_ULTIMA, NULL AS SESU_DESCONECTADO'}
     FROM dbo.USUARIOS
-    ${hasSes ? `OUTER APPLY (SELECT TOP 1 DISPOSITIVO, CONECTADO_EN, ULTIMA_VEZ, IP, CASE WHEN ULTIMA_VEZ >= DATEADD(minute,-5,SYSDATETIME()) THEN 1 ELSE 0 END AS ENLINEA${hasGeo ? ', LATITUD, LONGITUD, PRECISION_M, UBICACION_EN' : ', NULL AS LATITUD, NULL AS LONGITUD, NULL AS PRECISION_M, NULL AS UBICACION_EN'} FROM dbo.SESIONES_USUARIO WHERE ID_USUARIO=dbo.USUARIOS.ID_USUARIO AND ACTIVA=1 ORDER BY CONECTADO_EN DESC) s` : 'OUTER APPLY (SELECT NULL AS DISPOSITIVO, NULL AS CONECTADO_EN, NULL AS ULTIMA_VEZ, NULL AS IP, 0 AS ENLINEA, NULL AS LATITUD, NULL AS LONGITUD, NULL AS PRECISION_M, NULL AS UBICACION_EN WHERE 1=0) s'}
+    ${hasSes ? `OUTER APPLY (SELECT TOP 1 DISPOSITIVO, CONECTADO_EN, ULTIMA_VEZ, IP, CASE WHEN ULTIMA_VEZ >= DATEADD(minute,-5,SYSUTCDATETIME()) THEN 1 ELSE 0 END AS ENLINEA${hasGeo ? ', LATITUD, LONGITUD, PRECISION_M, UBICACION_EN' : ', NULL AS LATITUD, NULL AS LONGITUD, NULL AS PRECISION_M, NULL AS UBICACION_EN'} FROM dbo.SESIONES_USUARIO WHERE ID_USUARIO=dbo.USUARIOS.ID_USUARIO AND ACTIVA=1 ORDER BY CONECTADO_EN DESC) s` : 'OUTER APPLY (SELECT NULL AS DISPOSITIVO, NULL AS CONECTADO_EN, NULL AS ULTIMA_VEZ, NULL AS IP, 0 AS ENLINEA, NULL AS LATITUD, NULL AS LONGITUD, NULL AS PRECISION_M, NULL AS UBICACION_EN WHERE 1=0) s'}
     ${hasSes ? `OUTER APPLY (SELECT TOP 1 DISPOSITIVO AS U_DISPOSITIVO, CONECTADO_EN AS U_CONECTADO, ULTIMA_VEZ AS U_ULTIMA, ${hasDesc ? 'DESCONECTADO_EN AS U_DESCONECTADO' : 'NULL AS U_DESCONECTADO'} FROM dbo.SESIONES_USUARIO WHERE ID_USUARIO=dbo.USUARIOS.ID_USUARIO ORDER BY CONECTADO_EN DESC) u` : 'OUTER APPLY (SELECT NULL AS U_DISPOSITIVO, NULL AS U_CONECTADO, NULL AS U_ULTIMA, NULL AS U_DESCONECTADO WHERE 1=0) u'}
     ORDER BY ROL, NOMBRE
   `);
@@ -480,7 +480,7 @@ export async function adminKickUsuario(params) {
   if (tRowK && Number(tRowK.ES_ADMIN_MAESTRO || 0) === 1 && String(user.id || '') !== String(idUsuario)) throw new Error('El admin maestro no puede ser desconectado por otro usuario.');
   try {
     const has = (await pool.request().query("SELECT OBJECT_ID('dbo.SESIONES_USUARIO','U') AS o")).recordset[0]?.o != null;
-    if (has) await pool.request().input('id', sql.NVarChar(50), idUsuario).query('UPDATE dbo.SESIONES_USUARIO SET ACTIVA=0, DESCONECTADO_EN=SYSDATETIME() WHERE ID_USUARIO=@id AND ACTIVA=1');
+    if (has) await pool.request().input('id', sql.NVarChar(50), idUsuario).query('UPDATE dbo.SESIONES_USUARIO SET ACTIVA=0, DESCONECTADO_EN=SYSUTCDATETIME() WHERE ID_USUARIO=@id AND ACTIVA=1');
   } catch (e) {}
   await logMovSuelto(pool, user, { tipo: 'USUARIO_DESCONECTADO', resultado: 'DESCONEXION_FORZADA', observacion: `Administrador desconecto forzadamente al usuario ${idUsuario}` });
   return { ok: true, idUsuario };
@@ -565,7 +565,7 @@ export async function adminSaveUsuario(params) {
   try {
     const pinCambio = !!exists.recordset[0] && String(exists.recordset[0].PIN_ACTUAL || '') !== pinUsuario;
     if (exists.recordset[0] && (pinCambio || !activo)) {
-      await pool.request().input('id', sql.NVarChar(50), idUsuario).query('UPDATE dbo.SESIONES_USUARIO SET ACTIVA=0, DESCONECTADO_EN=SYSDATETIME() WHERE ID_USUARIO=@id AND ACTIVA=1');
+      await pool.request().input('id', sql.NVarChar(50), idUsuario).query('UPDATE dbo.SESIONES_USUARIO SET ACTIVA=0, DESCONECTADO_EN=SYSUTCDATETIME() WHERE ID_USUARIO=@id AND ACTIVA=1');
     }
   } catch (e) {}
   await logMovSuelto(pool, user, { tipo: 'USUARIO_GUARDADO', resultado: exists.recordset[0] ? 'USUARIO_ACTUALIZADO' : 'USUARIO_CREADO', observacion: `Usuario ${idUsuario} (${rol}) ${activo ? 'activo' : 'INACTIVO'}${(!!exists.recordset[0] && String(exists.recordset[0].PIN_ACTUAL || '') !== pinUsuario) ? ' · PIN cambiado (sesiones cerradas)' : ''}${!activo ? ' · sesiones cerradas' : ''}` });
@@ -740,7 +740,7 @@ export async function adminSaveCliente(params) {
   if (exists.recordset[0]) {
     await req.query(`UPDATE dbo.CLIENTES SET NOMBRE=@nombre, DIRECCION=@dir${hasZona ? ', ZONA=@zona' : ''}, TELEFONO=@tel${hasTel?', TELEFONOS_JSON=@tels':''}${hasDirs?', DIRECCIONES_JSON=@dirs':''}${hasCumple?', FECHA_CUMPLEANOS=@cumple':''}, NOTAS=@notas, ACTIVO=@activo${hasVend?', ID_VENDEDOR=@idVendedor':''}, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_CLIENTE=@id`);
   } else {
-    await req.query(`INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION${hasZona?',ZONA':''},TELEFONO${hasTel?',TELEFONOS_JSON':''}${hasDirs?',DIRECCIONES_JSON':''}${hasCumple?',FECHA_CUMPLEANOS':''}${hasVend?',ID_VENDEDOR':''},NOTAS,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir${hasZona?',@zona':''},@tel${hasTel?',@tels':''}${hasDirs?',@dirs':''}${hasCumple?',@cumple':''}${hasVend?',@idVendedor':''},@notas,@activo,CAST(SYSDATETIME() AS DATE),0)`);
+    await req.query(`INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION${hasZona?',ZONA':''},TELEFONO${hasTel?',TELEFONOS_JSON':''}${hasDirs?',DIRECCIONES_JSON':''}${hasCumple?',FECHA_CUMPLEANOS':''}${hasVend?',ID_VENDEDOR':''},NOTAS,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir${hasZona?',@zona':''},@tel${hasTel?',@tels':''}${hasDirs?',@dirs':''}${hasCumple?',@cumple':''}${hasVend?',@idVendedor':''},@notas,@activo,CAST(DATEADD(hour,-5,SYSUTCDATETIME()) AS DATE),0)`);
   }
   await logMovSuelto(pool, user, { tipo: 'CLIENTE_GUARDADO', idCliente, clienteNombre: nombre, resultado: exists.recordset[0] ? 'CLIENTE_ACTUALIZADO' : 'CLIENTE_CREADO', observacion: `Cliente ${idCliente} (${nombre}) ${activo ? 'activo' : 'inactivo'}` });
   return { ok: true, idCliente };
@@ -817,8 +817,8 @@ export async function adminCreateRuta(params) {
           .input('id', sql.NVarChar(50), idCliente).input('nombre', sql.NVarChar(200), clienteNombre)
           .input('dir', sql.NVarChar(300), direccion).input('zona', sql.NVarChar(150), cleanStr(e.zona,150));
         await reqCli.query(hasZonaCli
-          ? `INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION,ZONA,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir,@zona,1,CAST(SYSDATETIME() AS DATE),0)`
-          : `INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir,1,CAST(SYSDATETIME() AS DATE),0)`);
+          ? `INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION,ZONA,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir,@zona,1,CAST(DATEADD(hour,-5,SYSUTCDATETIME()) AS DATE),0)`
+          : `INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir,1,CAST(DATEADD(hour,-5,SYSUTCDATETIME()) AS DATE),0)`);
       }
     } else {
       const c = await pool.request().input('id', sql.NVarChar(50), idCliente).query('SELECT TOP 1 ID_CLIENTE, NOMBRE, DIRECCION FROM dbo.CLIENTES WHERE ID_CLIENTE=@id');
@@ -828,8 +828,8 @@ export async function adminCreateRuta(params) {
           .input('id', sql.NVarChar(50), idCliente).input('nombre', sql.NVarChar(200), clienteNombre)
           .input('dir', sql.NVarChar(300), direccion).input('zona', sql.NVarChar(150), cleanStr(e.zona,150));
         await reqCli.query(hasZonaCli
-          ? `INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION,ZONA,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir,@zona,1,CAST(SYSDATETIME() AS DATE),0)`
-          : `INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir,1,CAST(SYSDATETIME() AS DATE),0)`);
+          ? `INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION,ZONA,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir,@zona,1,CAST(DATEADD(hour,-5,SYSUTCDATETIME()) AS DATE),0)`
+          : `INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir,1,CAST(DATEADD(hour,-5,SYSUTCDATETIME()) AS DATE),0)`);
       } else if (direccion || cleanStr(e.zona,150)) {
         const hasZonaCli = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','ZONA') AS c")).recordset[0]?.c != null;
         const reqUp = pool.request().input('id', sql.NVarChar(50), idCliente).input('dir', sql.NVarChar(300), direccion || null).input('zona', sql.NVarChar(150), cleanStr(e.zona,150) || null);
@@ -1002,16 +1002,16 @@ export async function adminAddEntrega(params) {
     const reqCli = pool.request().input('id', sql.NVarChar(50), idCliente).input('nombre', sql.NVarChar(200), clienteNombre)
         .input('dir', sql.NVarChar(300), direccion).input('zona', sql.NVarChar(150), zona);
     await reqCli.query(hasZonaCli
-      ? `INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION,ZONA,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir,@zona,1,CAST(SYSDATETIME() AS DATE),0)`
-      : `INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir,1,CAST(SYSDATETIME() AS DATE),0)`);
+      ? `INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION,ZONA,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir,@zona,1,CAST(DATEADD(hour,-5,SYSUTCDATETIME()) AS DATE),0)`
+      : `INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir,1,CAST(DATEADD(hour,-5,SYSUTCDATETIME()) AS DATE),0)`);
   } else {
     const c = await pool.request().input('id', sql.NVarChar(50), idCliente).query('SELECT TOP 1 ID_CLIENTE FROM dbo.CLIENTES WHERE ID_CLIENTE=@id');
     if (!c.recordset[0]) {
       const reqCli = pool.request().input('id', sql.NVarChar(50), idCliente).input('nombre', sql.NVarChar(200), clienteNombre)
         .input('dir', sql.NVarChar(300), direccion).input('zona', sql.NVarChar(150), zona);
       await reqCli.query(hasZonaCli
-        ? `INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION,ZONA,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir,@zona,1,CAST(SYSDATETIME() AS DATE),0)`
-        : `INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir,1,CAST(SYSDATETIME() AS DATE),0)`);
+        ? `INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION,ZONA,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir,@zona,1,CAST(DATEADD(hour,-5,SYSUTCDATETIME()) AS DATE),0)`
+        : `INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DIRECCION,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dir,1,CAST(DATEADD(hour,-5,SYSUTCDATETIME()) AS DATE),0)`);
     } else if (direccion || zona) {
       const reqUp = pool.request().input('id', sql.NVarChar(50), idCliente).input('dir', sql.NVarChar(300), direccion || null).input('zona', sql.NVarChar(150), zona || null);
       await reqUp.query(`UPDATE dbo.CLIENTES SET DIRECCION=COALESCE(NULLIF(@dir,''),DIRECCION)${hasZonaCli ? ", ZONA=COALESCE(NULLIF(@zona,''),ZONA)" : ""}, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_CLIENTE=@id`);
@@ -1038,7 +1038,7 @@ export async function adminAddEntrega(params) {
     if (!idCliente) throw new Error('Selecciona primero el cliente para registrar la deuda del momento.');
     if (!idDeudaCobro) {
       const baseFecha = toDateStr(route.FECHA) || todayISO();
-      const vencD = new Date(baseFecha + 'T12:00:00'); vencD.setDate(vencD.getDate() + 7);
+      const vencD = new Date(baseFecha + 'T12:00:00Z'); vencD.setUTCDate(vencD.getUTCDate() + 7);
       const vencISO = vencD.toISOString().slice(0, 10);
       const concepto = cleanStr(dmIn.concepto, 300);
       const obsDeuda = 'Deuda del momento registrada al crear el pedido solo cobro' + (concepto ? ': ' + concepto : '');

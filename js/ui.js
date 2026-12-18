@@ -29,6 +29,13 @@
   }
 
   function todayISO() {
+    // El "hoy" del negocio es siempre Trujillo (America/Lima), sin importar la zona horaria del dispositivo
+    try {
+      const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+      const g = t => (parts.find(p => p.type === t) || {}).value || '';
+      const iso = `${g('year')}-${g('month')}-${g('day')}`;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+    } catch (e) {}
     const d = new Date();
     const off = d.getTimezoneOffset();
     const local = new Date(d.getTime() - off * 60000);

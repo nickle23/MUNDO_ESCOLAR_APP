@@ -206,8 +206,8 @@ export async function registrarVentaAutoventa(params) {
     if (cvI.t != null) rq.input('tel', sql.NVarChar(50), telefono || null);
     const extraCols = (cvI.d != null ? ',DIRECCION' : '') + (cvI.z != null ? ',ZONA' : '') + (cvI.t != null ? ',TELEFONO' : '');
     const extraVals = (cvI.d != null ? ',@dir' : '') + (cvI.z != null ? ',@zon' : '') + (cvI.t != null ? ',@tel' : '');
-    await rq.query(`INSERT INTO dbo.VENTAS_AUTOVENTA (ID_VENTA,ID_CARGA,ID_RUTA,ID_CLIENTE,CLIENTE_NOMBRE,PRODUCTO,CANTIDAD,PRECIO_UNITARIO,MONTO,EFECTIVO,YAPE,TRANSFERENCIA,ESTADO,USUARIO,ID_USUARIO,OBSERVACION${extraCols})
-      VALUES (@idVenta,@idCarga,@idRuta,@idCliente,@clienteNombre,@producto,@cantidad,@precio,@monto,@ef,@ya,@tr,'VENDIDA',@usuario,@idUsuario,@obs${extraVals})`);
+    await rq.query(`INSERT INTO dbo.VENTAS_AUTOVENTA (ID_VENTA,ID_CARGA,ID_RUTA,ID_CLIENTE,CLIENTE_NOMBRE,PRODUCTO,CANTIDAD,PRECIO_UNITARIO,MONTO,EFECTIVO,YAPE,TRANSFERENCIA,ESTADO,USUARIO,ID_USUARIO,OBSERVACION,FECHA_HORA${extraCols})
+      VALUES (@idVenta,@idCarga,@idRuta,@idCliente,@clienteNombre,@producto,@cantidad,@precio,@monto,@ef,@ya,@tr,'VENDIDA',@usuario,@idUsuario,@obs,SYSUTCDATETIME()${extraVals})`);
     const uq = new sql.Request(tx);
     uq.input('idCarga', sql.NVarChar(100), idCarga).input('cant', sql.Decimal(12, 2), cantidad);
     await uq.query('UPDATE dbo.CARGA_AUTOVENTA SET CANTIDAD_VENDIDA=CANTIDAD_VENDIDA+@cant, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_CARGA=@idCarga');

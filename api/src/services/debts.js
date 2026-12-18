@@ -159,7 +159,7 @@ export async function registrarDeudaManual(params) {
   const hoy = todayISO();
   const fechaOrigen = toDateStr(params.fechaOrigen) || hoy;
   let vencimiento = toDateStr(params.vencimiento) || '';
-  if (!vencimiento) { const d = new Date(); d.setDate(d.getDate() + 7); vencimiento = d.toISOString().slice(0, 10); }
+  if (!vencimiento) { const d = new Date(hoy + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + 7); vencimiento = d.toISOString().slice(0, 10); }
   const obsBase = String(params.observacion || '').trim().slice(0, 500);
   const observacion = 'Deuda anterior registrada manualmente' + (obsBase ? ': ' + obsBase : '');
   const idRutaOrigen = String(params.idRutaOrigen || '').trim();
@@ -407,8 +407,9 @@ export async function registrarMovimientoTx(tx, m) {
    .input('venc', sql.Date, m.vencimientoNuevo ? new Date(m.vencimientoNuevo) : null)
    .input('usr', sql.NVarChar(150), m.usuario || null)
    .input('obs', sql.NVarChar(sql.MAX), m.observacion || null);
-  await r.query(`INSERT INTO dbo.MOVIMIENTOS (ID_MOVIMIENTO,TIPO,ID_CLIENTE,CLIENTE_NOMBRE,ID_RUTA,ID_ENTREGA,ID_DEUDA,MONTO_APLICADO,EFECTIVO,YAPE,TRANSFERENCIA,RESULTADO,VENCIMIENTO_NUEVO,USUARIO,OBSERVACION)
-    VALUES (@id,@tipo,@idCliente,@clienteNombre,@idRuta,@idEntrega,@idDeuda,@monto,@ef,@ya,@tr,@res,@venc,@usr,@obs)`);
+  // FECHA_HORA se guarda en UTC real (SYSUTCDATETIME): la BD del VPS esta en hora de Europa y SYSDATETIME() guardaria esa hora local
+  await r.query(`INSERT INTO dbo.MOVIMIENTOS (ID_MOVIMIENTO,FECHA_HORA,TIPO,ID_CLIENTE,CLIENTE_NOMBRE,ID_RUTA,ID_ENTREGA,ID_DEUDA,MONTO_APLICADO,EFECTIVO,YAPE,TRANSFERENCIA,RESULTADO,VENCIMIENTO_NUEVO,USUARIO,OBSERVACION)
+    VALUES (@id,SYSUTCDATETIME(),@tipo,@idCliente,@clienteNombre,@idRuta,@idEntrega,@idDeuda,@monto,@ef,@ya,@tr,@res,@venc,@usr,@obs)`);
   return id;
 }
 

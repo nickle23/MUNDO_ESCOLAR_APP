@@ -316,7 +316,7 @@ export async function saveEntrega(payload) {
         TOTAL_PAGADO_HOY=@tph, SALDO_ENTREGA_HOY=@saldo, DEUDA_GENERADA_HOY=@dgh, VENCE_DEUDA=@venc,
         COBRO_DEUDA_ANTERIOR=@cda, COBRO_DEUDA_EFECTIVO=@cde, COBRO_DEUDA_YAPE=@cdy, COBRO_DEUDA_TRANSFERENCIA=@cdt,
         DETALLE_COBRO_DEUDA=@det, ESTADO_ENTREGA=@est, ID_DEUDA_GENERADA=@idDeuda, OBSERVACION=@obs, VEND=@vend${hasAjusteCols ? ', AJUSTE_MONTO=@ajM, AJUSTE_TIPO=@ajT, AJUSTE_MOTIVO=@ajMo' : ''}${hasVueltoCols ? ', VUELTO_MONTO=@vuM, VUELTO_VIA=@vuV, VUELTO_NOTA=@vuN, RECIBIDO_EFECTIVO=@recEf' : ''},
-        ULTIMA_EDICION=SYSDATETIME(), EDITADO_POR=@usr, ACTUALIZADO_EN=SYSDATETIME()
+        ULTIMA_EDICION=SYSUTCDATETIME(), EDITADO_POR=@usr, ACTUALIZADO_EN=SYSDATETIME()
       WHERE ID_RUTA=@idRuta AND ID_ENTREGA=@idEntrega
     `);
     // Si se editó dirección/zona del pedido, persistir tambión en el cliente (sin pisar con vacóo)

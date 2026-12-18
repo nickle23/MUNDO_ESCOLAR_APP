@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v170";
+  const APP_VERSION = "v171";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -218,9 +218,15 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
   }
 
   function fmtFechaLocal(v, conSegundos = false) {
+    // Las horas se muestran siempre en horario de Trujillo (America/Lima), no en la zona del dispositivo ni del servidor
     if (!v) return "";
     const d = new Date(v);
     if (isNaN(d)) return String(v).replace("T", " ").slice(0, 19);
+    try {
+      const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Lima', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', ...(conSegundos ? { second: '2-digit' } : {}), hourCycle: 'h23' }).formatToParts(d);
+      const g = t => (parts.find(p => p.type === t) || {}).value || '';
+      return `${g('day')}-${g('month')}-${g('year')} ${g('hour')}:${g('minute')}${conSegundos ? ":" + g('second') : ""}`;
+    } catch (e) {}
     const p = n => String(n).padStart(2, "0");
     return `${p(d.getDate())}-${p(d.getMonth() + 1)}-${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}${conSegundos ? ":" + p(d.getSeconds()) : ""}`;
   }
@@ -724,7 +730,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     tog("ajuste-wrap", isDebtMode || !!state.current?.esSoloCobro || noEntrega);
     tog("reprogramacion-wrap", isDebtMode || est !== "REPROGRAMADO");
     const fr = qs("#fecha-reprogramacion");
-    if (fr) { if (!fr.value) { const d=new Date(); d.setDate(d.getDate()+1); fr.value = d.toISOString().slice(0,10); } fr.min = todayISO(); }
+    if (fr) { if (!fr.value) { const d=new Date(todayISO()+"T12:00:00Z"); d.setUTCDate(d.getUTCDate()+1); fr.value = d.toISOString().slice(0,10); } fr.min = todayISO(); }
 
     // Deshabilitar/habilitar campos
     const pagoDis = locked || isDebtMode || noEntrega;
@@ -813,7 +819,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     const ob=qs("#observacion"); if(ob) ob.value = e.observacion || "";
     const ee=qs("#estado-entrega"); if(ee) { const mapEst = { PAGADO: "ENTREGADO", PARCIAL: "CREDITO", NO_ENTREGADO: "PENDIENTE" }; const estRaw = e.esSoloCobro ? "SOLO_COBRO" : (e.estadoEntrega || "PENDIENTE").toUpperCase(); ee.value = mapEst[estRaw] || estRaw; }
     const vd=qs("#vence-deuda"); if(vd) vd.value = e.venceDeuda || "";
-    const frp=qs("#fecha-reprogramacion"); if(frp){ const d=new Date(); d.setDate(d.getDate()+1); frp.value = (e.fechaReprogramacion || d.toISOString().slice(0,10)); }
+    const frp=qs("#fecha-reprogramacion"); if(frp){ const d=new Date(todayISO()+"T12:00:00Z"); d.setUTCDate(d.getUTCDate()+1); frp.value = (e.fechaReprogramacion || d.toISOString().slice(0,10)); }
     const gd=qs("#genera-deuda"); if(gd) gd.checked = !!String(e.idDeudaGenerada || "").trim() || !!(e.deudaGeneradaHoy && Number(e.deudaGeneradaHoy) > 0) || (e.estadoEntrega || "").toUpperCase() === "CREDITO";
     // Ya cobrado en esta entrega se muestra como aviso: los campos de cobro quedan vacios y lo nuevo se SUMA (no se duplica)
     const yaCobrado = roundMoney(num(e.cobroDeudaAnterior));
@@ -1219,7 +1225,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     if (shouldDebt) {
       const vd = qs("#vence-deuda");
       if (vd && !vd.value) {
-        const d = new Date(); d.setDate(d.getDate()+7);
+        const d = new Date(todayISO()+"T12:00:00Z"); d.setUTCDate(d.getUTCDate()+7);
         vd.value = d.toISOString().slice(0,10);
       }
     }
@@ -3806,7 +3812,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const msg = qs("#dm-msg"); if (msg) { msg.textContent = ""; msg.className = "msg"; }
     const inp = qs("#dm-cliente"), hid = qs("#dm-idcliente"), montoEl = qs("#dm-monto"), obsEl = qs("#dm-obs");
     const fO = qs("#dm-fecha-origen"), fV = qs("#dm-fecha-vence");
-    const hoyD = todayISO(); const mas7 = new Date(); mas7.setDate(mas7.getDate() + 7);
+    const hoyD = todayISO(); const mas7 = new Date(hoyD + "T12:00:00Z"); mas7.setUTCDate(mas7.getUTCDate() + 7);
     if (fO) fO.value = hoyD;
     if (fV) fV.value = mas7.toISOString().slice(0, 10);
     if (montoEl) montoEl.value = "";
@@ -4134,7 +4140,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     ensureAddressRows("adm-v-dirs",[]); ensureAddressRows("adm-c-dirs",[]); ensureAddressRows("adm-u-dirs",[]);
     const btnPrintDeudores = qs("#btn-print-deudores"); if (btnPrintDeudores) btnPrintDeudores.addEventListener("click", () => { const d = state.admin?.deudas || []; if (!d.length) { toast("No hay deudas cargadas para imprimir. Abre Deudas/Mov. y espera que carguen.", 3500); return; } printDeudoresReport(d); });
     const movDesde = qs("#mov-desde"), movHasta = qs("#mov-hasta");
-    if (movDesde && !movDesde.value) { const d30 = new Date(todayISO() + "T12:00:00"); d30.setDate(d30.getDate() - 30); movDesde.value = d30.toISOString().slice(0, 10); }
+    if (movDesde && !movDesde.value) { const d30 = new Date(todayISO() + "T12:00:00Z"); d30.setUTCDate(d30.getUTCDate() - 30); movDesde.value = d30.toISOString().slice(0, 10); }
     if (movHasta && !movHasta.value) movHasta.value = todayISO();
     qs("#btn-mov-ver")?.addEventListener("click", () => loadAdminMovimientos());
     qs("#btn-mov-descargar")?.addEventListener("click", async () => {
