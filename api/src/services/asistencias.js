@@ -1,6 +1,6 @@
 import { getPool, sql } from '../db.js';
 import { requireAuth } from './auth.js';
-import { toNum, round2, toDateStr, todayISO } from '../utils.js';
+import { toNum, round2, toDateStr, todayISO, feriadosPeru } from '../utils.js';
 
 // ===== ASISTENCIAS (solo admin maestro; el maestro puede activar el permiso por usuario en Usuarios) =====
 function cleanStr(v, max = 200) { return String(v ?? '').trim().slice(0, max); }
@@ -378,10 +378,25 @@ export async function asistenciasEliminarRegistros(params) {
   return { ok: true, eliminados: Number(del.rowsAffected?.[0] || 0), desde, hasta };
 }
 
+// Auto-carga de feriados: cualquier año 2020-2035 sin ningun feriado cargado se completa solo (pasado y futuro)
+async function asegurarFeriadosAuto(pool) {
+  for (let y = 2020; y <= 2035; y++) {
+    const cnt = await pool.request().input('y0', sql.Date, `${y}-01-01`).input('y1', sql.Date, `${y + 1}-01-01`)
+      .query('SELECT COUNT(*) AS n FROM dbo.FERIADOS_ASISTENCIA WHERE FECHA >= @y0 AND FECHA < @y1');
+    if (Number(cnt.recordset[0]?.n || 0) === 0) {
+      for (const f of feriadosPeru(y)) {
+        await pool.request().input('fecha', sql.Date, f.fecha).input('nombre', sql.NVarChar(150), f.nombre)
+          .query('INSERT INTO dbo.FERIADOS_ASISTENCIA (FECHA,NOMBRE) VALUES (@fecha,@nombre)');
+      }
+    }
+  }
+}
+
 export async function asistenciasFeriados(params) {
   const user = await requireAuth(params);
   const pool = await getPool();
   await assertPuedeAsistencias(pool, user);
+  await asegurarFeriadosAuto(pool);
   const r = await pool.request().query('SELECT FECHA, NOMBRE, OBSERVACION FROM dbo.FERIADOS_ASISTENCIA ORDER BY FECHA ASC');
   return { ok: true, feriados: r.recordset.map(f => ({ fecha: toDateStr(f.FECHA), nombre: f.NOMBRE || '', observacion: f.OBSERVACION || '' })) };
 }

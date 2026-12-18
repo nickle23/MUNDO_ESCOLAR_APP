@@ -749,7 +749,7 @@ body.dark .cuadre-tabla .cuadre-total td { background: #26313d; }
   #ajuste-wrap .grid3 { grid-template-columns: 1fr 1fr; }
   #ajuste-wrap .grid3 > div:last-child { grid-column: 1 / -1; }
   .admin-entrega-row label, .av-item label { min-height: 2.3em; display: flex; align-items: flex-end; }
-  #btn-admin-load { flex: 1 1 100%; }
+  #btn-admin-load { flex: 0 0 auto; }
 }
 
 /* Modal generico de informacion independiente */
@@ -775,6 +775,9 @@ body { -webkit-touch-callout: none; }
 #minimized-bar.hidden { display: none; }
 .min-chip { pointer-events: auto; display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--border-strong); border-radius: 8px; padding: 7px 8px 7px 12px; box-shadow: 0 6px 18px rgba(0,0,0,.28); max-width: min(430px, calc(100vw - 24px)); }
 .min-chip .min-title { font-weight: 600; font-size: 13px; color: var(--text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+/* Botones de peligro con ancho natural (no se estiran de lado a lado en su propia fila) */
+@media (max-width: 640px) { .item-actions .btn-danger { flex: 0 0 auto; } }
 
 /* Todos los modales se ajustan a su contenido: solo ocupan el alto que usan (tope 92% de la pantalla; si el contenido crece, el cuerpo desplaza) */
 .modal-panel { height: auto; max-height: 92vh; max-height: 92dvh; }

@@ -1,5 +1,6 @@
 import sql from 'mssql';
 import dotenv from 'dotenv';
+import { feriadosPeru } from './utils.js';
 
 dotenv.config();
 
@@ -91,6 +92,11 @@ async function ensureSchema(pool) {
       "IF COL_LENGTH('dbo.EMPLEADOS_ASISTENCIA','DIRECCION') IS NULL ALTER TABLE dbo.EMPLEADOS_ASISTENCIA ADD DIRECCION NVARCHAR(300) NULL",
       "IF OBJECT_ID('dbo.TRG_MOVIMIENTOS_SIN_BORRAR','TR') IS NOT NULL DROP TRIGGER dbo.TRG_MOVIMIENTOS_SIN_BORRAR; IF OBJECT_ID('dbo.TRG_MOVIMIENTOS_SIN_BORRAR','TR') IS NULL EXEC('CREATE TRIGGER dbo.TRG_MOVIMIENTOS_SIN_BORRAR ON dbo.MOVIMIENTOS INSTEAD OF DELETE, UPDATE AS BEGIN IF SESSION_CONTEXT(N''ME_PERMITIR_BORRADO_MOVIMIENTOS'') = N''1'' BEGIN DELETE FROM dbo.MOVIMIENTOS FROM dbo.MOVIMIENTOS m INNER JOIN deleted d ON d.ID_MOVIMIENTO = m.ID_MOVIMIENTO; END ELSE BEGIN RAISERROR(''Los movimientos son inalterables: no se pueden borrar ni modificar registros del historial.'', 16, 1); END END')"
     ];
+    // Feriados automaticos del Peru (2020-2035): se siembran solo los años que aun no tienen ningun feriado cargado
+    for (let y = 2020; y <= 2035; y++) {
+      const valores = feriadosPeru(y).map(f => `SELECT '${f.fecha}' AS fecha, N'${f.nombre.replace(/'/g, "''")}' AS nombre`).join(' UNION ALL ');
+      stmts.push(`INSERT INTO dbo.FERIADOS_ASISTENCIA (FECHA,NOMBRE) SELECT fecha, nombre FROM (${valores}) s WHERE NOT EXISTS (SELECT 1 FROM dbo.FERIADOS_ASISTENCIA WHERE FECHA >= '${y}-01-01' AND FECHA < '${y + 1}-01-01')`);
+    }
     for (const q of stmts) {
       try { await pool.request().query(q); }
       catch (e) { console.warn('[db] ensureSchema:', e.message); }
