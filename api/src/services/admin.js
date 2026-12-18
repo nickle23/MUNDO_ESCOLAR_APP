@@ -432,8 +432,8 @@ export async function adminListUsuarios(params) {
   const hasDirs = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','DIRECCIONES_JSON') AS c")).recordset[0]?.c != null;
   const hasCumple = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','FECHA_CUMPLEANOS') AS c")).recordset[0]?.c != null;
   const hasTel1 = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','TELEFONO') AS c")).recordset[0]?.c != null;
-  const permColsL = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','PUEDE_VER_RUTAS_ANTIGUAS') AS A, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_RUTAS_FUTURAS') AS F, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_DEUDAS') AS D")).recordset[0] || {};
-  const hasPvaL = permColsL.A != null, hasPvfL = permColsL.F != null, hasPvdL = permColsL.D != null;
+  const permColsL = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','PUEDE_VER_RUTAS_ANTIGUAS') AS A, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_RUTAS_FUTURAS') AS F, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_DEUDAS') AS D, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_ASISTENCIAS') AS S")).recordset[0] || {};
+  const hasPvaL = permColsL.A != null, hasPvfL = permColsL.F != null, hasPvdL = permColsL.D != null, hasPasL = permColsL.S != null;
   const hasMaestro = ((await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','ES_ADMIN_MAESTRO') AS c")).recordset[0]?.c != null);
   const hasSes = (await pool.request().query("SELECT OBJECT_ID('dbo.SESIONES_USUARIO','U') AS o")).recordset[0]?.o != null;
   const hasGeo = hasSes && ((await pool.request().query("SELECT COL_LENGTH('dbo.SESIONES_USUARIO','LATITUD') AS c")).recordset[0]?.c != null);
@@ -441,7 +441,7 @@ export async function adminListUsuarios(params) {
   const fmtDT = fmtFechaISO;
   const r = await pool.request().query(`
     SELECT ID_USUARIO, NOMBRE, CONDUCTOR_HOJA, PIN, ROL, ACTIVO, PUEDE_COBRAR_DEUDAS, NOTAS
-    ${hasTel1?', TELEFONO':''}${hasTel?', TELEFONOS_JSON':''}${hasDir?', DIRECCION':''}${hasDirs?', DIRECCIONES_JSON':''}${hasCumple?', FECHA_CUMPLEANOS':''}${hasPvaL?', PUEDE_VER_RUTAS_ANTIGUAS':''}${hasPvfL?', PUEDE_VER_RUTAS_FUTURAS':''}${hasPvdL?', PUEDE_VER_DEUDAS':''}${hasMaestro?', ES_ADMIN_MAESTRO':''}
+    ${hasTel1?', TELEFONO':''}${hasTel?', TELEFONOS_JSON':''}${hasDir?', DIRECCION':''}${hasDirs?', DIRECCIONES_JSON':''}${hasCumple?', FECHA_CUMPLEANOS':''}${hasPvaL?', PUEDE_VER_RUTAS_ANTIGUAS':''}${hasPvfL?', PUEDE_VER_RUTAS_FUTURAS':''}${hasPvdL?', PUEDE_VER_DEUDAS':''}${hasPasL?', PUEDE_VER_ASISTENCIAS':''}${hasMaestro?', ES_ADMIN_MAESTRO':''}
     ${hasSes ? ', s.DISPOSITIVO AS SES_DISPOSITIVO, s.CONECTADO_EN AS SES_CONECTADO, s.ULTIMA_VEZ AS SES_ULTIMA, s.IP AS SES_IP, s.ENLINEA AS SES_ENLINEA' : ', NULL AS SES_DISPOSITIVO, NULL AS SES_CONECTADO, NULL AS SES_ULTIMA, NULL AS SES_IP, 0 AS SES_ENLINEA'}${hasGeo ? ', s.LATITUD AS SES_LAT, s.LONGITUD AS SES_LON, s.PRECISION_M AS SES_PREC, s.UBICACION_EN AS SES_UBI_EN' : ', NULL AS SES_LAT, NULL AS SES_LON, NULL AS SES_PREC, NULL AS SES_UBI_EN'}${hasSes ? ', u.U_DISPOSITIVO AS SESU_DISPOSITIVO, u.U_CONECTADO AS SESU_CONECTADO, u.U_ULTIMA AS SESU_ULTIMA, u.U_DESCONECTADO AS SESU_DESCONECTADO' : ', NULL AS SESU_DISPOSITIVO, NULL AS SESU_CONECTADO, NULL AS SESU_ULTIMA, NULL AS SESU_DESCONECTADO'}
     FROM dbo.USUARIOS
     ${hasSes ? `OUTER APPLY (SELECT TOP 1 DISPOSITIVO, CONECTADO_EN, ULTIMA_VEZ, IP, CASE WHEN ULTIMA_VEZ >= DATEADD(minute,-5,SYSUTCDATETIME()) THEN 1 ELSE 0 END AS ENLINEA${hasGeo ? ', LATITUD, LONGITUD, PRECISION_M, UBICACION_EN' : ', NULL AS LATITUD, NULL AS LONGITUD, NULL AS PRECISION_M, NULL AS UBICACION_EN'} FROM dbo.SESIONES_USUARIO WHERE ID_USUARIO=dbo.USUARIOS.ID_USUARIO AND ACTIVA=1 ORDER BY CONECTADO_EN DESC) s` : 'OUTER APPLY (SELECT NULL AS DISPOSITIVO, NULL AS CONECTADO_EN, NULL AS ULTIMA_VEZ, NULL AS IP, 0 AS ENLINEA, NULL AS LATITUD, NULL AS LONGITUD, NULL AS PRECISION_M, NULL AS UBICACION_EN WHERE 1=0) s'}
@@ -456,7 +456,7 @@ export async function adminListUsuarios(params) {
     return {
       idUsuario: u.ID_USUARIO, nombre: u.NOMBRE || '', conductorHoja: u.CONDUCTOR_HOJA || '', pin: u.PIN || '',
       rol: u.ROL || 'REPARTIDOR', activo: !!u.ACTIVO, puedeCobrarDeudas: !!u.PUEDE_COBRAR_DEUDAS, notas: u.NOTAS || '',
-      puedeVerRutasAntiguas: hasPvaL ? !!u.PUEDE_VER_RUTAS_ANTIGUAS : true, puedeVerRutasFuturas: hasPvfL ? !!u.PUEDE_VER_RUTAS_FUTURAS : true, puedeVerDeudas: hasPvdL ? !!u.PUEDE_VER_DEUDAS : true,
+      puedeVerRutasAntiguas: hasPvaL ? !!u.PUEDE_VER_RUTAS_ANTIGUAS : true, puedeVerRutasFuturas: hasPvfL ? !!u.PUEDE_VER_RUTAS_FUTURAS : true, puedeVerDeudas: hasPvdL ? !!u.PUEDE_VER_DEUDAS : true, puedeVerAsistencias: hasPasL ? !!u.PUEDE_VER_ASISTENCIAS : false,
       esAdminMaestro: hasMaestro ? !!u.ES_ADMIN_MAESTRO : false,
       telefono: phonePrimary(telefonos), telefonos, direccion: addressPrimary(direcciones, hasDir?u.DIRECCION:''), direcciones, fechaCumpleanos: hasCumple?toDateStr(u.FECHA_CUMPLEANOS):'',
       sesionActiva: !!u.SES_CONECTADO, sesionDispositivo: u.SES_DISPOSITIVO || '', sesionIp: u.SES_IP || '',
@@ -524,8 +524,8 @@ export async function adminSaveUsuario(params) {
   const hasDir = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','DIRECCION') AS c")).recordset[0]?.c != null;
   const hasDirs = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','DIRECCIONES_JSON') AS c")).recordset[0]?.c != null;
   const hasCumple = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','FECHA_CUMPLEANOS') AS c")).recordset[0]?.c != null;
-  const permCols = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','PUEDE_VER_RUTAS_ANTIGUAS') AS A, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_RUTAS_FUTURAS') AS F, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_DEUDAS') AS D")).recordset[0] || {};
-  const hasPva = permCols.A != null, hasPvf = permCols.F != null, hasPvd = permCols.D != null;
+  const permCols = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','PUEDE_VER_RUTAS_ANTIGUAS') AS A, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_RUTAS_FUTURAS') AS F, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_DEUDAS') AS D, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_ASISTENCIAS') AS S")).recordset[0] || {};
+  const hasPva = permCols.A != null, hasPvf = permCols.F != null, hasPvd = permCols.D != null, hasPas = permCols.S != null;
   const exists = await pool.request().input('id', sql.NVarChar(50), idUsuario).query('SELECT TOP 1 ID_USUARIO, PIN AS PIN_ACTUAL, ROL, ES_ADMIN_MAESTRO FROM dbo.USUARIOS WHERE ID_USUARIO=@id');
   // Admin maestro: cuenta intocable para terceros (solo el mismo maestro se modifica; su rol y vigencia no cambian)
   const targetRow = exists.recordset[0] || null;
@@ -537,17 +537,18 @@ export async function adminSaveUsuario(params) {
   if (targetEsMaestro && !activo) throw new Error('El admin maestro no puede desactivarse.');
   if (!actorEsMaestro && (rol === 'ADMIN' || targetEsAdmin) && String(user.id || '') !== String(idUsuario)) throw new Error('Solo el admin maestro puede crear o modificar cuentas administradoras.');
   const parseFlag = (v, def) => (v === undefined || v === null) ? def : ((v === true || String(v) === '1' || String(v).toLowerCase() === 'true') ? 1 : 0);
-  let actuales = { pva: 1, pvf: 1, pvd: 1 };
-  if (exists.recordset[0] && (hasPva || hasPvf || hasPvd)) {
+  let actuales = { pva: 1, pvf: 1, pvd: 1, pas: 0 };
+  if (exists.recordset[0] && (hasPva || hasPvf || hasPvd || hasPas)) {
     try {
-      const cur = await pool.request().input('id', sql.NVarChar(50), idUsuario).query('SELECT PUEDE_VER_RUTAS_ANTIGUAS AS PVA, PUEDE_VER_RUTAS_FUTURAS AS PVF, PUEDE_VER_DEUDAS AS PVD FROM dbo.USUARIOS WHERE ID_USUARIO=@id');
+      const cur = await pool.request().input('id', sql.NVarChar(50), idUsuario).query('SELECT PUEDE_VER_RUTAS_ANTIGUAS AS PVA, PUEDE_VER_RUTAS_FUTURAS AS PVF, PUEDE_VER_DEUDAS AS PVD, PUEDE_VER_ASISTENCIAS AS PAS FROM dbo.USUARIOS WHERE ID_USUARIO=@id');
       const cr = cur.recordset[0];
-      if (cr) actuales = { pva: cr.PVA == null ? 1 : Number(cr.PVA), pvf: cr.PVF == null ? 1 : Number(cr.PVF), pvd: cr.PVD == null ? 1 : Number(cr.PVD) };
+      if (cr) actuales = { pva: cr.PVA == null ? 1 : Number(cr.PVA), pvf: cr.PVF == null ? 1 : Number(cr.PVF), pvd: cr.PVD == null ? 1 : Number(cr.PVD), pas: cr.PAS == null ? 0 : Number(cr.PAS) };
     } catch (e) {}
   }
   const pva = parseFlag(params.puedeVerRutasAntiguas, actuales.pva);
   const pvf = parseFlag(params.puedeVerRutasFuturas, actuales.pvf);
   const pvd = parseFlag(params.puedeVerDeudas, actuales.pvd);
+  const pas = parseFlag(params.puedeVerAsistencias, actuales.pas);
   const editingSelf = String(user.id || '').trim() === String(idUsuario).trim();
   if (editingSelf && rol !== 'ADMIN') throw new Error('No puedes quitarte el rol de administrador desde tu propia sesión.');
   if (editingSelf && !activo) throw new Error('No puedes desactivar tu propio usuario.');
@@ -560,8 +561,9 @@ export async function adminSaveUsuario(params) {
   if (hasPva) req.input('pva', sql.Bit, pva);
   if (hasPvf) req.input('pvf', sql.Bit, pvf);
   if (hasPvd) req.input('pvd', sql.Bit, pvd);
-  if (exists.recordset[0]) await req.query(`UPDATE dbo.USUARIOS SET NOMBRE=@nombre, CONDUCTOR_HOJA=@conductor, PIN=@pin, ROL=@rol, ACTIVO=@activo, PUEDE_COBRAR_DEUDAS=@pcd, NOTAS=@notas${hasTel1?', TELEFONO=@tel':''}${hasTel?', TELEFONOS_JSON=@tels':''}${hasDir?', DIRECCION=@dir':''}${hasDirs?', DIRECCIONES_JSON=@dirs':''}${hasCumple?', FECHA_CUMPLEANOS=@cumple':''}${hasPva?', PUEDE_VER_RUTAS_ANTIGUAS=@pva':''}${hasPvf?', PUEDE_VER_RUTAS_FUTURAS=@pvf':''}${hasPvd?', PUEDE_VER_DEUDAS=@pvd':''}, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_USUARIO=@id`);
-  else await req.query(`INSERT INTO dbo.USUARIOS (ID_USUARIO,NOMBRE,CONDUCTOR_HOJA,PIN,ROL,ACTIVO,PUEDE_COBRAR_DEUDAS,NOTAS${hasTel1?',TELEFONO':''}${hasTel?',TELEFONOS_JSON':''}${hasDir?',DIRECCION':''}${hasDirs?',DIRECCIONES_JSON':''}${hasCumple?',FECHA_CUMPLEANOS':''}${hasPva?',PUEDE_VER_RUTAS_ANTIGUAS':''}${hasPvf?',PUEDE_VER_RUTAS_FUTURAS':''}${hasPvd?',PUEDE_VER_DEUDAS':''}) VALUES (@id,@nombre,@conductor,@pin,@rol,@activo,@pcd,@notas${hasTel1?',@tel':''}${hasTel?',@tels':''}${hasDir?',@dir':''}${hasDirs?',@dirs':''}${hasCumple?',@cumple':''}${hasPva?',@pva':''}${hasPvf?',@pvf':''}${hasPvd?',@pvd':''})`);
+  if (hasPas) req.input('pas', sql.Bit, pas);
+  if (exists.recordset[0]) await req.query(`UPDATE dbo.USUARIOS SET NOMBRE=@nombre, CONDUCTOR_HOJA=@conductor, PIN=@pin, ROL=@rol, ACTIVO=@activo, PUEDE_COBRAR_DEUDAS=@pcd, NOTAS=@notas${hasTel1?', TELEFONO=@tel':''}${hasTel?', TELEFONOS_JSON=@tels':''}${hasDir?', DIRECCION=@dir':''}${hasDirs?', DIRECCIONES_JSON=@dirs':''}${hasCumple?', FECHA_CUMPLEANOS=@cumple':''}${hasPva?', PUEDE_VER_RUTAS_ANTIGUAS=@pva':''}${hasPvf?', PUEDE_VER_RUTAS_FUTURAS=@pvf':''}${hasPvd?', PUEDE_VER_DEUDAS=@pvd':''}${hasPas?', PUEDE_VER_ASISTENCIAS=@pas':''}, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_USUARIO=@id`);
+  else await req.query(`INSERT INTO dbo.USUARIOS (ID_USUARIO,NOMBRE,CONDUCTOR_HOJA,PIN,ROL,ACTIVO,PUEDE_COBRAR_DEUDAS,NOTAS${hasTel1?',TELEFONO':''}${hasTel?',TELEFONOS_JSON':''}${hasDir?',DIRECCION':''}${hasDirs?',DIRECCIONES_JSON':''}${hasCumple?',FECHA_CUMPLEANOS':''}${hasPva?',PUEDE_VER_RUTAS_ANTIGUAS':''}${hasPvf?',PUEDE_VER_RUTAS_FUTURAS':''}${hasPvd?',PUEDE_VER_DEUDAS':''}${hasPas?',PUEDE_VER_ASISTENCIAS':''}) VALUES (@id,@nombre,@conductor,@pin,@rol,@activo,@pcd,@notas${hasTel1?',@tel':''}${hasTel?',@tels':''}${hasDir?',@dir':''}${hasDirs?',@dirs':''}${hasCumple?',@cumple':''}${hasPva?',@pva':''}${hasPvf?',@pvf':''}${hasPvd?',@pvd':''}${hasPas?',@pas':''})`);
   try {
     const pinCambio = !!exists.recordset[0] && String(exists.recordset[0].PIN_ACTUAL || '') !== pinUsuario;
     if (exists.recordset[0] && (pinCambio || !activo)) {
@@ -1380,8 +1382,8 @@ export async function adminFinalizarRuta(params) {
 }
 
 // ===== ADMIN: RESPALDOS =====
-const BACKUP_TABLAS = ['CONFIG', 'USUARIOS', 'VENDEDORES', 'CLIENTES', 'INDICE_RUTAS', 'ENTREGAS', 'DEUDAS', 'MOVIMIENTOS', 'SESIONES_USUARIO', 'CARGA_AUTOVENTA', 'VENTAS_AUTOVENTA'];
-const BACKUP_ORDEN_BORRADO = ['VENTAS_AUTOVENTA', 'CARGA_AUTOVENTA', 'SESIONES_USUARIO', 'MOVIMIENTOS', 'DEUDAS', 'ENTREGAS', 'INDICE_RUTAS', 'CLIENTES', 'VENDEDORES', 'USUARIOS', 'CONFIG'];
+const BACKUP_TABLAS = ['CONFIG', 'USUARIOS', 'VENDEDORES', 'CLIENTES', 'INDICE_RUTAS', 'ENTREGAS', 'DEUDAS', 'MOVIMIENTOS', 'SESIONES_USUARIO', 'CARGA_AUTOVENTA', 'VENTAS_AUTOVENTA', 'EMPLEADOS_ASISTENCIA', 'REGISTROS_ASISTENCIA'];
+const BACKUP_ORDEN_BORRADO = ['REGISTROS_ASISTENCIA', 'EMPLEADOS_ASISTENCIA', 'VENTAS_AUTOVENTA', 'CARGA_AUTOVENTA', 'SESIONES_USUARIO', 'MOVIMIENTOS', 'DEUDAS', 'ENTREGAS', 'INDICE_RUTAS', 'CLIENTES', 'VENDEDORES', 'USUARIOS', 'CONFIG'];
 
 export async function adminBackup(params) {
   const user = await requireAuth(params);
@@ -1437,9 +1439,13 @@ export async function adminRestore(params) {
   // Integridad del archivo unico: las tablas canonicas como arreglos y, si el respaldo trae checksum/conteos, deben calzar exacto.
   // Se aceptan tablas extra (agregadas al sistema despues): entran al final del orden seguro y tambien se verifican.
   const tablasBackup = [...BACKUP_TABLAS, ...Object.keys(backup.tablas).filter(t => !BACKUP_TABLAS.includes(t))];
-  for (const t of tablasBackup) if (!Array.isArray(backup.tablas[t])) throw new Error('Respaldo incompleto: falta la tabla ' + t + '. No se restauró nada.');
+  // Compatibilidad: respaldos anteriores a la seccion Asistencias no traen sus dos tablas; se verifican tal cual vienen y luego se completan vacias
+  const tablasNuevasAsist = ['EMPLEADOS_ASISTENCIA', 'REGISTROS_ASISTENCIA'];
+  for (const t of tablasBackup) if (!Array.isArray(backup.tablas[t]) && !tablasNuevasAsist.includes(t)) throw new Error('Respaldo incompleto: falta la tabla ' + t + '. No se restauró nada.');
   if (backup.checksumSha256 && backup.checksumSha256 !== checksumTablas(backup.tablas)) throw new Error('El checksum del respaldo no coincide: el archivo está dañado o fue modificado. No se restauró nada.');
-  if (backup.conteos) for (const t of tablasBackup) if (Number(backup.conteos[t] ?? -1) !== backup.tablas[t].length) throw new Error('Los conteos del respaldo no calzan con su contenido. No se restauró nada.');
+  if (backup.conteos) for (const t of tablasBackup) if (Array.isArray(backup.tablas[t]) && Number(backup.conteos[t] ?? -1) !== backup.tablas[t].length) throw new Error('Los conteos del respaldo no calzan con su contenido. No se restauró nada.');
+  for (const t of tablasNuevasAsist) if (!Array.isArray(backup.tablas[t])) backup.tablas[t] = [];
+  if (backup.conteos) for (const t of tablasNuevasAsist) if (backup.conteos[t] !== undefined && Number(backup.conteos[t]) !== backup.tablas[t].length) throw new Error('Los conteos del respaldo no calzan con su contenido. No se restauró nada.');
   const colsDe = async (t) => {
     const r = await pool.request().input('t', sql.NVarChar(100), t)
       .query("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA='dbo' AND TABLE_NAME=@t");

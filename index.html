@@ -179,6 +179,8 @@
           <button class="admin-nav-btn" data-admin-sec="usuarios">Usuarios</button>
           <button class="admin-nav-btn" data-admin-sec="deudas" title="Deudas y movimientos">Deudas/Movimientos</button>
           <button class="admin-nav-btn" data-admin-sec="vendedores">Vendedores</button>
+          <button class="admin-nav-btn hidden" id="nav-asistencias" data-admin-sec="asistencias">Asistencias</button>
+          <button class="admin-nav-btn hidden" id="nav-nuevo" data-admin-sec="nuevo">NUEVO</button>
         </div>
         <div id="admin-msg" class="msg"></div>
       </div>
@@ -302,6 +304,67 @@
           <div id="admin-vendedores-list" class="list mt"></div>
         </div>
       </div>
+
+      <div id="admin-sec-asistencias" class="admin-section hidden">
+        <div class="card">
+          <div class="detail-head" style="margin-bottom:0">
+            <div style="flex:1;min-width:220px">
+              <h3 style="margin:0">Control de asistencias</h3>
+              <p class="muted small" style="margin:4px 0 0">Registro diario por empleado: ingreso, break y salida. Completa las horas y pulsa Guardar día (dejar todo vacío borra el registro de ese empleado en la fecha).</p>
+            </div>
+          </div>
+          <div id="asist-msg" class="msg"></div>
+          <div class="grid2 mt" style="align-items:end">
+            <div><label for="asist-fecha">Fecha</label><input id="asist-fecha" type="date" /></div>
+            <div><span class="label">Día</span><div id="asist-dia-nombre" class="value">—</div></div>
+          </div>
+          <div id="asist-dia-list" class="list mt"></div>
+          <div class="item-actions mt"><button id="btn-asist-guardar-dia" class="btn btn-primary" type="button">Guardar día</button></div>
+        </div>
+        <div class="card">
+          <div class="detail-head" style="margin-bottom:0">
+            <div style="flex:1;min-width:220px">
+              <h3 style="margin:0">Registro de empleados</h3>
+              <p class="muted small" style="margin:4px 0 0">Empleados con su jornada y horario programado.</p>
+            </div>
+            <div class="item-actions" style="margin-top:0">
+              <button id="btn-asist-new-empleado" class="btn btn-primary" type="button">+ Nuevo empleado</button>
+            </div>
+          </div>
+          <div id="asist-empleados-list" class="list mt"></div>
+        </div>
+        <div class="card" id="asist-reporte-card">
+          <div class="detail-head" style="margin-bottom:0">
+            <div style="flex:1;min-width:220px">
+              <h3 style="margin:0">Reporte de asistencias</h3>
+              <p class="muted small" style="margin:4px 0 0">Ordenado por fecha y hora de ingreso. Imprimible en hoja A4.</p>
+            </div>
+          </div>
+          <div class="grid3 mt" style="align-items:end">
+            <div><label for="asist-desde">Desde</label><input id="asist-desde" type="date" /></div>
+            <div><label for="asist-hasta">Hasta</label><input id="asist-hasta" type="date" /></div>
+            <div><label for="asist-rep-empleado">Empleado</label><select id="asist-rep-empleado"><option value="">Todos los empleados</option></select></div>
+          </div>
+          <div class="item-actions mt">
+            <button id="btn-asist-reporte" class="btn btn-primary" type="button">Ver reporte</button>
+            <button id="btn-asist-print" class="btn btn-light" type="button">Imprimir reporte</button>
+          </div>
+          <div id="asist-reporte-info" class="muted small mt"></div>
+          <div id="asist-reporte-list" class="mt"></div>
+        </div>
+      </div>
+
+      <div id="admin-sec-nuevo" class="admin-section hidden">
+        <div class="card">
+          <div class="detail-head" style="margin-bottom:0">
+            <div style="flex:1;min-width:220px">
+              <h3 style="margin:0">Sección nueva <span class="badge st-REPROGRAMADO">NUEVO</span></h3>
+              <p class="muted small" style="margin:4px 0 0">Pendiente de definir: este espacio quedó creado solo para el admin maestro, listo para el próximo módulo.</p>
+            </div>
+          </div>
+          <div class="empty" style="margin:12px 0 0">Esta sección está <strong>pendiente</strong> y aún no tiene contenido.</div>
+        </div>
+      </div>
     </section>
 
   </main>
@@ -399,6 +462,7 @@
               <div class="span-full"><label class="check check-field"><input id="adm-u-pva" type="checkbox" checked /> <span>Puede visualizar rutas antiguas</span></label></div>
               <div class="span-full"><label class="check check-field"><input id="adm-u-pvf" type="checkbox" checked /> <span>Puede visualizar rutas futuras</span></label></div>
               <div class="span-full"><label class="check check-field"><input id="adm-u-pvd" type="checkbox" checked /> <span>Puede ver deudas</span></label></div>
+              <div class="span-full"><label class="check check-field"><input id="adm-u-pas" type="checkbox" /> <span>Puede ver la sección Asistencias (solo si es ADMIN; el maestro siempre puede)</span></label></div>
             </div>
           </div>
           <div class="form-section">
@@ -457,6 +521,27 @@
             </div>
             <button class="btn btn-light" type="button" id="btn-admin-cancel-vendedor">Cancelar</button>
             <button class="btn btn-primary" type="button" id="btn-admin-save-vendedor">Guardar vendedor</button>
+          </div>
+        </div>
+
+        <div id="form-pane-empleado" class="form-pane hidden">
+          <input id="adm-e-id" type="hidden" />
+          <div class="form-section">
+            <div class="form-section-title">Datos del empleado</div>
+            <div class="form-grid">
+              <div class="span2"><label for="adm-e-nombre">Nombre completo *</label><input id="adm-e-nombre" placeholder="Ej: María Fernández" /></div>
+              <div><label for="adm-e-cargo">Cargo</label><input id="adm-e-cargo" placeholder="Ej: Repartidor, almacén…" /></div>
+              <div><label for="adm-e-jornada">Jornada</label><select id="adm-e-jornada"><option value="Completa">Completa</option><option value="Media jornada">Media jornada</option><option value="Por turnos">Por turnos</option><option value="Otra">Otra</option></select></div>
+              <div><label for="adm-e-hep">Hora de entrada programada</label><input id="adm-e-hep" type="time" /></div>
+              <div><label for="adm-e-hsp">Hora de salida programada</label><input id="adm-e-hsp" type="time" /></div>
+              <div><label for="adm-e-telefono">Teléfono</label><input id="adm-e-telefono" placeholder="Opcional" /></div>
+              <div><label for="adm-e-activo">Estado</label><select id="adm-e-activo"><option value="1">Activo</option><option value="0">Inactivo</option></select></div>
+              <div class="span2"><label for="adm-e-notas">Notas</label><input id="adm-e-notas" placeholder="Opcional" /></div>
+            </div>
+          </div>
+          <div class="form-actions">
+            <button class="btn btn-light" type="button" id="btn-admin-cancel-empleado">Cancelar</button>
+            <button class="btn btn-primary" type="button" id="btn-admin-save-empleado">Guardar empleado</button>
           </div>
         </div>
 

@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v172";
+  const APP_VERSION = "v173";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -1801,7 +1801,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
   }
 
   function setAdminSection(sec) {
-    const allowed = ["dashboard","rutas","clientes","usuarios","deudas","vendedores"];
+    const allowed = ["dashboard","rutas","clientes","usuarios","deudas","vendedores","asistencias","nuevo"];
     state.admin.section = allowed.includes(sec) ? sec : "dashboard";
     qsa(".admin-nav-btn[data-admin-sec]").forEach(b => b.classList.toggle("active", b.getAttribute("data-admin-sec") === state.admin.section));
     qsa(".admin-section").forEach(el => el.classList.toggle("hidden", el.id !== `admin-sec-${state.admin.section}`));
@@ -1829,6 +1829,10 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
         await Promise.all([loadAdminVendedores({ silent: true }), loadAdminClientes(opts)]);
       } else if (current === "vendedores") {
         await loadAdminVendedores(opts);
+      } else if (current === "asistencias") {
+        await loadAsistencias(opts);
+      } else if (current === "nuevo") {
+        // Seccion pendiente: sin carga de datos por ahora
       } else if (current === "rutas") {
         const res = await API.adminDashboard({ pin: state.session.pin, fecha: adminFecha() });
         if (!res || !res.ok) throw new Error(res?.error || "No se pudieron cargar las rutas.");
@@ -1978,6 +1982,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     cliente: { pane: "#form-pane-cliente", title: "Nuevo cliente", sub: "Solo el nombre es obligatorio. Puedes añadir teléfonos y direcciones.", focus: "#adm-c-nombre" },
     usuario: { pane: "#form-pane-usuario", title: "Nuevo usuario", sub: "Define el PIN y el rol. El nombre de hoja es el que verá el repartidor.", focus: "#adm-u-nombre" },
     vendedor: { pane: "#form-pane-vendedor", title: "Nuevo vendedor", sub: "Registra los datos del vendedor una sola vez.", focus: "#adm-v-nombre" },
+    empleado: { pane: "#form-pane-empleado", title: "Nuevo empleado", sub: "Registra al empleado con su jornada y horario programado.", focus: "#adm-e-nombre" },
     ruta: { pane: "#form-pane-ruta", title: "Nueva ruta", sub: "Completa la cabecera y agrega los pedidos. Al crear, la ruta aparecerá en Resumen.", focus: "#adm-r-usuario" },
   };
   function openFormModal(type, opts = {}) {
@@ -2779,6 +2784,9 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     setView("admin");
     qs("#subtitle").textContent = "Administración";
     const bkCard = qs("#admin-backup-card"); if (bkCard) bkCard.classList.toggle("hidden", !state.session?.usuario?.esAdminMaestro);
+    const esMNav = !!state.session?.usuario?.esAdminMaestro;
+    const navAsist = qs("#nav-asistencias"); if (navAsist) navAsist.classList.toggle("hidden", !(esMNav || !!state.session?.usuario?.puedeVerAsistencias));
+    const navNuevo = qs("#nav-nuevo"); if (navNuevo) navNuevo.classList.toggle("hidden", !esMNav);
     setAdminSection(state.admin.section || "dashboard");
     await loadAdminSection(state.admin.section || "dashboard");
   }
@@ -2816,6 +2824,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         const pvaEl=qs("#adm-u-pva"); if(pvaEl) pvaEl.checked=u.puedeVerRutasAntiguas!==false;
         const pvfEl=qs("#adm-u-pvf"); if(pvfEl) pvfEl.checked=u.puedeVerRutasFuturas!==false;
         const pvdEl=qs("#adm-u-pvd"); if(pvdEl) pvdEl.checked=u.puedeVerDeudas!==false;
+        const pasEl=qs("#adm-u-pas"); if(pasEl) pasEl.checked=!!u.puedeVerAsistencias;
         ensurePhoneRows("adm-u-tels", Array.isArray(u.telefonos)&&u.telefonos.length?u.telefonos:(u.telefono?[{tipo:"movil",numero:u.telefono}]:[]));
         ensureAddressRows("adm-u-dirs", Array.isArray(u.direcciones)&&u.direcciones.length?u.direcciones:(u.direccion?[{tipo:"casa",direccion:u.direccion}]:[]));
         openFormModal("usuario", { title: "Editar usuario", subtitle: `${u.nombre || u.idUsuario} · ID ${u.idUsuario}` });
@@ -2879,6 +2888,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const rol=qs("#adm-u-rol"); if(rol) rol.value="REPARTIDOR";
     const act=qs("#adm-u-activo"); if(act) act.value="1";
     const pcd=qs("#adm-u-pcd"); if(pcd) pcd.checked=false;
+    const pas=qs("#adm-u-pas"); if(pas) pas.checked=false;
     ["adm-u-pva","adm-u-pvf","adm-u-pvd"].forEach(id=>{ const el=qs("#"+id); if(el) el.checked=true; });
     ensurePhoneRows("adm-u-tels",[]); ensureAddressRows("adm-u-dirs",[]);
   }
@@ -2909,6 +2919,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         puedeVerRutasAntiguas: !!qs("#adm-u-pva")?.checked,
         puedeVerRutasFuturas: !!qs("#adm-u-pvf")?.checked,
         puedeVerDeudas: !!qs("#adm-u-pvd")?.checked,
+        puedeVerAsistencias: !!qs("#adm-u-pas")?.checked,
         notas: qs("#adm-u-notas").value.trim()
       });
       if (!res || !res.ok) throw new Error(res?.error || "No se pudo guardar usuario.");
@@ -3023,6 +3034,210 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       await loadAdminClientes({ silent:true });
     } catch(e) { if (msg) { msg.textContent=e.message||String(e); msg.className="msg err"; } toast(e.message||String(e), 4000); }
   }
+  // ===== ASISTENCIAS (solo admin maestro o admin con permiso activado en Usuarios) =====
+  function diaSemanaUI(fechaISO) {
+    try { const s = new Intl.DateTimeFormat('es-PE', { timeZone: 'UTC', weekday: 'long' }).format(new Date(fechaISO + 'T12:00:00Z')); return s ? s.charAt(0).toUpperCase() + s.slice(1) : ''; } catch (e) { return ''; }
+  }
+  let _asistEmpleados = [];
+  let _asistReporteRows = [];
+
+  function renderAsistEmpleados() {
+    const box = qs("#asist-empleados-list"); if (!box) return;
+    if (!_asistEmpleados.length) { box.innerHTML = `<div class="empty card" style="margin:0">Aún no hay empleados registrados. Agrega el primero con el botón <strong>+ Nuevo empleado</strong>.</div>`; return; }
+    box.innerHTML = _asistEmpleados.map(e => `
+      <div class="item">
+        <div class="item-head"><div><div class="item-name">${esc(e.nombre)} ${e.activo ? "" : '<span class="muted small">(INACTIVO)</span>'}</div>
+        <div class="item-addr">ID: ${esc(e.idEmpleado)}${e.cargo ? ` · ${esc(e.cargo)}` : ""} · Jornada: <strong>${esc(e.jornada || "-")}</strong>${(e.horaEntradaProg || e.horaSalidaProg) ? ` · Programado: ${esc(e.horaEntradaProg || "--:--")} – ${esc(e.horaSalidaProg || "--:--")}` : ""}${e.telefono ? ` · Tel: ${esc(e.telefono)}` : ""}</div></div>
+        <div class="item-actions"><button class="btn btn-light btn-small" data-edit-emp="${esc(e.idEmpleado)}">Editar</button><button class="btn btn-danger btn-small" data-del-emp="${esc(e.idEmpleado)}">Eliminar</button></div></div>
+      </div>`).join("");
+    qsa("[data-edit-emp]", box).forEach(b => b.addEventListener("click", () => {
+      const e = _asistEmpleados.find(x => String(x.idEmpleado) === String(b.getAttribute("data-edit-emp"))); if (!e) return;
+      qs("#adm-e-id").value = e.idEmpleado || ""; qs("#adm-e-nombre").value = e.nombre || ""; qs("#adm-e-cargo").value = e.cargo || "";
+      const j = qs("#adm-e-jornada"); if (j) j.value = e.jornada || "Completa";
+      const hep = qs("#adm-e-hep"); if (hep) hep.value = e.horaEntradaProg || "";
+      const hsp = qs("#adm-e-hsp"); if (hsp) hsp.value = e.horaSalidaProg || "";
+      qs("#adm-e-telefono").value = e.telefono || ""; qs("#adm-e-activo").value = e.activo ? "1" : "0"; qs("#adm-e-notas").value = e.notas || "";
+      openFormModal("empleado", { title: "Editar empleado", subtitle: `${e.nombre || e.idEmpleado} · ID ${e.idEmpleado}` });
+    }));
+    qsa("[data-del-emp]", box).forEach(b => b.addEventListener("click", async () => {
+      const e = _asistEmpleados.find(x => String(x.idEmpleado) === String(b.getAttribute("data-del-emp"))); if (!e) return;
+      if (!confirm(`¿Eliminar al empleado ${e.nombre || e.idEmpleado}?\n\nSolo se puede eliminar si no tiene registros de asistencia. Si ya tiene registros, desactívalo en lugar de eliminarlo.`)) return;
+      try {
+        showLoading(true);
+        const res = await API.asistenciasEliminarEmpleado({ pin: state.session.pin, idEmpleado: e.idEmpleado });
+        if (!res || !res.ok) throw new Error(res?.error || "No se pudo eliminar el empleado.");
+        toast("Empleado eliminado");
+        await loadAsistencias({ silent: true });
+      } catch (err) { toast(err.message || String(err), 4500); }
+      finally { showLoading(false); }
+    }));
+  }
+
+  async function loadAsistDia() {
+    const box = qs("#asist-dia-list"); if (!box) return;
+    const fecha = qs("#asist-fecha")?.value || todayISO();
+    const diaEl = qs("#asist-dia-nombre"); if (diaEl) diaEl.textContent = diaSemanaUI(fecha) || "—";
+    const res = await API.asistenciasDia({ pin: state.session.pin, fecha });
+    if (!res || !res.ok) throw new Error(res?.error || "No se pudieron cargar las asistencias del día.");
+    const regs = Array.isArray(res.registros) ? res.registros : [];
+    if (!regs.length) { box.innerHTML = `<div class="empty card" style="margin:0">Aún no hay empleados registrados. Agrega el primero con el botón <strong>+ Nuevo empleado</strong>.</div>`; return; }
+    box.innerHTML = regs.map(r => `
+      <div class="item asist-row" data-emp="${esc(r.idEmpleado)}">
+        <div class="item-head"><div><div class="item-name">${esc(r.nombre)}${r.activo === false ? ' <span class="muted small">(INACTIVO)</span>' : ""}</div>
+        <div class="item-addr">${esc(r.cargo || "")}${r.cargo ? " · " : ""}Jornada: <strong>${esc(r.jornada || "-")}</strong>${(r.idRegistro) ? ' · <strong>Registrado</strong>' : ' · Sin registro este día'}</div></div></div>
+        <div class="grid4 mt">
+          <div><label>Hora de ingreso</label><input class="asist-hi" type="time" value="${esc(r.horaIngreso || "")}" ${r.activo === false ? "disabled" : ""} /></div>
+          <div><label>Inicio de break</label><input class="asist-hib" type="time" value="${esc(r.horaInicioBreak || "")}" ${r.activo === false ? "disabled" : ""} /></div>
+          <div><label>Fin de break</label><input class="asist-hfb" type="time" value="${esc(r.horaFinBreak || "")}" ${r.activo === false ? "disabled" : ""} /></div>
+          <div><label>Hora de salida</label><input class="asist-hs" type="time" value="${esc(r.horaSalida || "")}" ${r.activo === false ? "disabled" : ""} /></div>
+        </div>
+        <div class="mt"><label>Observación</label><input class="asist-obs" value="${esc(r.observacion || "")}" placeholder="Opcional" ${r.activo === false ? "disabled" : ""} /></div>
+      </div>`).join("");
+  }
+
+  async function guardarAsistDia() {
+    const fecha = qs("#asist-fecha")?.value || todayISO();
+    const registros = qsa("#asist-dia-list .asist-row").map(row => ({
+      idEmpleado: row.getAttribute("data-emp") || "",
+      horaIngreso: row.querySelector(".asist-hi")?.value || "",
+      horaInicioBreak: row.querySelector(".asist-hib")?.value || "",
+      horaFinBreak: row.querySelector(".asist-hfb")?.value || "",
+      horaSalida: row.querySelector(".asist-hs")?.value || "",
+      observacion: (row.querySelector(".asist-obs")?.value || "").trim()
+    }));
+    if (!registros.length) { toast("No hay empleados para guardar.", 3500); return; }
+    try {
+      showLoading(true);
+      const res = await API.asistenciasGuardarDia({ pin: state.session.pin, fecha, registros });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudo guardar el día.");
+      toast(`Día guardado: ${res.guardados} registro(s)${res.eliminados ? `, ${res.eliminados} vacío(s) eliminado(s)` : ""}.`);
+      await loadAsistDia();
+      await loadAsistReporte({ silent: true });
+    } catch (e) { toast(e.message || String(e), 4500); }
+    finally { showLoading(false); }
+  }
+
+  function renderAsistReporte(res) {
+    const box = qs("#asist-reporte-list");
+    const info = qs("#asist-reporte-info");
+    const regs = Array.isArray(res?.registros) ? res.registros : [];
+    _asistReporteRows = regs;
+    if (info) info.textContent = regs.length ? `${regs.length} registro(s) del ${fmtFechaCorta(res.desde)} al ${fmtFechaCorta(res.hasta)}, ordenados por fecha y hora de ingreso.` : "";
+    if (!box) return;
+    if (!regs.length) { box.innerHTML = `<div class="empty card" style="margin:0">Sin registros de asistencia en el rango elegido.</div>`; return; }
+    box.innerHTML = `<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Fecha</th><th>Día</th><th>Empleado</th><th>Jornada</th><th>Ingreso</th><th>Inicio break</th><th>Fin break</th><th>Salida</th><th>Observación</th></tr></thead><tbody>${
+      regs.map(r => `<tr><td><strong>${esc(fmtFechaCorta(r.fecha))}</strong></td><td>${esc(r.dia || "")}</td><td><strong>${esc(r.nombre)}</strong>${r.cargo ? `<div class="muted small">${esc(r.cargo)}</div>` : ""}</td><td>${esc(r.jornada || "-")}</td><td><strong>${esc(r.horaIngreso || "—")}</strong></td><td>${esc(r.horaInicioBreak || "—")}</td><td>${esc(r.horaFinBreak || "—")}</td><td><strong>${esc(r.horaSalida || "—")}</strong></td><td>${esc(r.observacion || "")}</td></tr>`).join("")
+    }</tbody></table></div>`;
+  }
+
+  async function loadAsistReporte(opts = {}) {
+    const box = qs("#asist-reporte-list");
+    if (box && !opts.silent) box.innerHTML = `<span class="muted small">Cargando reporte...</span>`;
+    const desde = qs("#asist-desde")?.value || todayISO();
+    const hasta = qs("#asist-hasta")?.value || desde;
+    const idEmpleado = qs("#asist-rep-empleado")?.value || "";
+    const res = await API.asistenciasReporte({ pin: state.session.pin, desde, hasta, idEmpleado });
+    if (!res || !res.ok) throw new Error(res?.error || "No se pudo cargar el reporte de asistencias.");
+    renderAsistReporte(res);
+    return res;
+  }
+
+  async function loadAsistencias(opts = {}) {
+    if (!state.session || !state.isAdmin) return;
+    const msg = qs("#asist-msg");
+    try {
+      const resEmp = await API.asistenciasEmpleados({ pin: state.session.pin });
+      if (!resEmp || !resEmp.ok) throw new Error(resEmp?.error || "No se pudieron cargar los empleados.");
+      _asistEmpleados = Array.isArray(resEmp.empleados) ? resEmp.empleados : [];
+      renderAsistEmpleados();
+      const sel = qs("#asist-rep-empleado");
+      if (sel) { const actual = sel.value; sel.innerHTML = `<option value="">Todos los empleados</option>` + _asistEmpleados.map(e => `<option value="${esc(e.idEmpleado)}">${esc(e.nombre)}</option>`).join(""); sel.value = actual || ""; }
+      const f = qs("#asist-fecha"); if (f && !f.value) f.value = todayISO();
+      const dEl = qs("#asist-desde"), hEl = qs("#asist-hasta");
+      if (dEl && !dEl.value) { const d30 = new Date(todayISO() + "T12:00:00Z"); d30.setUTCDate(d30.getUTCDate() - 30); dEl.value = d30.toISOString().slice(0, 10); }
+      if (hEl && !hEl.value) hEl.value = todayISO();
+      await loadAsistDia();
+      await loadAsistReporte(opts);
+      if (msg) { msg.textContent = ""; msg.className = "msg"; }
+    } catch (e) {
+      if (msg) { msg.textContent = e.message || String(e); msg.className = "msg err"; }
+      if (!opts.silent) toast(e.message || String(e), 4500);
+    }
+  }
+
+  function resetEmpleadoForm() {
+    ["adm-e-id","adm-e-nombre","adm-e-cargo","adm-e-telefono","adm-e-notas","adm-e-hep","adm-e-hsp"].forEach(id => { const el = qs("#" + id); if (el) el.value = ""; });
+    const j = qs("#adm-e-jornada"); if (j) j.value = "Completa";
+    const act = qs("#adm-e-activo"); if (act) act.value = "1";
+  }
+  function openNewEmpleadoForm() { resetEmpleadoForm(); openFormModal("empleado"); }
+
+  async function saveAdminEmpleado() {
+    const msg = qs("#form-modal-msg"); if (msg) { msg.textContent = "Guardando..."; msg.className = "msg muted"; }
+    try {
+      const res = await API.asistenciasGuardarEmpleado({
+        pin: state.session.pin,
+        empleado: {
+          idEmpleado: qs("#adm-e-id").value.trim(),
+          nombre: qs("#adm-e-nombre").value.trim(),
+          cargo: qs("#adm-e-cargo").value.trim(),
+          jornada: qs("#adm-e-jornada")?.value || "Completa",
+          horaEntradaProg: qs("#adm-e-hep")?.value || "",
+          horaSalidaProg: qs("#adm-e-hsp")?.value || "",
+          telefono: qs("#adm-e-telefono").value.trim(),
+          activo: qs("#adm-e-activo").value === "1",
+          notas: qs("#adm-e-notas").value.trim()
+        }
+      });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudo guardar el empleado.");
+      if (msg) { msg.textContent = "Empleado guardado: " + res.idEmpleado; msg.className = "msg ok"; }
+      resetEmpleadoForm();
+      closeFormModal();
+      toast("Empleado guardado");
+      await loadAsistencias({ silent: true });
+    } catch (e) { if (msg) { msg.textContent = e.message || String(e); msg.className = "msg err"; } toast(e.message || String(e), 4000); }
+  }
+
+  async function printAsistenciasReporte() {
+    try {
+      const res = await loadAsistReporte({ silent: true });
+      const regs = res.registros || [];
+      if (!regs.length) { toast("No hay registros para imprimir en ese rango.", 3500); return; }
+      const empSel = qs("#asist-rep-empleado");
+      const empNom = empSel?.selectedOptions?.[0]?.textContent || "Todos los empleados";
+      const rows = regs.map(r => `<tr><td><strong>${esc(fmtFechaCorta(r.fecha))}</strong></td><td>${esc(r.dia || "")}</td><td><strong>${esc(r.nombre)}</strong>${r.cargo ? `<div class="sm">${esc(r.cargo)}</div>` : ""}</td><td>${esc(r.jornada || "-")}</td><td class="c"><strong>${esc(r.horaIngreso || "—")}</strong></td><td class="c">${esc(r.horaInicioBreak || "—")}</td><td class="c">${esc(r.horaFinBreak || "—")}</td><td class="c"><strong>${esc(r.horaSalida || "—")}</strong></td><td>${esc(r.observacion || "")}</td></tr>`).join("");
+      const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Reporte de Asistencias</title>
+        <style>
+          @page { size: A4 landscape; margin: 10mm; }
+          *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+          body{font-family:Arial,Helvetica,sans-serif;color:#111;margin:0;font-size:9.5pt;line-height:1.35;font-variant-numeric:tabular-nums}
+          h1{margin:0;font-size:17pt} h2{margin:2pt 0 0;font-size:10pt;color:#444;font-weight:normal}
+          .meta{display:flex;flex-wrap:wrap;gap:4pt 14pt;margin:8pt 0 10pt;font-size:9.5pt}
+          table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:9pt}
+          thead{display:table-header-group}
+          th,td{border:0.6pt solid #333;padding:3pt 4pt;vertical-align:top;overflow-wrap:anywhere}
+          th{background:#f2f2f2;font-size:8.5pt;text-align:left}
+          tbody tr{break-inside:avoid}
+          .c{text-align:center} .sm{font-size:8pt;color:#222;margin-top:1.5pt;line-height:1.3}
+          .foot{margin-top:10pt;font-size:9pt;display:flex;justify-content:space-between;gap:12pt;flex-wrap:wrap}
+          @media screen{body{margin:16px}}
+          @media print{.noprint{display:none}}
+        </style></head><body>
+        <div class="noprint" style="margin-bottom:10px"><button onclick="window.print()" style="padding:8px 14px">Imprimir / Guardar PDF</button></div>
+        <h1>Mundo Escolar - Reporte de Asistencias</h1>
+        <h2>Ordenado por fecha y hora de ingreso. Horas en horario de Trujillo (Perú).</h2>
+        <div class="meta"><span><strong>Rango:</strong> ${esc(fmtFechaCorta(res.desde))} al ${esc(fmtFechaCorta(res.hasta))}</span><span><strong>Empleado:</strong> ${esc(empNom)}</span><span><strong>Registros:</strong> ${regs.length}</span><span><strong>Generado:</strong> ${esc(fmtFechaLocal(new Date().toISOString(), true))}</span></div>
+        <table><colgroup><col style="width:11%"><col style="width:10%"><col style="width:20%"><col style="width:11%"><col style="width:9%"><col style="width:10%"><col style="width:10%"><col style="width:9%"><col style="width:10%"></colgroup>
+        <thead><tr><th>Fecha</th><th>Día</th><th>Empleado</th><th>Jornada</th><th class="c">Ingreso</th><th class="c">Inicio break</th><th class="c">Fin break</th><th class="c">Salida</th><th>Observación</th></tr></thead>
+        <tbody>${rows}</tbody></table>
+        <div class="foot"><div><strong>Total de registros:</strong> ${regs.length}</div><div>Mundo Escolar · Control de Asistencias</div></div>
+        </body></html>`;
+      const w = window.open("", "_blank");
+      if (!w) { toast("Permite las ventanas emergentes para imprimir el reporte.", 4000); return; }
+      w.document.write(html); w.document.close(); w.focus();
+    } catch (e) { toast(e.message || String(e), 4500); }
+  }
+
   async function loadAdminClientes(opts = {}) {
     if (!state.session || !state.isAdmin) return;
     const box = qs("#admin-clientes-list");
@@ -4117,6 +4332,14 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     bindEnterToSave(qs("#form-pane-ruta"), "#btn-admin-create-ruta", { excludeSelector: ".admin-entrega-row, .quick-client" });
     bindEnterToSave(qs("#admin-quick-client-body"), "#btn-admin-quick-save-client");
     const adminReloadVend = qs("#btn-admin-reload-vendedores"); if (adminReloadVend) adminReloadVend.addEventListener("click", () => loadAdminVendedores());
+    const btnNewEmpleado = qs("#btn-asist-new-empleado"); if (btnNewEmpleado) btnNewEmpleado.addEventListener("click", openNewEmpleadoForm);
+    const adminSaveEmp = qs("#btn-admin-save-empleado"); if (adminSaveEmp) adminSaveEmp.addEventListener("click", saveAdminEmpleado);
+    const cancelEmp = qs("#btn-admin-cancel-empleado"); if (cancelEmp) cancelEmp.addEventListener("click", () => { resetEmpleadoForm(); closeFormModal(); });
+    bindEnterToSave(qs("#form-pane-empleado"), "#btn-admin-save-empleado");
+    const asistFecha = qs("#asist-fecha"); if (asistFecha) asistFecha.addEventListener("change", () => loadAsistDia().catch(e => toast(e.message || String(e), 4000)));
+    const btnAsistGuardarDia = qs("#btn-asist-guardar-dia"); if (btnAsistGuardarDia) btnAsistGuardarDia.addEventListener("click", guardarAsistDia);
+    const btnAsistReporte = qs("#btn-asist-reporte"); if (btnAsistReporte) btnAsistReporte.addEventListener("click", () => loadAsistReporte().catch(e => toast(e.message || String(e), 4000)));
+    const btnAsistPrint = qs("#btn-asist-print"); if (btnAsistPrint) btnAsistPrint.addEventListener("click", printAsistenciasReporte);
     bindListSearch("#adm-u-q", "#admin-users-list");
     bindListSearch("#adm-v-q", "#admin-vendedores-list");
     bindListSearch("#adm-deudas-q", "#admin-deudas");
