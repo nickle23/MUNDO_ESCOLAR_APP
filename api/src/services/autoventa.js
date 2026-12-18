@@ -104,8 +104,11 @@ export async function adminSaveCargaAutoventa(params) {
   }
   const idsGuardados = new Set(preparados.filter(p => p.idCarga).map(p => p.idCarga));
   for (const r of actuales.recordset) {
-    if (!idsGuardados.has(String(r.ID_CARGA)) && round2(toNum(r.CANTIDAD_VENDIDA)) > 0.001) {
-      throw new Error(`El producto "${r.PRODUCTO}" ya tiene ventas registradas: no se puede quitar de la carga. Anula sus ventas primero si corresponde.`);
+    if (!idsGuardados.has(String(r.ID_CARGA))) {
+      const cntV = await pool.request().input('idCarga', sql.NVarChar(100), String(r.ID_CARGA)).query('SELECT COUNT(*) AS n FROM dbo.VENTAS_AUTOVENTA WHERE ID_CARGA=@idCarga');
+      if (Number(cntV.recordset[0]?.n || 0) > 0) {
+        throw new Error(`El producto "${r.PRODUCTO}" ya tiene ventas registradas: no se puede quitar de la carga (el historial de ventas, incluidas las anuladas, se conserva).`);
+      }
     }
   }
 

@@ -16,7 +16,7 @@ dotenv.config();
 if (!process.env.TZ) process.env.TZ = 'America/Lima';
 
 // Debe coincidir con APP_VERSION en js/app.js y con CACHE en sw.js (subir los tres juntos en cada release)
-const APP_VERSION = 'v184';
+const APP_VERSION = 'v185';
 
 const app = express();
 app.disable('x-powered-by');

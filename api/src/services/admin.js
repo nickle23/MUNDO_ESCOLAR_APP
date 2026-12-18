@@ -36,7 +36,7 @@ function requireAdmin(user) {
 // FECHA_HORA se guarda en UTC-naive: los rangos por dia se calculan en hora de Peru (UTC-5)
 // y se envian como texto UTC para que el driver no los convierta a la hora local del proceso.
 // Movimientos exclusivos del admin maestro: el resto de admins NUNCA los ve en listas ni en Excel (borrados, reinicio, respaldos, seguridad, descargas)
-export const TIPOS_SOLO_MAESTRO_SQL = `'MOVIMIENTO_ELIMINADO','SISTEMA_REINICIADO','RESPALDO_CREADO','RESPALDO_DESCARGADO','RESPALDO_RESTAURADO','SEGURIDAD','DESCARGA'`;
+export const TIPOS_SOLO_MAESTRO_SQL = `'MOVIMIENTO_ELIMINADO','SISTEMA_REINICIADO','RESPALDO_CREADO','RESPALDO_DESCARGADO','RESPALDO_RESTAURADO','SEGURIDAD','DESCARGA','ASISTENCIA_DIA','EMPLEADO_ASISTENCIA','ASISTENCIA_ELIMINADA','FERIADO_ASISTENCIA'`;
 
 function limaDayRangeUtc(fecha) {
   const ini = new Date(fecha + 'T00:00:00-05:00');
@@ -1182,7 +1182,8 @@ export async function adminDeleteRuta(params) {
     const txi = new sql.Request(tx);
     const cli = await txi.input('idRuta', sql.NVarChar(100), idRuta).query(
       `SELECT DISTINCT ID_CLIENTE AS id FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta AND ID_CLIENTE IS NOT NULL
-       UNION SELECT DISTINCT ID_CLIENTE AS id FROM dbo.DEUDAS WHERE ID_RUTA_ORIGEN=@idRuta`);
+       UNION SELECT DISTINCT ID_CLIENTE AS id FROM dbo.DEUDAS WHERE ID_RUTA_ORIGEN=@idRuta
+       UNION SELECT DISTINCT ID_CLIENTE AS id FROM dbo.VENTAS_AUTOVENTA WHERE ID_RUTA=@idRuta AND ID_CLIENTE IS NOT NULL`);
     const clientes = cli.recordset.map(x => String(x.id || '').trim()).filter(Boolean);
     // Snapshot previo al borrado para el registro inalterable de eliminacion (los movimientos de la ruta SE CONSERVAN)
     const snapR = await new sql.Request(tx).input('idRuta', sql.NVarChar(100), idRuta).query(`SELECT COUNT(*) AS nEnt, ISNULL(SUM(ISNULL(TOTAL_PAGADO_HOY,0)+ISNULL(COBRO_DEUDA_ANTERIOR,0)),0) AS totPagado FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta`);
@@ -1193,7 +1194,9 @@ export async function adminDeleteRuta(params) {
     await registrarMovimientoTx(tx, { tipo: 'RUTA_ELIMINADA', idCliente: null, clienteNombre: '', idRuta, idEntrega: '', idDeuda: '', montoAplicado: round2(toNum(sEnt.totPagado) + avVendido), efectivo: 0, yape: 0, transferencia: 0, resultado: 'RUTA_ELIMINADA', vencimientoNuevo: '', usuario: user.nombre || user.id, observacion: `Eliminación forzada de ruta ${idRuta} (${toDateStr(route.FECHA)} · ${route.CONDUCTOR || ''}): ${sEnt.nEnt || 0} pedidos, pagado S/ ${round2(toNum(sEnt.totPagado)).toFixed(2)}, autoventa S/ ${avVendido.toFixed(2)}, deudas anuladas ${sDeu.nDeu || 0} (S/ ${round2(toNum(sDeu.totDeu)).toFixed(2)})` });
     await new sql.Request(tx).input('idRuta', sql.NVarChar(100), idRuta)
       .query(`UPDATE dbo.DEUDAS SET SALDO_PENDIENTE=0, ESTADO='ANULADA', OBSERVACION=ISNULL(OBSERVACION,'') + ' | Anulada por eliminación de la ruta ' + @idRuta, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA_ORIGEN=@idRuta AND UPPER(ESTADO)<>'ANULADA'`);
-    try { await new sql.Request(tx).input('idRuta', sql.NVarChar(100), idRuta).query('DELETE FROM dbo.CARGA_AUTOVENTA WHERE ID_RUTA=@idRuta'); } catch (e) {}
+    // Orden correcto: primero las ventas y luego su carga (nunca dejar ventas huerfanas de su carga ni viceversa)
+    await new sql.Request(tx).input('idRuta', sql.NVarChar(100), idRuta).query('DELETE FROM dbo.VENTAS_AUTOVENTA WHERE ID_RUTA=@idRuta');
+    await new sql.Request(tx).input('idRuta', sql.NVarChar(100), idRuta).query('DELETE FROM dbo.CARGA_AUTOVENTA WHERE ID_RUTA=@idRuta');
     await new sql.Request(tx).input('idRuta', sql.NVarChar(100), idRuta).query('DELETE FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta');
     await new sql.Request(tx).input('idRuta', sql.NVarChar(100), idRuta).query('DELETE FROM dbo.INDICE_RUTAS WHERE ID_RUTA=@idRuta');
     for (const idc of clientes) { try { await actualizarSaldoClienteTx(tx, idc); } catch {} }
@@ -1239,6 +1242,9 @@ export async function adminDeleteUsuario(params) {
   if (!t) throw new Error('Usuario no encontrado.');
   if (Number(t.ES_ADMIN_MAESTRO || 0) === 1) throw new Error('El admin maestro no se puede eliminar.');
   if (!user.esAdminMaestro && String(t.ROL || '').toUpperCase() === 'ADMIN') throw new Error('Solo el admin maestro puede eliminar cuentas administradoras.');
+  // Candado de alineacion: las rutas asignadas apuntan a este usuario (FK_RUTAS_USUARIO); se bloquea con mensaje claro en vez de fallar a mitad de camino
+  const nRutas = await pool.request().input('id', sql.NVarChar(50), idUsuario).query('SELECT COUNT(*) AS c FROM dbo.INDICE_RUTAS WHERE ID_USUARIO=@id');
+  if (Number(nRutas.recordset[0]?.c || 0) > 0) throw new Error(`Este usuario tiene ${nRutas.recordset[0].c} ruta(s) asignada(s): reasígnalas a otro usuario o desactívalo en su lugar.`);
   const tx = new sql.Transaction(pool);
   await tx.begin();
   try {
@@ -1289,7 +1295,8 @@ export async function adminDeleteCliente(params) {
 
   const checks = [
     { q: 'SELECT COUNT(*) c FROM dbo.ENTREGAS WHERE ID_CLIENTE=@id', msg: 'el cliente tiene entregas/rutas asociadas' },
-    { q: "SELECT COUNT(*) c FROM dbo.DEUDAS WHERE ID_CLIENTE=@id AND UPPER(ESTADO)<>'ANULADA' AND SALDO_PENDIENTE>0.009", msg: 'el cliente tiene deudas pendientes' },
+    { q: "SELECT COUNT(*) c FROM dbo.DEUDAS WHERE ID_CLIENTE=@id", msg: 'el cliente tiene deudas registradas en su historial (pendientes, pagadas o anuladas)' },
+    { q: "SELECT COUNT(*) c FROM dbo.VENTAS_AUTOVENTA WHERE ID_CLIENTE=@id", msg: 'el cliente tiene ventas de autoventa registradas' },
     { q: "SELECT COUNT(*) c FROM dbo.MOVIMIENTOS WHERE ID_CLIENTE=@id AND TIPO NOT IN ('CLIENTE_GUARDADO','CLIENTE_ELIMINADO')", msg: 'el cliente tiene movimientos registrados' },
   ];
   for (const c of checks) {

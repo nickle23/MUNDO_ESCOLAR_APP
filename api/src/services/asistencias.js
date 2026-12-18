@@ -1,6 +1,7 @@
 import { getPool, sql } from '../db.js';
 import { requireAuth } from './auth.js';
 import { toNum, round2, toDateStr, todayISO, feriadosPeru } from '../utils.js';
+import { registrarMovimientoTx } from './debts.js';
 
 // ===== ASISTENCIAS (solo admin maestro; el maestro puede activar el permiso por usuario en Usuarios) =====
 function cleanStr(v, max = 200) { return String(v ?? '').trim().slice(0, max); }
@@ -21,6 +22,12 @@ async function puedeAsistencias(pool, user) {
 async function assertPuedeAsistencias(pool, user) {
   if (!esAdmin(user)) throw new Error('No autorizado: se requiere rol ADMIN.');
   if (!(await puedeAsistencias(pool, user))) throw new Error('No tienes permiso para ver la sección Asistencias. Pídele al admin maestro que la active en Usuarios.');
+}
+
+// Toda accion de Asistencias queda registrada en el historial auditable (MOVIMIENTOS) dentro de la misma transaccion:
+// si el registro falla, la accion completa se revierte (nada queda guardado sin constancia).
+async function auditarAsistenciaTx(tx, user, tipo, resultado, observacion) {
+  await registrarMovimientoTx(tx, { tipo, idCliente: null, clienteNombre: '', idRuta: '', idEntrega: '', idDeuda: '', montoAplicado: 0, efectivo: 0, yape: 0, transferencia: 0, resultado, vencimientoNuevo: '', usuario: user.nombre || user.id, observacion });
 }
 
 function horaVal(v, campo) {
@@ -163,18 +170,28 @@ export async function asistenciasGuardarEmpleado(params) {
   const activo = emp.activo === false || String(emp.activo) === '0' ? 0 : 1;
   const fechaIngreso = toDateStr(emp.fechaIngreso || '') || null;
   if (!idEmpleado) idEmpleado = await nextEmpleadoId(pool);
-  const ex = await pool.request().input('id', sql.NVarChar(50), idEmpleado).query('SELECT TOP 1 ID_EMPLEADO FROM dbo.EMPLEADOS_ASISTENCIA WHERE ID_EMPLEADO=@id');
-  const req = pool.request()
-    .input('id', sql.NVarChar(50), idEmpleado).input('nombre', sql.NVarChar(200), nombre)
-    .input('cargo', sql.NVarChar(150), cargo || null).input('jornada', sql.NVarChar(100), jornada)
-    .input('hep', sql.NVarChar(11), horaEntradaProg).input('hsp', sql.NVarChar(11), horaSalidaProg)
-    .input('tel', sql.NVarChar(50), telefono || null).input('activo', sql.Bit, activo).input('notas', sql.NVarChar(500), notas || null)
-    .input('dni', sql.NVarChar(15), dni).input('dir', sql.NVarChar(300), direccion).input('hj', sql.Decimal(6, 2), horasJornada)
-    .input('fing', sql.Date, fechaIngreso);
-  if (ex.recordset[0]) {
-    await req.query('UPDATE dbo.EMPLEADOS_ASISTENCIA SET NOMBRE=@nombre, CARGO=@cargo, JORNADA=@jornada, HORA_ENTRADA_PROG=@hep, HORA_SALIDA_PROG=@hsp, HORAS_JORNADA=@hj, FECHA_INGRESO=@fing, TELEFONO=@tel, ACTIVO=@activo, NOTAS=@notas, DNI=@dni, DIRECCION=@dir, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_EMPLEADO=@id');
-  } else {
-    await req.query('INSERT INTO dbo.EMPLEADOS_ASISTENCIA (ID_EMPLEADO,NOMBRE,CARGO,JORNADA,HORA_ENTRADA_PROG,HORA_SALIDA_PROG,HORAS_JORNADA,FECHA_INGRESO,TELEFONO,ACTIVO,NOTAS,DNI,DIRECCION) VALUES (@id,@nombre,@cargo,@jornada,@hep,@hsp,@hj,@fing,@tel,@activo,@notas,@dni,@dir)');
+  const txEmp = new sql.Transaction(pool);
+  await txEmp.begin();
+  try {
+    const ex = await new sql.Request(txEmp).input('id', sql.NVarChar(50), idEmpleado).query('SELECT TOP 1 ID_EMPLEADO FROM dbo.EMPLEADOS_ASISTENCIA WHERE ID_EMPLEADO=@id');
+    const esActualizacion = !!ex.recordset[0];
+    const req = new sql.Request(txEmp)
+      .input('id', sql.NVarChar(50), idEmpleado).input('nombre', sql.NVarChar(200), nombre)
+      .input('cargo', sql.NVarChar(150), cargo || null).input('jornada', sql.NVarChar(100), jornada)
+      .input('hep', sql.NVarChar(11), horaEntradaProg).input('hsp', sql.NVarChar(11), horaSalidaProg)
+      .input('tel', sql.NVarChar(50), telefono || null).input('activo', sql.Bit, activo).input('notas', sql.NVarChar(500), notas || null)
+      .input('dni', sql.NVarChar(15), dni).input('dir', sql.NVarChar(300), direccion).input('hj', sql.Decimal(6, 2), horasJornada)
+      .input('fing', sql.Date, fechaIngreso);
+    if (esActualizacion) {
+      await req.query('UPDATE dbo.EMPLEADOS_ASISTENCIA SET NOMBRE=@nombre, CARGO=@cargo, JORNADA=@jornada, HORA_ENTRADA_PROG=@hep, HORA_SALIDA_PROG=@hsp, HORAS_JORNADA=@hj, FECHA_INGRESO=@fing, TELEFONO=@tel, ACTIVO=@activo, NOTAS=@notas, DNI=@dni, DIRECCION=@dir, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_EMPLEADO=@id');
+    } else {
+      await req.query('INSERT INTO dbo.EMPLEADOS_ASISTENCIA (ID_EMPLEADO,NOMBRE,CARGO,JORNADA,HORA_ENTRADA_PROG,HORA_SALIDA_PROG,HORAS_JORNADA,FECHA_INGRESO,TELEFONO,ACTIVO,NOTAS,DNI,DIRECCION) VALUES (@id,@nombre,@cargo,@jornada,@hep,@hsp,@hj,@fing,@tel,@activo,@notas,@dni,@dir)');
+    }
+    await auditarAsistenciaTx(txEmp, user, 'EMPLEADO_ASISTENCIA', esActualizacion ? 'EMPLEADO_ACTUALIZADO' : 'EMPLEADO_CREADO', `Empleado de asistencia ${esActualizacion ? 'actualizado' : 'registrado'}: ${idEmpleado} (${nombre} · DNI ${dni} · ${cargo || jornada}${horasJornada ? ` · ${horasJornada} h/día` : ''} · ${activo ? 'Activo' : 'Inactivo'})`);
+    await txEmp.commit();
+  } catch (e) {
+    try { await txEmp.rollback(); } catch (_) {}
+    throw e;
   }
   return { ok: true, idEmpleado };
 }
@@ -187,7 +204,17 @@ export async function asistenciasEliminarEmpleado(params) {
   if (!idEmpleado) throw new Error('Falta el empleado.');
   const cnt = await pool.request().input('id', sql.NVarChar(50), idEmpleado).query('SELECT COUNT(*) AS n FROM dbo.REGISTROS_ASISTENCIA WHERE ID_EMPLEADO=@id');
   if (Number(cnt.recordset[0]?.n || 0) > 0) throw new Error('Este empleado ya tiene registros de asistencia: no se puede eliminar. Desactívalo en su lugar.');
-  await pool.request().input('id', sql.NVarChar(50), idEmpleado).query('DELETE FROM dbo.EMPLEADOS_ASISTENCIA WHERE ID_EMPLEADO=@id');
+  const empRow = (await pool.request().input('id', sql.NVarChar(50), idEmpleado).query('SELECT TOP 1 NOMBRE, DNI FROM dbo.EMPLEADOS_ASISTENCIA WHERE ID_EMPLEADO=@id')).recordset[0];
+  const txDel = new sql.Transaction(pool);
+  await txDel.begin();
+  try {
+    await new sql.Request(txDel).input('id', sql.NVarChar(50), idEmpleado).query('DELETE FROM dbo.EMPLEADOS_ASISTENCIA WHERE ID_EMPLEADO=@id');
+    await auditarAsistenciaTx(txDel, user, 'EMPLEADO_ASISTENCIA', 'EMPLEADO_ELIMINADO', `Empleado de asistencia eliminado: ${idEmpleado} (${empRow?.NOMBRE || ''} · DNI ${empRow?.DNI || '-'})`);
+    await txDel.commit();
+  } catch (e) {
+    try { await txDel.rollback(); } catch (_) {}
+    throw e;
+  }
   return { ok: true, idEmpleado };
 }
 
@@ -272,6 +299,9 @@ export async function asistenciasGuardarDia(params) {
         await rq.query('INSERT INTO dbo.REGISTROS_ASISTENCIA (ID_REGISTRO,ID_EMPLEADO,FECHA,HORA_INGRESO,HORA_INICIO_BREAK,HORA_FIN_BREAK,HORA_SALIDA,ESTADO,JUSTIFICADA,JUSTIFICACION,OBSERVACION,CREADO_POR) VALUES (@idReg,@idEmp,@fecha,@hi,@hib,@hfb,@hs,@estado,@jus,@jusm,@obs,@usr)');
       }
       guardados++;
+    }
+    if (guardados + eliminados > 0) {
+      await auditarAsistenciaTx(tx, user, 'ASISTENCIA_DIA', 'ASISTENCIA_GUARDADA', `Registro diario de asistencia del ${fecha}: ${guardados} registro(s) guardado(s)${eliminados ? `, ${eliminados} vaciado(s) por quedar sin datos` : ''}`);
     }
     await tx.commit();
   } catch (e) {
@@ -375,9 +405,20 @@ export async function asistenciasEliminarRegistros(params) {
   const desde = fechaValida(params.desde);
   const hasta = fechaValida(params.hasta || params.desde);
   if (hasta < desde) throw new Error('La fecha hasta no puede ser anterior a la fecha desde.');
-  const del = await pool.request().input('desde', sql.Date, desde).input('hasta', sql.Date, hasta)
-    .query('DELETE FROM dbo.REGISTROS_ASISTENCIA WHERE FECHA >= @desde AND FECHA <= @hasta');
-  return { ok: true, eliminados: Number(del.rowsAffected?.[0] || 0), desde, hasta };
+  const txDelR = new sql.Transaction(pool);
+  await txDelR.begin();
+  let eliminados = 0;
+  try {
+    const del = await new sql.Request(txDelR).input('desde', sql.Date, desde).input('hasta', sql.Date, hasta)
+      .query('DELETE FROM dbo.REGISTROS_ASISTENCIA WHERE FECHA >= @desde AND FECHA <= @hasta');
+    eliminados = Number(del.rowsAffected?.[0] || 0);
+    await auditarAsistenciaTx(txDelR, user, 'ASISTENCIA_ELIMINADA', 'REGISTROS_ELIMINADOS', `Registros de asistencia eliminados por rango (${desde} a ${hasta}): ${eliminados} registro(s). Los empleados y feriados no se tocaron.`);
+    await txDelR.commit();
+  } catch (e) {
+    try { await txDelR.rollback(); } catch (_) {}
+    throw e;
+  }
+  return { ok: true, eliminados, desde, hasta };
 }
 
 // Auto-carga de feriados: cualquier año 2020-2035 sin ningun feriado cargado se completa solo (pasado y futuro)
@@ -411,13 +452,21 @@ export async function asistenciasGuardarFeriado(params) {
   const nombre = cleanStr(params.nombre, 150);
   if (!nombre) throw new Error('El nombre del feriado es obligatorio (ej.: Navidad).');
   const observacion = cleanStr(params.observacion, 300);
-  const ex = await pool.request().input('fecha', sql.Date, fecha).query('SELECT TOP 1 FECHA FROM dbo.FERIADOS_ASISTENCIA WHERE FECHA=@fecha');
-  if (ex.recordset[0]) {
-    await pool.request().input('fecha', sql.Date, fecha).input('nombre', sql.NVarChar(150), nombre).input('obs', sql.NVarChar(300), observacion || null)
-      .query('UPDATE dbo.FERIADOS_ASISTENCIA SET NOMBRE=@nombre, OBSERVACION=@obs WHERE FECHA=@fecha');
-  } else {
-    await pool.request().input('fecha', sql.Date, fecha).input('nombre', sql.NVarChar(150), nombre).input('obs', sql.NVarChar(300), observacion || null)
-      .query('INSERT INTO dbo.FERIADOS_ASISTENCIA (FECHA,NOMBRE,OBSERVACION) VALUES (@fecha,@nombre,@obs)');
+  const txFer = new sql.Transaction(pool);
+  await txFer.begin();
+  try {
+    const ex = await new sql.Request(txFer).input('fecha', sql.Date, fecha).query('SELECT TOP 1 FECHA FROM dbo.FERIADOS_ASISTENCIA WHERE FECHA=@fecha');
+    const reqF = new sql.Request(txFer).input('fecha', sql.Date, fecha).input('nombre', sql.NVarChar(150), nombre).input('obs', sql.NVarChar(300), observacion || null);
+    if (ex.recordset[0]) {
+      await reqF.query('UPDATE dbo.FERIADOS_ASISTENCIA SET NOMBRE=@nombre, OBSERVACION=@obs WHERE FECHA=@fecha');
+    } else {
+      await reqF.query('INSERT INTO dbo.FERIADOS_ASISTENCIA (FECHA,NOMBRE,OBSERVACION) VALUES (@fecha,@nombre,@obs)');
+    }
+    await auditarAsistenciaTx(txFer, user, 'FERIADO_ASISTENCIA', 'FERIADO_GUARDADO', `Feriado ${ex.recordset[0] ? 'actualizado' : 'registrado'}: ${fecha} (${nombre})`);
+    await txFer.commit();
+  } catch (e) {
+    try { await txFer.rollback(); } catch (_) {}
+    throw e;
   }
   return { ok: true, fecha, nombre };
 }
@@ -427,6 +476,16 @@ export async function asistenciasEliminarFeriado(params) {
   const pool = await getPool();
   await assertPuedeAsistencias(pool, user);
   const fecha = fechaValida(params.fecha);
-  await pool.request().input('fecha', sql.Date, fecha).query('DELETE FROM dbo.FERIADOS_ASISTENCIA WHERE FECHA=@fecha');
+  const ferRow = (await pool.request().input('fecha', sql.Date, fecha).query('SELECT TOP 1 NOMBRE FROM dbo.FERIADOS_ASISTENCIA WHERE FECHA=@fecha')).recordset[0];
+  const txDelF = new sql.Transaction(pool);
+  await txDelF.begin();
+  try {
+    await new sql.Request(txDelF).input('fecha', sql.Date, fecha).query('DELETE FROM dbo.FERIADOS_ASISTENCIA WHERE FECHA=@fecha');
+    await auditarAsistenciaTx(txDelF, user, 'FERIADO_ASISTENCIA', 'FERIADO_ELIMINADO', `Feriado eliminado: ${fecha} (${ferRow?.NOMBRE || '-'})`);
+    await txDelF.commit();
+  } catch (e) {
+    try { await txDelF.rollback(); } catch (_) {}
+    throw e;
+  }
   return { ok: true, fecha };
 }

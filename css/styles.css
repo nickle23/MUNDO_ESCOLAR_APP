@@ -794,3 +794,28 @@ body:has(#view-login:not(.hidden)) #view-login .card { border-top: 3px solid var
 @keyframes meModalIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 .modal:not(.hidden) .modal-panel { animation: meModalIn 0.16s ease-out; }
 @media (prefers-reduced-motion: reduce) { .modal-panel { animation: none !important; } }
+
+/* ===== Dinamismo Fiori v185: entrada suave de vistas/secciones, hover solo con mouse fino, foco visible y scrollbars sutiles ===== */
+@keyframes meViewIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+.view:not(.hidden), .admin-section:not(.hidden), .route-section:not(.hidden) { animation: meViewIn 0.18s ease-out; }
+.card, .item { transition: box-shadow 0.15s ease, border-color 0.15s ease; }
+.admin-nav-btn, .route-nav-btn { transition: background-color 0.12s ease, color 0.12s ease; }
+.admin-nav-btn.active, .route-nav-btn.active { background-color: var(--primary-soft); }
+.btn-primary { box-shadow: 0 1px 3px rgba(10, 110, 209, 0.35); }
+.btn { transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease, transform 0.08s ease; }
+:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+* { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 999px; }
+*::-webkit-scrollbar-track { background: transparent; }
+@media (hover: hover) and (pointer: fine) {
+  .card:hover { box-shadow: 0 4px 14px rgba(29, 35, 39, 0.10); border-color: var(--border-strong); }
+  .item:hover { border-color: var(--border-strong); }
+  body.dark .card:hover { box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35); }
+  .admin-table tbody tr:hover td { background: var(--primary-soft); }
+  .btn-primary:hover:not(:disabled) { box-shadow: 0 2px 8px rgba(10, 110, 209, 0.40); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .view:not(.hidden), .admin-section:not(.hidden), .route-section:not(.hidden) { animation: none !important; }
+  .btn:active:not(:disabled) { transform: none; }
+}
