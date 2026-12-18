@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v188";
+  const APP_VERSION = "v189";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -1695,6 +1695,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     else if (id === "app-modal") ctx = { idRuta: state.adminRouteId || null };
     else if (id === "detail-modal") { ctx = { idEntrega: state.current?.idEntrega || null, idRuta: state.route?.idRuta || state.adminRouteId || null }; snapshot = { vals: serializeVals(modalEl) }; }
     else if (id === "cuenta-modal") ctx = { idCliente: (typeof _cuentaData !== "undefined" && _cuentaData?.cliente?.idCliente) || null };
+    else if (id === "asist-dia-modal") ctx = { fecha: qs("#asist-fecha")?.value || "" };
     else if (id === "deuda-modal") { snapshot = { vals: serializeVals(modalEl) }; ctx = { idCliente: (typeof _dmClienteId !== "undefined" ? _dmClienteId : "") || null }; }
     else if (id === "cal-modal") ctx = { scope: state.calScope || "adm" };
     else if (id === "info-modal") {
@@ -1747,6 +1748,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
         return;
       }
       if (modalId === "cuenta-modal" && e.ctx?.idCliente) { openEstadoCuenta(e.ctx.idCliente); return; }
+      if (modalId === "asist-dia-modal") { openAsistDiaModal(); return; }
       if (modalId === "cal-modal") { openCalendar(e.ctx?.scope || "adm"); return; }
       if (modalId === "backup-modal") { openBackupModal(); return; }
       if (modalId === "deuda-modal") { openDeudaModal(e.ctx?.idCliente ? { idCliente: e.ctx.idCliente } : {}); if (e.snapshot) applyVals(qs("#deuda-modal"), e.snapshot.vals); return; }
@@ -2101,6 +2103,11 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
   }
   function closeTopModal() {
     if (isLayerOpen("pin-modal")) return closePinModal(null);
+    if (isLayerOpen("asist-modal")) return closeAsistModal();
+    if (isLayerOpen("asist-reporte-modal")) return closeAsistReporteModal();
+    if (isLayerOpen("asist-dia-modal")) return closeAsistDiaModal();
+    if (isLayerOpen("feriados-modal")) return closeFeriadosModal();
+    if (isLayerOpen("empleados-modal")) return hideLayer("empleados-modal");
     if (isLayerOpen("cal-modal")) return closeCalModal();
     if (isLayerOpen("backup-modal")) return closeBackupModal();
     if (isLayerOpen("info-modal")) return closeInfoModal();
@@ -2112,6 +2119,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
   }
   function closeAllModals() {
     hideLayer("app-modal"); hideLayer("form-modal"); hideLayer("detail-modal"); hideLayer("cal-modal"); hideLayer("backup-modal"); hideLayer("cuenta-modal"); hideLayer("deuda-modal"); hideLayer("info-modal");
+    hideLayer("asist-modal"); hideLayer("asist-dia-modal"); hideLayer("asist-reporte-modal"); hideLayer("feriados-modal"); hideLayer("empleados-modal");
     closePinModal(null);
     const vd = qs("#view-detail"); if (vd) vd.classList.add("hidden");
   }
@@ -3115,6 +3123,19 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     return `${min < 0 ? '−' : '+'}${fmtHoras(min)}`;
   }
 
+  // El registro del dia vive en su propio modal: la seccion solo muestra la fecha y los accesos
+  function openAsistDiaModal() {
+    const m = qs("#asist-dia-modal"); if (!m) return;
+    m.classList.remove("hidden"); m.setAttribute("aria-hidden", "false"); syncModalBody();
+    loadAsistDia().catch(e => toast(e.message || String(e), 4000));
+  }
+  function closeAsistDiaModal() { hideLayer("asist-dia-modal"); }
+  function openAsistReporteModal() {
+    const m = qs("#asist-reporte-modal"); if (!m) return;
+    m.classList.remove("hidden"); m.setAttribute("aria-hidden", "false"); syncModalBody();
+  }
+  function closeAsistReporteModal() { hideLayer("asist-reporte-modal"); }
+
   async function loadAsistDia() {
     const box = qs("#asist-dia-list"); if (!box) return;
     const fecha = qs("#asist-fecha")?.value || todayISO();
@@ -3125,6 +3146,8 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     _asistFeriadoDia = res.feriado || null;
     const banner = qs("#asist-feriado-banner");
     if (banner) { banner.classList.toggle("hidden", !_asistFeriadoDia); banner.textContent = _asistFeriadoDia ? `Feriado: ${_asistFeriadoDia.nombre} — quien no registre asistencia figurará como Feriado en el reporte (no como falta).` : ""; }
+    const subDia = qs("#asist-dia-modal-sub");
+    if (subDia) subDia.textContent = `${fmtFechaCorta(fecha)} · ${diaSemanaUI(fecha) || "—"} · ${_asistDiaRegs.length} empleado(s)${_asistFeriadoDia ? ` · Feriado: ${_asistFeriadoDia.nombre}` : ""}`;
     if (!_asistDiaRegs.length) { box.innerHTML = `<div class="empty card" style="margin:0">Aún no hay empleados registrados. Agrega el primero con el botón <strong>+ Nuevo empleado</strong>.</div>`; return; }
     box.innerHTML = _asistDiaRegs.map(r => {
       const badge = r.idRegistro ? asistEstadoBadge(r.estado, r.justificada) : (_asistFeriadoDia ? asistEstadoBadge('FERIADO') : '<span class="badge st-PENDIENTE">Sin registrar</span>');
@@ -4656,7 +4679,10 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const adminSaveEmp = qs("#btn-admin-save-empleado"); if (adminSaveEmp) adminSaveEmp.addEventListener("click", saveAdminEmpleado);
     const cancelEmp = qs("#btn-admin-cancel-empleado"); if (cancelEmp) cancelEmp.addEventListener("click", () => { resetEmpleadoForm(); closeFormModal(); });
     bindEnterToSave(qs("#form-pane-empleado"), "#btn-admin-save-empleado");
-    const asistFecha = qs("#asist-fecha"); if (asistFecha) asistFecha.addEventListener("change", () => loadAsistDia().catch(e => toast(e.message || String(e), 4000)));
+    const asistFecha = qs("#asist-fecha"); if (asistFecha) asistFecha.addEventListener("change", () => { openAsistDiaModal(); loadAsistReporte({ silent: true }).catch(() => {}); });
+    const btnAsistAbrirDia = qs("#btn-asist-abrir-dia"); if (btnAsistAbrirDia) btnAsistAbrirDia.addEventListener("click", openAsistDiaModal);
+    qsa("[data-asistdia-close]").forEach(el => el.addEventListener("click", closeAsistDiaModal));
+    qsa("[data-asistrep-close]").forEach(el => el.addEventListener("click", closeAsistReporteModal));
     const btnAsistGuardar = qs("#btn-asist-f-guardar"); if (btnAsistGuardar) btnAsistGuardar.addEventListener("click", saveAsistModal);
     const btnAsistEliminarReg = qs("#btn-asist-f-eliminar"); if (btnAsistEliminarReg) btnAsistEliminarReg.addEventListener("click", deleteAsistModal);
     qsa("[data-asist-close]").forEach(el => el.addEventListener("click", closeAsistModal));
@@ -4671,7 +4697,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const btnFerNext = qs("#fer-next"); if (btnFerNext) btnFerNext.addEventListener("click", () => moverMesFeriados(1));
     const btnRevisarFeriados = qs("#btn-asist-feriados"); if (btnRevisarFeriados) btnRevisarFeriados.addEventListener("click", openFeriadosModal);
     const btnVerEmpleados = qs("#btn-asist-empleados"); if (btnVerEmpleados) btnVerEmpleados.addEventListener("click", () => { const m = qs("#empleados-modal"); if (m) { m.classList.remove("hidden"); m.setAttribute("aria-hidden", "false"); syncModalBody(); } });
-    const btnAsistReporte = qs("#btn-asist-reporte"); if (btnAsistReporte) btnAsistReporte.addEventListener("click", () => loadAsistReporte().catch(e => toast(e.message || String(e), 4000)));
+    const btnAsistReporte = qs("#btn-asist-reporte"); if (btnAsistReporte) btnAsistReporte.addEventListener("click", () => loadAsistReporte().then(() => openAsistReporteModal()).catch(e => toast(e.message || String(e), 4000)));
     const btnAsistPrint = qs("#btn-asist-print"); if (btnAsistPrint) btnAsistPrint.addEventListener("click", printAsistenciasReporte);
     const btnAsistBorrarDia = qs("#btn-asist-borrar-dia"); if (btnAsistBorrarDia) btnAsistBorrarDia.addEventListener("click", () => { const f = qs("#asist-fecha")?.value || todayISO(); eliminarRegistrosAsistUI(f, f); });
     const btnAsistDelRango = qs("#btn-asist-del-rango"); if (btnAsistDelRango) btnAsistDelRango.addEventListener("click", () => eliminarRegistrosAsistUI(qs("#asist-desde")?.value || todayISO(), qs("#asist-hasta")?.value || todayISO()));

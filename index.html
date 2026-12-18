@@ -310,17 +310,17 @@
           <div class="detail-head" style="margin-bottom:0">
             <div style="flex:1;min-width:220px">
               <h3 style="margin:0">Control de asistencias</h3>
-              <p class="muted small" style="margin:4px 0 0">Toca un empleado para registrar o editar su asistencia del día (ingreso, break y salida). El estado se calcula solo: presente o tardanza según su horario programado; también puedes marcar falta, feriado o descanso.</p>
+              <p class="muted small" style="margin:4px 0 0">Elige la fecha y abre el registro del día. Cada empleado se toca en su propio modal para marcar ingreso, break, salida, falta, feriado o descanso.</p>
+            </div>
+            <div class="item-actions" style="margin-top:0">
+              <button id="btn-asist-abrir-dia" class="btn btn-primary" type="button">Registrar asistencia del día</button>
             </div>
           </div>
           <div id="asist-msg" class="msg"></div>
-          <div class="grid2 mt" style="align-items:end">
+          <div class="grid2 mt" style="align-items:end;max-width:520px">
             <div><label for="asist-fecha">Fecha</label><input id="asist-fecha" type="date" /></div>
             <div><span class="label">Día</span><div id="asist-dia-nombre" class="value">—</div></div>
           </div>
-          <div id="asist-feriado-banner" class="debt-alert ok hidden" style="margin-top:10px"></div>
-          <div id="asist-dia-list" class="list mt"></div>
-          <div class="item-actions mt"><button id="btn-asist-borrar-dia" class="btn btn-danger" type="button">Borrar registros de este día</button></div>
         </div>
         <div class="card">
           <div class="detail-head" style="margin-bottom:0">
@@ -364,8 +364,6 @@
             <button id="btn-asist-del-rango" class="btn btn-danger" type="button">Eliminar registros del rango</button>
           </div>
           <div class="mt"><label class="check check-field"><input id="asist-rep-generar" type="checkbox" checked /> <span>Incluir faltas automáticas (días sin registro de empleados activos, desde su fecha de ingreso; en modo emergencia puedes desmarcarlo)</span></label></div>
-          <div id="asist-reporte-info" class="muted small mt"></div>
-          <div id="asist-reporte-list" class="mt"></div>
         </div>
       </div>
 
@@ -948,6 +946,51 @@
         <div id="cal-modal-grid" class="cal-grid-wrap"><span class="muted small">Cargando calendario…</span></div>
         <div class="cal-legend" style="justify-content:center"><span><i class="cal-dot has-route"></i>Hay ruta</span><span><i class="cal-dot has-open"></i>Hay ruta abierta</span><span><i class="cal-dot is-today"></i>Hoy</span><span><i class="cal-dot is-selected"></i>Seleccionada</span></div>
         <p class="muted small" style="text-align:center;margin:8px 0 0">Toca un día para ver sus rutas.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Registro de asistencias del dia: se abre al elegir la fecha o con su boton -->
+  <div id="asist-dia-modal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-asistdia-close></div>
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="asist-dia-modal-title">
+      <div class="modal-head">
+        <div class="modal-head-text">
+          <h3 id="asist-dia-modal-title" class="modal-title">Registro de asistencias</h3>
+          <p id="asist-dia-modal-sub" class="modal-subtitle">Elige la fecha y toca a cada empleado.</p>
+        </div>
+        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M3.5 8h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+        <button type="button" class="btn-back" data-asistdia-close aria-label="Cerrar" title="Cerrar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+      </div>
+      <div class="modal-body">
+        <div id="asist-feriado-banner" class="debt-alert ok hidden"></div>
+        <div id="asist-dia-list" class="list"></div>
+      </div>
+      <div class="form-actions">
+        <div class="actions-left"><button id="btn-asist-borrar-dia" class="btn btn-danger" type="button">Borrar registros de este día</button></div>
+        <button class="btn btn-light" type="button" data-asistdia-close>Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Resultado del reporte de asistencias (en modal, la pantalla no se amontona) -->
+  <div id="asist-reporte-modal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-asistrep-close></div>
+    <div class="modal-panel modal-panel-wide" role="dialog" aria-modal="true" aria-labelledby="asist-reporte-modal-title">
+      <div class="modal-head">
+        <div class="modal-head-text">
+          <h3 id="asist-reporte-modal-title" class="modal-title">Reporte de asistencias</h3>
+          <p id="asist-reporte-modal-sub" class="modal-subtitle">Resultado del rango elegido, ordenado por fecha y hora de ingreso.</p>
+        </div>
+        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M3.5 8h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+        <button type="button" class="btn-back" data-asistrep-close aria-label="Cerrar" title="Cerrar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+      </div>
+      <div class="modal-body">
+        <div id="asist-reporte-info" class="muted small"></div>
+        <div id="asist-reporte-list" class="mt"></div>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-light" type="button" data-asistrep-close>Cerrar</button>
       </div>
     </div>
   </div>
