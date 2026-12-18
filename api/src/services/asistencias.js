@@ -39,7 +39,7 @@ export function diaSemana(fechaISO) {
 
 function mapEmpleado(r) {
   return {
-    idEmpleado: r.ID_EMPLEADO, nombre: r.NOMBRE || '', cargo: r.CARGO || '', jornada: r.JORNADA || '',
+    idEmpleado: r.ID_EMPLEADO, nombre: r.NOMBRE || '', cargo: r.CARGO || '', jornada: r.JORNADA || '', dni: r.DNI || '', direccion: r.DIRECCION || '',
     horaEntradaProg: r.HORA_ENTRADA_PROG || '', horaSalidaProg: r.HORA_SALIDA_PROG || '',
     telefono: r.TELEFONO || '', activo: !!r.ACTIVO, notas: r.NOTAS || ''
   };
@@ -83,6 +83,11 @@ export async function asistenciasGuardarEmpleado(params) {
   let idEmpleado = cleanStr(emp.idEmpleado || params.idEmpleado, 50);
   const nombre = cleanStr(emp.nombre, 200);
   if (!nombre) throw new Error('El nombre del empleado es obligatorio.');
+  const dni = cleanStr(emp.dni, 15);
+  if (!dni) throw new Error('El DNI del empleado es obligatorio.');
+  if (!/^\d{8}$/.test(dni)) throw new Error('El DNI debe tener exactamente 8 dígitos.');
+  const direccion = cleanStr(emp.direccion, 300);
+  if (!direccion) throw new Error('La dirección del empleado es obligatoria.');
   const cargo = cleanStr(emp.cargo, 150);
   const jornada = cleanStr(emp.jornada, 100) || 'Completa';
   const horaEntradaProg = horaVal(emp.horaEntradaProg, 'hora de entrada programada');
@@ -96,11 +101,12 @@ export async function asistenciasGuardarEmpleado(params) {
     .input('id', sql.NVarChar(50), idEmpleado).input('nombre', sql.NVarChar(200), nombre)
     .input('cargo', sql.NVarChar(150), cargo || null).input('jornada', sql.NVarChar(100), jornada)
     .input('hep', sql.NVarChar(11), horaEntradaProg).input('hsp', sql.NVarChar(11), horaSalidaProg)
-    .input('tel', sql.NVarChar(50), telefono || null).input('activo', sql.Bit, activo).input('notas', sql.NVarChar(500), notas || null);
+    .input('tel', sql.NVarChar(50), telefono || null).input('activo', sql.Bit, activo).input('notas', sql.NVarChar(500), notas || null)
+    .input('dni', sql.NVarChar(15), dni).input('dir', sql.NVarChar(300), direccion);
   if (ex.recordset[0]) {
-    await req.query('UPDATE dbo.EMPLEADOS_ASISTENCIA SET NOMBRE=@nombre, CARGO=@cargo, JORNADA=@jornada, HORA_ENTRADA_PROG=@hep, HORA_SALIDA_PROG=@hsp, TELEFONO=@tel, ACTIVO=@activo, NOTAS=@notas, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_EMPLEADO=@id');
+    await req.query('UPDATE dbo.EMPLEADOS_ASISTENCIA SET NOMBRE=@nombre, CARGO=@cargo, JORNADA=@jornada, HORA_ENTRADA_PROG=@hep, HORA_SALIDA_PROG=@hsp, TELEFONO=@tel, ACTIVO=@activo, NOTAS=@notas, DNI=@dni, DIRECCION=@dir, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_EMPLEADO=@id');
   } else {
-    await req.query('INSERT INTO dbo.EMPLEADOS_ASISTENCIA (ID_EMPLEADO,NOMBRE,CARGO,JORNADA,HORA_ENTRADA_PROG,HORA_SALIDA_PROG,TELEFONO,ACTIVO,NOTAS) VALUES (@id,@nombre,@cargo,@jornada,@hep,@hsp,@tel,@activo,@notas)');
+    await req.query('INSERT INTO dbo.EMPLEADOS_ASISTENCIA (ID_EMPLEADO,NOMBRE,CARGO,JORNADA,HORA_ENTRADA_PROG,HORA_SALIDA_PROG,TELEFONO,ACTIVO,NOTAS,DNI,DIRECCION) VALUES (@id,@nombre,@cargo,@jornada,@hep,@hsp,@tel,@activo,@notas,@dni,@dir)');
   }
   return { ok: true, idEmpleado };
 }
@@ -202,7 +208,7 @@ export async function asistenciasReporte(params) {
   if (idEmpleado) req.input('idEmp', sql.NVarChar(50), idEmpleado);
   const r = await req.query(`
     SELECT a.ID_REGISTRO, a.ID_EMPLEADO, a.FECHA, a.HORA_INGRESO, a.HORA_INICIO_BREAK, a.HORA_FIN_BREAK, a.HORA_SALIDA, a.OBSERVACION,
-           e.NOMBRE, e.CARGO, e.JORNADA
+           e.NOMBRE, e.CARGO, e.JORNADA, e.DNI, e.DIRECCION
     FROM dbo.REGISTROS_ASISTENCIA a
     INNER JOIN dbo.EMPLEADOS_ASISTENCIA e ON e.ID_EMPLEADO = a.ID_EMPLEADO
     WHERE a.FECHA >= @desde AND a.FECHA <= @hasta${idEmpleado ? ' AND a.ID_EMPLEADO = @idEmp' : ''}
