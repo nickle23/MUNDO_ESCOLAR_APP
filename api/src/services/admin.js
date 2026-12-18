@@ -404,7 +404,7 @@ export async function adminMovimientosCSV(params) {
     .query(`SELECT ID_MOVIMIENTO, FECHA_HORA, TIPO, RESULTADO, ID_CLIENTE, CLIENTE_NOMBRE, ID_RUTA, ID_ENTREGA, ID_DEUDA, MONTO_APLICADO, EFECTIVO, YAPE, TRANSFERENCIA, USUARIO, OBSERVACION
             FROM dbo.MOVIMIENTOS WHERE FECHA_HORA >= CAST(@ini AS DATETIME2) AND FECHA_HORA < CAST(@fin AS DATETIME2)${user.esAdminMaestro ? '' : ` AND TIPO NOT IN (${TIPOS_SOLO_MAESTRO_SQL})`} ORDER BY FECHA_HORA ASC, ID_MOVIMIENTO ASC`);
   const tipoLblCsv = (t) => ({ PAGO_ENTREGA: 'Pago de pedido', COBRO_DEUDA: 'Abono de deuda', DEUDA_MANUAL: 'Deuda registrada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', CARGA_AUTOVENTA: 'Carga de autoventa', AUTOVENTA: 'Venta de autoventa', USUARIO_GUARDADO: 'Usuario guardado', USUARIO_DESCONECTADO: 'Usuario desconectado', CLIENTE_GUARDADO: 'Cliente guardado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_GUARDADO: 'Vendedor guardado', SISTEMA_REINICIADO: 'Sistema reiniciado', SESION: 'Sesión', ENTREGA_GUARDADA: 'Pedido guardado', ENTREGA_ESTADO: 'Estado del pedido', RUTA_ORDEN: 'Orden de ruta', RESPALDO_CREADO: 'Respaldo creado', RESPALDO_DESCARGADO: 'Respaldo descargado', RESPALDO_RESTAURADO: 'Respaldo restaurado', DESCARGA: 'Descarga', MOVIMIENTO_ELIMINADO: 'Registro eliminado', SEGURIDAD: 'Seguridad', USUARIO_ELIMINADO: 'Usuario eliminado', VENDEDOR_ELIMINADO: 'Vendedor eliminado', COBROS_TEMPORALES: 'Cobros temporales de ruta' }[String(t || '').toUpperCase()] || String(t || ''));
-  const resLblCsv = (r) => ({ PAGO_COMPLETO: 'Pago completo', PAGO_PARCIAL_GENERA_DEUDA: 'Pago parcial (genera deuda)', CANCELA_DEUDA: 'Deuda cancelada', ABONO_DEUDA: 'Abono a deuda', DEUDA_REGISTRADA: 'Deuda registrada', VENTA_AUTOVENTA: 'Venta registrada', VENTA_ANULADA: 'Venta anulada', CARGA_GUARDADA: 'Carga guardada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', USUARIO_CREADO: 'Usuario creado', USUARIO_ACTUALIZADO: 'Usuario actualizado', DESCONEXION_FORZADA: 'Desconexión forzada', CLIENTE_CREADO: 'Cliente creado', CLIENTE_ACTUALIZADO: 'Cliente actualizado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_CREADO: 'Vendedor creado', VENDEDOR_ACTUALIZADO: 'Vendedor actualizado', SESION_INICIADA: 'Sesión iniciada', SESION_CERRADA: 'Sesión cerrada', ORDEN_GUARDADO: 'Orden guardado', RESPALDO_CREADO: 'Respaldo creado', RESPALDO_RESTAURADO: 'Respaldo restaurado', SISTEMA_COMPLETO: 'Sistema completo', EXCEL_MOVIMIENTOS: 'Excel de movimientos', EXCEL_ESTADO_CUENTA: 'Excel de estado de cuenta', MOVIMIENTO_ELIMINADO: 'Registro eliminado', SEGURIDAD: 'Seguridad', USUARIO_ELIMINADO: 'Usuario eliminado', VENDEDOR_ELIMINADO: 'Vendedor eliminado', COBROS_TEMPORALES: 'Cobros temporales de ruta' }[String(r || '').toUpperCase()] || String(r || ''));
+  const resLblCsv = (r) => ({ PAGO_COMPLETO: 'Pago completo', PAGO_PARCIAL_GENERA_DEUDA: 'Pago parcial (genera deuda)', CANCELA_DEUDA: 'Deuda cancelada', ABONO_DEUDA: 'Abono a deuda', DEUDA_REGISTRADA: 'Deuda registrada', VENTA_AUTOVENTA: 'Venta registrada', VENTA_ANULADA: 'Venta anulada', CARGA_GUARDADA: 'Carga guardada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', USUARIO_CREADO: 'Usuario creado', USUARIO_ACTUALIZADO: 'Usuario actualizado', DESCONEXION_FORZADA: 'Desconexión forzada', CLIENTE_CREADO: 'Cliente creado', CLIENTE_ACTUALIZADO: 'Cliente actualizado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_CREADO: 'Vendedor creado', VENDEDOR_ACTUALIZADO: 'Vendedor actualizado', SESION_INICIADA: 'Sesión iniciada', SESION_CERRADA: 'Sesión cerrada', ORDEN_GUARDADO: 'Orden guardado', RESPALDO_CREADO: 'Respaldo creado', RESPALDO_RESTAURADO: 'Respaldo restaurado', SISTEMA_COMPLETO: 'Sistema completo', EXCEL_MOVIMIENTOS: 'Excel de movimientos', EXCEL_ESTADO_CUENTA: 'Excel de estado de cuenta', MOVIMIENTO_ELIMINADO: 'Registro eliminado', ELIMINACION_MASIVA: 'Eliminación masiva', SEGURIDAD: 'Seguridad', USUARIO_ELIMINADO: 'Usuario eliminado', VENDEDOR_ELIMINADO: 'Vendedor eliminado', COBROS_TEMPORALES: 'Cobros temporales de ruta' }[String(r || '').toUpperCase()] || String(r || ''));
   const dineroCsv = (v) => round2(toNum(v)).toFixed(2).replace('.', ',');
   const head = ['N°', 'Fecha y hora', 'Tipo', 'Resultado', 'Cliente', 'ID Cliente', 'Ruta', 'Entrega', 'Deuda', 'Monto aplicado (S/)', 'Efectivo (S/)', 'Yape (S/)', 'Transferencia (S/)', 'Usuario', 'Observación'];
   const lines = [head.map(csvEsc).join(';')];
@@ -1662,6 +1662,50 @@ export async function adminDeleteMovimiento(params) {
     throw e;
   }
   return { ok: true, eliminado: idMovimiento };
+}
+
+// Eliminacion masiva de movimientos (solo admin maestro, con PIN): por rango de fechas (dia de Peru) o todos.
+// Deja exactamente una constancia MOVIMIENTO_ELIMINADO con el conteo y el alcance de lo borrado.
+export async function adminDeleteMovimientosRango(params) {
+  const user = await requireAuth(params);
+  requireAdmin(user);
+  const pool = await getPool();
+  await assertMaestroVerificado(pool, user);
+  const confirmPin = cleanStr(params.confirmPin ?? params.password ?? params.contrasena, 50);
+  if (!confirmPin) throw new Error('Ingresa tu contraseña para eliminar movimientos.');
+  const pr = await pool.request().input('id', sql.NVarChar(50), user.id).query('SELECT TOP 1 PIN FROM dbo.USUARIOS WHERE ID_USUARIO=@id AND ACTIVO=1');
+  if (!pr.recordset[0] || String(pr.recordset[0].PIN || '') !== confirmPin) throw new Error('Contraseña incorrecta. No se eliminó nada.');
+  const todos = params.todos === true || params.todos === 'true' || params.todos === 1 || params.todos === '1';
+  const desde = toDateStr(params.desde || '');
+  const hasta = toDateStr(params.hasta || '');
+  let ini = null, fin = null;
+  if (!todos) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(desde) || !/^\d{4}-\d{2}-\d{2}$/.test(hasta)) throw new Error('Selecciona las fechas desde y hasta, o elige eliminar todos los registros.');
+    if (hasta < desde) throw new Error('La fecha hasta no puede ser anterior a la fecha desde.');
+    ini = limaDayRangeUtc(desde).ini;
+    fin = limaDayRangeUtc(hasta).fin;
+  }
+  const tx = new sql.Transaction(pool);
+  await tx.begin();
+  let eliminados = 0;
+  try {
+    await new sql.Request(tx).query("EXEC sp_set_session_context N'ME_PERMITIR_BORRADO_MOVIMIENTOS', '1'");
+    let del;
+    if (todos) {
+      del = await new sql.Request(tx).query('DELETE FROM dbo.MOVIMIENTOS');
+    } else {
+      del = await new sql.Request(tx).input('ini', sql.NVarChar(30), ini).input('fin', sql.NVarChar(30), fin)
+        .query('DELETE FROM dbo.MOVIMIENTOS WHERE FECHA_HORA >= CAST(@ini AS DATETIME2) AND FECHA_HORA < CAST(@fin AS DATETIME2)');
+    }
+    eliminados = Number(del.rowsAffected?.[0] || 0);
+    const alcance = todos ? 'TODOS los registros' : `del rango ${desde} al ${hasta} (hora de Perú)`;
+    await registrarMovimientoTx(tx, { tipo: 'MOVIMIENTO_ELIMINADO', idCliente: null, clienteNombre: '', idRuta: '', idEntrega: '', idDeuda: '', montoAplicado: 0, efectivo: 0, yape: 0, transferencia: 0, resultado: 'ELIMINACION_MASIVA', vencimientoNuevo: '', usuario: user.nombre || user.id, observacion: `Eliminación masiva por el admin maestro: ${eliminados} registro(s) eliminado(s) ${alcance}. Esta constancia es el único registro que queda de esa eliminación.` });
+    await tx.commit();
+  } catch (e) {
+    try { await tx.rollback(); } catch (_) {}
+    throw e;
+  }
+  return { ok: true, eliminados, todos, desde: todos ? null : desde, hasta: todos ? null : hasta };
 }
 
 

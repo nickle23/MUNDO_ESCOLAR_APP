@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v171";
+  const APP_VERSION = "v172";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -3515,8 +3515,9 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       if (!box) return;
       if (!movs.length) { box.innerHTML = `<div class="empty card" style="margin:0">Sin movimientos en el rango elegido (${esc(fmtFechaCorta(dMov))} al ${esc(fmtFechaCorta(hMov))}).</div>`; return; }
       const tipoLbl = (t) => ({ PAGO_ENTREGA: 'Pago de pedido', COBRO_DEUDA: 'Abono de deuda', DEUDA_MANUAL: 'Deuda registrada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', CARGA_AUTOVENTA: 'Carga de autoventa', AUTOVENTA: 'Venta de autoventa', USUARIO_GUARDADO: 'Usuario guardado', USUARIO_DESCONECTADO: 'Usuario desconectado', CLIENTE_GUARDADO: 'Cliente guardado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_GUARDADO: 'Vendedor guardado', SISTEMA_REINICIADO: 'Sistema reiniciado', SESION: 'Sesión', ENTREGA_GUARDADA: 'Pedido guardado', ENTREGA_ESTADO: 'Estado del pedido', RUTA_ORDEN: 'Orden de ruta', RESPALDO_CREADO: 'Respaldo creado', RESPALDO_DESCARGADO: 'Respaldo descargado', RESPALDO_RESTAURADO: 'Respaldo restaurado', DESCARGA: 'Descarga', MOVIMIENTO_ELIMINADO: 'Registro eliminado', SEGURIDAD: 'Seguridad', USUARIO_ELIMINADO: 'Usuario eliminado', VENDEDOR_ELIMINADO: 'Vendedor eliminado', COBROS_TEMPORALES: 'Cobros temporales de ruta' }[String(t || '').toUpperCase()] || String(t || 'Movimiento'));
-      const resLbl = (r) => ({ PAGO_COMPLETO: 'Pago completo', PAGO_PARCIAL_GENERA_DEUDA: 'Pago parcial (genera deuda)', CANCELA_DEUDA: 'Deuda cancelada', ABONO_DEUDA: 'Abono a deuda', DEUDA_REGISTRADA: 'Deuda registrada', VENTA_AUTOVENTA: 'Venta registrada', VENTA_ANULADA: 'Venta anulada', CARGA_GUARDADA: 'Carga guardada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', USUARIO_CREADO: 'Usuario creado', USUARIO_ACTUALIZADO: 'Usuario actualizado', DESCONEXION_FORZADA: 'Desconexión forzada', CLIENTE_CREADO: 'Cliente creado', CLIENTE_ACTUALIZADO: 'Cliente actualizado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_CREADO: 'Vendedor creado', VENDEDOR_ACTUALIZADO: 'Vendedor actualizado', SESION_INICIADA: 'Sesión iniciada', SESION_CERRADA: 'Sesión cerrada', ORDEN_GUARDADO: 'Orden guardado', RESPALDO_CREADO: 'Respaldo creado', RESPALDO_RESTAURADO: 'Respaldo restaurado', SISTEMA_COMPLETO: 'Sistema completo', EXCEL_MOVIMIENTOS: 'Excel de movimientos', EXCEL_ESTADO_CUENTA: 'Excel de estado de cuenta', CAPTURA_PANTALLA: 'Intento de captura de pantalla', MENU_CONTEXTO: 'Menú contextual bloqueado', MOVIMIENTO_ELIMINADO: 'Registro eliminado', SEGURIDAD: 'Seguridad', USUARIO_ELIMINADO: 'Usuario eliminado', VENDEDOR_ELIMINADO: 'Vendedor eliminado', COBROS_TEMPORALES: 'Cobros temporales de ruta' }[String(r || '').toUpperCase()] || String(r || '-'));
+      const resLbl = (r) => ({ PAGO_COMPLETO: 'Pago completo', PAGO_PARCIAL_GENERA_DEUDA: 'Pago parcial (genera deuda)', CANCELA_DEUDA: 'Deuda cancelada', ABONO_DEUDA: 'Abono a deuda', DEUDA_REGISTRADA: 'Deuda registrada', VENTA_AUTOVENTA: 'Venta registrada', VENTA_ANULADA: 'Venta anulada', CARGA_GUARDADA: 'Carga guardada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', USUARIO_CREADO: 'Usuario creado', USUARIO_ACTUALIZADO: 'Usuario actualizado', DESCONEXION_FORZADA: 'Desconexión forzada', CLIENTE_CREADO: 'Cliente creado', CLIENTE_ACTUALIZADO: 'Cliente actualizado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_CREADO: 'Vendedor creado', VENDEDOR_ACTUALIZADO: 'Vendedor actualizado', SESION_INICIADA: 'Sesión iniciada', SESION_CERRADA: 'Sesión cerrada', ORDEN_GUARDADO: 'Orden guardado', RESPALDO_CREADO: 'Respaldo creado', RESPALDO_RESTAURADO: 'Respaldo restaurado', SISTEMA_COMPLETO: 'Sistema completo', EXCEL_MOVIMIENTOS: 'Excel de movimientos', EXCEL_ESTADO_CUENTA: 'Excel de estado de cuenta', CAPTURA_PANTALLA: 'Intento de captura de pantalla', MENU_CONTEXTO: 'Menú contextual bloqueado', MOVIMIENTO_ELIMINADO: 'Registro eliminado', ELIMINACION_MASIVA: 'Eliminación masiva', SEGURIDAD: 'Seguridad', USUARIO_ELIMINADO: 'Usuario eliminado', VENDEDOR_ELIMINADO: 'Vendedor eliminado', COBROS_TEMPORALES: 'Cobros temporales de ruta' }[String(r || '').toUpperCase()] || String(r || '-'));
       const esM = !!state.session?.usuario?.esAdminMaestro;
+      qsa(".maestro-only").forEach(b => b.classList.toggle("hidden", !esM));
       box.innerHTML = movs.map(m => `
         <div class="item">
           <div class="item-head"><div><div class="item-name">${esc(tipoLbl(m.tipo))}${m.clienteNombre ? ` · ${esc(m.clienteNombre)}` : (m.idCliente ? ` · ${esc(m.idCliente)}` : "")}${m.idRuta ? ` · ${esc(m.idRuta)}` : ""}</div><div class="item-addr">${esc(fmtFechaLocal(m.fechaHora, true))} · Usuario: <strong>${esc(m.usuario || "-")}</strong></div></div><span class="badge st-PAGADO">${money(m.montoAplicado)}</span></div>
@@ -4155,6 +4156,33 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       } catch (e) { toast(e.message || String(e), 4500); }
       finally { showLoading(false); }
     });
+    // Eliminacion masiva de movimientos (SOLO admin maestro; el servidor vuelve a verificar rol maestro + PIN)
+    const eliminarMovimientosMasivo = async (todos) => {
+      const desde = movDesde?.value || todayISO();
+      const hasta = movHasta?.value || desde;
+      if (!todos) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(desde) || !/^\d{4}-\d{2}-\d{2}$/.test(hasta)) { toast("Selecciona las fechas desde y hasta para eliminar un rango.", 3500); return; }
+        if (hasta < desde) { toast("La fecha hasta no puede ser anterior a la fecha desde.", 3500); return; }
+      }
+      const texto = todos
+        ? "Esto eliminará TODOS los registros del historial de movimientos.\n\nSolo quedará la constancia de esta eliminación. La caja del día y los reportes se recalcularán sin esos movimientos."
+        : `Esto eliminará TODOS los movimientos del ${fmtFechaCorta(desde)} al ${fmtFechaCorta(hasta)} (hora de Perú).\n\nSolo quedará una constancia de esta eliminación. La caja del día y los reportes se recalcularán sin esos movimientos.`;
+      if (!confirm(texto + "\n\n¿Seguro que deseas continuar? Esta acción no se puede deshacer.")) return;
+      const pin = await openPinConfirm({ title: todos ? "Eliminar todos los movimientos" : "Eliminar movimientos del rango", text: texto + "\n\nSolo el admin maestro puede hacer esto.\n\nIngresa tu contraseña para continuar.", okLabel: "Sí, eliminar" });
+      if (!pin) return;
+      try {
+        showLoading(true);
+        const res = await API.adminDeleteMovimientosRango({ pin: state.session.pin, confirmPin: pin, todos, desde, hasta });
+        if (!res || !res.ok) throw new Error(res?.error || "No se pudieron eliminar los movimientos.");
+        toast(`Se eliminaron ${res.eliminados} registro(s). Quedó la constancia de auditoría.`, 4500);
+        await loadAdminMovimientos({ silent: true });
+        try { await loadAdminDashboard({ silent: true }); } catch (e) {}
+        if (state.admin?.section === "deudas") { try { await loadAdminSection("deudas"); } catch (e) {} }
+      } catch (e) { toast(e.message || String(e), 4500); }
+      finally { showLoading(false); }
+    };
+    qs("#btn-mov-del-rango")?.addEventListener("click", () => eliminarMovimientosMasivo(false));
+    qs("#btn-mov-del-todos")?.addEventListener("click", () => eliminarMovimientosMasivo(true));
     // Accesos delegados: estado de cuenta (Clientes/Deudores) y deuda manual desde Deudores
     document.addEventListener("click", async (ev) => {
       const bv = ev.target.closest("[data-av-vender]");

@@ -9,13 +9,13 @@ import { getRouteToday, listRoutes, listRouteDates, getRouteById } from './servi
 import { saveEntrega, finalizarRuta } from './services/saveEntrega.js';
 import { getClientDebts, listDeudores, cobrarDeudas, registrarDeudaManual, clienteEstadoCuenta, clienteEstadoCuentaCSV } from './services/debts.js';
 import { adminSaveCargaAutoventa, registrarVentaAutoventa, anularVentaAutoventa, buscarClientes } from './services/autoventa.js';
-import { adminDashboard, adminListRutas, adminRouteDetail, adminDeudas, adminMovimientos, adminListUsuarios, adminSaveUsuario, adminKickUsuario, adminListClientes, adminSaveCliente, adminDeleteCliente, adminDeleteRuta, adminReopenRuta, adminCreateRuta, adminUpdateRuta, adminAddEntrega, adminDeleteEntrega, adminReorderEntregas, adminFinalizarRuta, adminListVendedores, adminSaveVendedor, adminBackup, adminRestore, adminPresencia, adminBackupListar, adminBackupCrear, adminBackupArchivo, adminMovimientosCSV, adminResetSistema, adminSistemaCompleto, adminDeleteMovimiento, adminCajaDetalle, adminDeleteUsuario, adminDeleteVendedor, adminActivarCobrosRuta } from './services/admin.js';
+import { adminDashboard, adminListRutas, adminRouteDetail, adminDeudas, adminMovimientos, adminListUsuarios, adminSaveUsuario, adminKickUsuario, adminListClientes, adminSaveCliente, adminDeleteCliente, adminDeleteRuta, adminReopenRuta, adminCreateRuta, adminUpdateRuta, adminAddEntrega, adminDeleteEntrega, adminReorderEntregas, adminFinalizarRuta, adminListVendedores, adminSaveVendedor, adminBackup, adminRestore, adminPresencia, adminBackupListar, adminBackupCrear, adminBackupArchivo, adminMovimientosCSV, adminResetSistema, adminSistemaCompleto, adminDeleteMovimiento, adminDeleteMovimientosRango, adminCajaDetalle, adminDeleteUsuario, adminDeleteVendedor, adminActivarCobrosRuta } from './services/admin.js';
 
 dotenv.config();
 if (!process.env.TZ) process.env.TZ = 'America/Lima';
 
 // Debe coincidir con APP_VERSION en js/app.js y con CACHE en sw.js (subir los tres juntos en cada release)
-const APP_VERSION = 'v171';
+const APP_VERSION = 'v172';
 
 const app = express();
 app.disable('x-powered-by');
@@ -134,6 +134,7 @@ async function dispatch(action, params) {
     case 'adminRestore': return await adminRestore(params);
     case 'adminResetSistema': return await adminResetSistema(params);
     case 'adminDeleteMovimiento': return await adminDeleteMovimiento(params);
+    case 'adminDeleteMovimientosRango': return await adminDeleteMovimientosRango(params);
     case 'adminDeleteUsuario': return await adminDeleteUsuario(params);
     case 'adminDeleteVendedor': return await adminDeleteVendedor(params);
     case 'adminActivarCobrosRuta': return await adminActivarCobrosRuta(params);

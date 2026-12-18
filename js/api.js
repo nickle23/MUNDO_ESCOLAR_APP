@@ -141,6 +141,7 @@
     adminRestore: (data) => request("adminRestore", data),
     adminResetSistema: (data) => request("adminResetSistema", data),
     adminDeleteMovimiento: (data) => request("adminDeleteMovimiento", data),
+    adminDeleteMovimientosRango: (data) => request("adminDeleteMovimientosRango", data),
     adminDeleteUsuario: (data) => request("adminDeleteUsuario", data),
     adminDeleteVendedor: (data) => request("adminDeleteVendedor", data),
     adminActivarCobrosRuta: (data) => request("adminActivarCobrosRuta", data),
