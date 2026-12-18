@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v182";
+  const APP_VERSION = "v183";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -3139,16 +3139,20 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   let _asistEdit = null;
   function closeAsistModal() { hideLayer("asist-modal"); }
   function updateAsistEstadoUI() {
-    const sel = qs("#asist-f-estado"); const manual = ["FALTA", "FERIADO", "DESCANSO"].includes(sel?.value || "");
+    const sel = qs("#asist-f-estado");
+    // Si marcas Justificada sin hora de ingreso, la ausencia es una Falta (se muestra tal cual en el selector)
+    const jusChk = qs("#asist-f-jus")?.checked;
+    if (jusChk && sel && !sel.value && !qs("#asist-f-hi")?.value) sel.value = "FALTA";
+    const manual = ["FALTA", "FERIADO", "DESCANSO"].includes(sel?.value || "");
     ["asist-f-hi", "asist-f-hib", "asist-f-hfb", "asist-f-hs"].forEach(id => { const el = qs("#" + id); if (el) el.disabled = manual; });
     const hint = qs("#asist-f-estado-hint");
     const mins = v => { if (!v) return null; const pp = String(v).split(":").map(Number); return (pp[0] || 0) * 60 + (pp[1] || 0); };
     if (hint) {
-      if (manual) hint.textContent = `Estado ${sel.value}: no se registran horas para este día.`;
+      if (manual) hint.textContent = `Estado ${sel.value}${sel.value === 'FALTA' && qs("#asist-f-jus")?.checked ? ' justificada' : ''}: no se registran horas para este día.`;
       else {
         const hi = qs("#asist-f-hi")?.value || "";
         const prog = _asistEdit?.horaEntradaProg || "";
-        if (hi && prog) hint.textContent = mins(hi) > mins(prog) + 10 ? `Se guardará como: Tardanza (ingreso ${hi} supera en más de 10 min la entrada programada ${prog}).` : `Se guardará como: Presente.`;
+        if (hi && prog) hint.textContent = mins(hi) > mins(prog) + 10 ? `Se guardará como: Tardanza${qs("#asist-f-jus")?.checked ? ' justificada' : ''} (ingreso ${hi} supera en más de 10 min la entrada programada ${prog}).` : `Se guardará como: Presente.`;
         else if (hi) hint.textContent = "Se guardará como: Presente (sin horario programado).";
         else hint.textContent = "Automático: presente, o tardanza si el ingreso supera en más de 10 minutos la hora programada" + (prog ? ` (${prog})` : "") + ".";
       }
@@ -4639,6 +4643,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const btnAsistEliminarReg = qs("#btn-asist-f-eliminar"); if (btnAsistEliminarReg) btnAsistEliminarReg.addEventListener("click", deleteAsistModal);
     qsa("[data-asist-close]").forEach(el => el.addEventListener("click", closeAsistModal));
     const asistEstadoSel = qs("#asist-f-estado"); if (asistEstadoSel) asistEstadoSel.addEventListener("change", updateAsistEstadoUI);
+    const asistJusEl = qs("#asist-f-jus"); if (asistJusEl) asistJusEl.addEventListener("change", updateAsistEstadoUI);
     ["asist-f-hi", "asist-f-hib", "asist-f-hfb", "asist-f-hs"].forEach(id => { const el = qs("#" + id); if (el) el.addEventListener("input", updateAsistEstadoUI); });
     const btnAsistFerAdd = qs("#btn-fer-add"); if (btnAsistFerAdd) btnAsistFerAdd.addEventListener("click", guardarFeriadoUI);
     const btnFerDel = qs("#btn-fer-del"); if (btnFerDel) btnFerDel.addEventListener("click", eliminarFeriadoUI);

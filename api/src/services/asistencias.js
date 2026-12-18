@@ -245,6 +245,8 @@ export async function asistenciasGuardarDia(params) {
       const exE = await new sql.Request(tx).input('id', sql.NVarChar(50), reg.idEmpleado).query('SELECT TOP 1 ID_EMPLEADO, HORA_ENTRADA_PROG FROM dbo.EMPLEADOS_ASISTENCIA WHERE ID_EMPLEADO=@id');
       if (!exE.recordset[0]) throw new Error('El empleado ' + reg.idEmpleado + ' no existe.');
       reg.estado = estadoCalculado(reg, exE.recordset[0].HORA_ENTRADA_PROG || '');
+      // Justificar una ausencia sin hora de ingreso (modo automatico) significa Falta justificada, no Presente
+      if (!reg.estadoManual && reg.justificadaIn && !reg.horaIngreso && !reg.horaInicioBreak && !reg.horaFinBreak && !reg.horaSalida) reg.estado = 'FALTA';
       const justifAplica = !!reg.justificadaIn && (reg.estado === 'FALTA' || reg.estado === 'TARDANZA');
       reg.justificada = justifAplica ? 1 : 0;
       reg.justificacion = justifAplica ? reg.justMotivo : null;
