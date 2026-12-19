@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v189";
+  const APP_VERSION = "v190";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -28,6 +28,13 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
   };
 
   function hideSplash() { const s = qs("#app-splash"); if (s) s.style.display = "none"; }
+
+  // Ojito de contraseñas: vuelve siempre a "oculto" al abrir de nuevo el campo o cerrar sesión
+  function resetPinEye(id) {
+    const el = qs("#" + id); const b = qs(`[data-ver-pin="${id}"]`);
+    if (el) el.type = "password";
+    if (b) { b.setAttribute("aria-pressed", "false"); b.setAttribute("aria-label", "Mostrar PIN"); b.title = "Mostrar PIN"; }
+  }
 
   // DNI obligatorio en todo registro: si el campo esta vacio se rellena solo con 00000000 (se actualiza cuando se obtenga)
   function dniAuto(id) {
@@ -399,6 +406,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     try { _minimized.clear(); renderMinBar(); sessionStorage.removeItem("me_minimized_v1"); } catch (e) {}
     try { saveSession(); sessionStorage.removeItem(ROUTE_CACHE_KEY); localStorage.removeItem("me_route_date"); localStorage.removeItem("me_admin_fecha"); } catch (e) {}
     const pin = qs("#pin"); if (pin) pin.value = "";
+    resetPinEye("pin");
     const hist = qs("#history-panel"); if (hist) hist.classList.add("hidden");
     const search = qs("#search"); if (search) search.value = ""; const fq=qs("#f-q"); if(fq) fq.value=""; const fe=qs("#f-estado"); if(fe) fe.value="";
     const totals = qs("#route-totals"); if (totals) { totals.classList.add("hidden"); totals.innerHTML = ""; }
@@ -2053,6 +2061,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       const tx = qs("#pin-modal-text"); if (tx) tx.textContent = text;
       const ok = qs("#btn-pin-ok"); if (ok) ok.textContent = okLabel;
       if (inputEl) inputEl.value = "";
+      resetPinEye("pin-confirm-input");
       const msg = qs("#pin-modal-msg"); if (msg) { msg.textContent = ""; msg.className = "msg"; }
       showLayer("pin-modal");
       setTimeout(() => {
@@ -4631,6 +4640,16 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     qs("#btn-logout").addEventListener("click", logout);
     qsa("[data-modal-close]").forEach(el => el.addEventListener("click", closeModal));
     qsa("[data-form-close]").forEach(el => el.addEventListener("click", closeFormModal));
+    // Ojito: muestra u oculta el PIN en los campos de contraseña
+    qsa("[data-ver-pin]").forEach(b => b.addEventListener("click", () => {
+      const el = qs("#" + b.getAttribute("data-ver-pin")); if (!el) return;
+      const ver = el.type === "password";
+      el.type = ver ? "text" : "password";
+      b.setAttribute("aria-pressed", ver ? "true" : "false");
+      b.setAttribute("aria-label", ver ? "Ocultar PIN" : "Mostrar PIN");
+      b.title = ver ? "Ocultar PIN" : "Mostrar PIN";
+      try { el.focus({ preventScroll: true }); } catch (e) {}
+    }));
     // Boton "Sin DNI": rellena 00000000 en su campo (se actualiza cuando se obtenga el DNI real)
     qsa("[data-dni-cero]").forEach(b => b.addEventListener("click", () => {
       const el = qs("#" + b.getAttribute("data-dni-cero"));

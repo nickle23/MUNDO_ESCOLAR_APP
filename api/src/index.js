@@ -16,7 +16,7 @@ dotenv.config();
 if (!process.env.TZ) process.env.TZ = 'America/Lima';
 
 // Debe coincidir con APP_VERSION en js/app.js y con CACHE en sw.js (subir los tres juntos en cada release)
-const APP_VERSION = 'v189';
+const APP_VERSION = 'v190';
 
 const app = express();
 app.disable('x-powered-by');
@@ -164,9 +164,10 @@ app.all('/api', async (req, res) => {
     params._ua = String(req.headers['user-agent'] || '');
     const action = params.action;
     if (!action) return res.status(400).json(fail('Acción no especificada.'));
-    // Anti fuerza-bruta POR CREDENCIAL (IP + PIN) y solo en login: los fallos de un usuario jamas bloquean a otro que comparte red
+    // Anti fuerza-bruta POR CREDENCIAL (IP + PIN) en TODA acción que use el PIN, no solo login:
+    // así no se puede adivinar el PIN probando por otros endpoints. Los fallos de un usuario nunca bloquean a otro que comparte red.
     failKey = `${ip}|${crypto.createHash('sha256').update(String(params.pin || '')).digest('hex').slice(0, 16)}`;
-    if (action === 'login') {
+    if (action !== 'ping') {
       const blocked = authBlockRemaining(failKey);
       if (blocked > 0) {
         const mins = Math.max(1, Math.ceil(blocked / 60000));

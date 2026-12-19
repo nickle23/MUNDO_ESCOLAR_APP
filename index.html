@@ -35,7 +35,10 @@
         <h1>Ingreso repartidor</h1>
         <p class="muted">Ingresa tu PIN para ver tu ruta del día.</p>
         <label for="pin">PIN</label>
-        <input id="pin" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="PIN" />
+        <div class="pin-wrap">
+          <input id="pin" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="PIN" />
+          <button type="button" class="pin-eye" data-ver-pin="pin" aria-label="Mostrar PIN" title="Mostrar PIN" aria-pressed="false"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="12" r="2.6" fill="none" stroke="currentColor" stroke-width="1.7"/><path class="eye-slash" d="M4 20 20 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
+        </div>
         <button id="btn-login" class="btn btn-primary btn-block">Ingresar</button>
         <p class="muted small" style="margin:8px 0 0">Recuerda no compartir tu PIN con nadie: es personal e intransferible. Administración lleva el registro de cada acceso y el sistema solo permite una sesión activa a la vez por usuario.</p>
         <div id="login-error" class="error"></div>
@@ -1112,7 +1115,10 @@
       <div class="modal-body">
         <p id="pin-modal-text" class="small" style="margin-top:0"></p>
         <label for="pin-confirm-input">Tu contraseña (PIN de administrador)</label>
-        <input id="pin-confirm-input" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Ingresa tu PIN" />
+        <div class="pin-wrap">
+          <input id="pin-confirm-input" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Ingresa tu PIN" />
+          <button type="button" class="pin-eye" data-ver-pin="pin-confirm-input" aria-label="Mostrar PIN" title="Mostrar PIN" aria-pressed="false"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="12" r="2.6" fill="none" stroke="currentColor" stroke-width="1.7"/><path class="eye-slash" d="M4 20 20 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
+        </div>
         <div id="pin-modal-msg" class="msg"></div>
         <div class="form-actions">
           <button class="btn btn-light" type="button" id="btn-pin-cancel" data-pin-close>Cancelar</button>

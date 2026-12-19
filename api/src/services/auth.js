@@ -73,7 +73,10 @@ export async function requireAuth(params = {}) {
     try { await pool.request().input('sid', sql.NVarChar(64), String(rows[0].ID_SESION)).query('UPDATE dbo.SESIONES_USUARIO SET ACTIVA=0, DESCONECTADO_EN=SYSUTCDATETIME() WHERE ID_SESION=@sid'); } catch (e) {}
     throw new Error(SESION_CERRADA);
   }
-  if (!token || hashToken(token) !== String(rows[0].TOKEN_HASH || '')) throw new Error(SESION_CERRADA);
+  // Comparacion en tiempo constante del hash del token (evita filtrar informacion por tiempos de respuesta)
+  const hashEsperado = Buffer.from(String(rows[0].TOKEN_HASH || ''), 'utf8');
+  const hashRecibido = Buffer.from(hashToken(token), 'utf8');
+  if (!token || hashEsperado.length !== hashRecibido.length || !crypto.timingSafeEqual(hashEsperado, hashRecibido)) throw new Error(SESION_CERRADA);
   try {
     await pool.request().input('sid', sql.NVarChar(64), String(rows[0].ID_SESION))
       .query('UPDATE dbo.SESIONES_USUARIO SET ULTIMA_VEZ=SYSUTCDATETIME() WHERE ID_SESION=@sid AND ULTIMA_VEZ < DATEADD(minute,-1,SYSUTCDATETIME())');
@@ -180,31 +183,35 @@ export async function loginUser(params = {}) {
     }
   }
   const ip = String(params._ip || params.ip || '').trim().slice(0, 100) || null;
-  // Un solo dispositivo a la vez: si ya hay una sesion reciente en OTRO dispositivo, se bloquea el nuevo ingreso
+  // Un solo dispositivo a la vez, ESTRICTO: una sesion activa JAMAS se cierra desde otro ingreso.
+  // Solo se libera si el propio usuario cierra sesion, si el administrador lo desconecta, o si vencio (7 dias).
+  try {
+    await pool.request().input('id', sql.NVarChar(50), user.id)
+      .query('UPDATE dbo.SESIONES_USUARIO SET ACTIVA=0, DESCONECTADO_EN=SYSUTCDATETIME() WHERE ID_USUARIO=@id AND ACTIVA=1 AND CONECTADO_EN < DATEADD(day,-7,SYSUTCDATETIME())');
+  } catch (e) {}
   let prev = null;
   try {
     const pr = await pool.request().input('id', sql.NVarChar(50), user.id)
-      .query('SELECT TOP 1 ID_SESION, DISPOSITIVO, CASE WHEN ULTIMA_VEZ >= DATEADD(minute,-15,SYSUTCDATETIME()) THEN 1 ELSE 0 END AS RECIENTE FROM dbo.SESIONES_USUARIO WHERE ID_USUARIO=@id AND ACTIVA=1 ORDER BY CONECTADO_EN DESC');
+      .query('SELECT TOP 1 ID_SESION, DISPOSITIVO FROM dbo.SESIONES_USUARIO WHERE ID_USUARIO=@id AND ACTIVA=1 ORDER BY CONECTADO_EN DESC');
     prev = pr.recordset[0] || null;
   } catch (e) { prev = null; }
-  if (prev && Number(prev.RECIENTE || 0) === 1) {
-    const mismoDispositivo = !!dispositivo && String(prev.DISPOSITIVO || '') === dispositivo;
-    if (!mismoDispositivo) {
-      const dispTxt = String(prev.DISPOSITIVO || 'otro dispositivo');
-      throw new Error(`Este usuario ya se encuentra conectado en: ${dispTxt}. Cierre sesión en ese dispositivo antes de volver a ingresar, o pida al administrador que lo desconecte.`);
-    }
-  }
+  const yaConectado = () => new Error(`Este usuario ya tiene una sesión abierta en: ${String(prev?.DISPOSITIVO || 'otro dispositivo')}. Por seguridad no se permite otro ingreso: cierra sesión en ese dispositivo, o pide al administrador que la desconecte.`);
+  if (prev) throw yaConectado();
   const token = crypto.randomBytes(24).toString('hex');
   const idSesion = 'SES_' + Date.now().toString(36).toUpperCase() + '_' + crypto.randomBytes(6).toString('hex').toUpperCase();
-  await pool.request().input('id', sql.NVarChar(50), user.id)
-    .query('UPDATE dbo.SESIONES_USUARIO SET ACTIVA=0, DESCONECTADO_EN=SYSUTCDATETIME() WHERE ID_USUARIO=@id AND ACTIVA=1');
-  await pool.request()
-    .input('sid', sql.NVarChar(64), idSesion)
-    .input('id', sql.NVarChar(50), user.id)
-    .input('hash', sql.NVarChar(128), hashToken(token))
-    .input('disp', sql.NVarChar(300), dispositivo)
-    .input('ip', sql.NVarChar(100), ip)
-    .query('INSERT INTO dbo.SESIONES_USUARIO (ID_SESION, ID_USUARIO, TOKEN_HASH, DISPOSITIVO, IP, CONECTADO_EN, ULTIMA_VEZ, ACTIVA) VALUES (@sid,@id,@hash,@disp,@ip,SYSUTCDATETIME(),SYSUTCDATETIME(),1)');
+  try {
+    await pool.request()
+      .input('sid', sql.NVarChar(64), idSesion)
+      .input('id', sql.NVarChar(50), user.id)
+      .input('hash', sql.NVarChar(128), hashToken(token))
+      .input('disp', sql.NVarChar(300), dispositivo)
+      .input('ip', sql.NVarChar(100), ip)
+      .query('INSERT INTO dbo.SESIONES_USUARIO (ID_SESION, ID_USUARIO, TOKEN_HASH, DISPOSITIVO, IP, CONECTADO_EN, ULTIMA_VEZ, ACTIVA) VALUES (@sid,@id,@hash,@disp,@ip,SYSUTCDATETIME(),SYSUTCDATETIME(),1)');
+  } catch (e) {
+    // Indice unico de sesion activa: si otro ingreso gano la carrera, se rechaza igual (nunca dos sesiones)
+    if (/IX_SESIONES_UNA_ACTIVA|duplicate key/i.test(String(e.message || ''))) throw yaConectado();
+    throw e;
+  }
   // Limpieza ordenada: sesiones inactivas de mas de 7 dias se borran (la tabla no crece para siempre)
   try { await pool.request().query('DELETE FROM dbo.SESIONES_USUARIO WHERE ACTIVA=0 AND ULTIMA_VEZ < DATEADD(day,-7,SYSUTCDATETIME())'); } catch (e) {}
   await logMovAuth(user, 'SESION', 'SESION_INICIADA', `Sesión iniciada${dispositivo ? ' · ' + dispositivo : ''}${ip ? ' · IP ' + ip : ''}`);
