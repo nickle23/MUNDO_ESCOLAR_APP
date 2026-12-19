@@ -868,6 +868,19 @@ body:has(#view-login:not(.hidden)) #view-login .card { border-top: 3px solid var
 /* En monitores muy anchos el contenido no se estira sin fin: queda centrado y legible */
 @media (min-width: 1680px) { main { max-width: 1680px; } }
 
+/* ===== PRE VENTAS: indicadores, graficos de barras y tarjetas ===== */
+.pv-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-top: 10px; }
+.pv-metrics > div { border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; background: var(--card); min-width: 0; }
+.pv-metrics .label { display: block; margin-bottom: 2px; }
+.pv-metrics strong { font-size: 15px; color: var(--text-strong); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.pv-chart { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; background: var(--card); min-width: 0; }
+.pv-bar-row { display: grid; grid-template-columns: minmax(70px, 34%) 1fr auto; gap: 8px; align-items: center; margin: 5px 0; font-size: 12px; }
+.pv-bar-lbl { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pv-bar-track { height: 8px; background: var(--bg-subtle); border-radius: 999px; overflow: hidden; }
+.pv-bar-fill { display: block; height: 100%; background: var(--primary); border-radius: 999px; }
+.pv-bar-val { font-variant-numeric: tabular-nums; font-size: 12px; white-space: nowrap; }
+@media (max-width: 640px) { .pv-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pv-bar-row { grid-template-columns: minmax(60px, 40%) 1fr auto; } }
+
 /* Botones de minimizar/cerrar del modal: iconos cuadrados estilo Fiori, sutiles hasta que se pasa el mouse */
 .modal-head .btn-back { width: 34px; height: 34px; min-height: 34px; padding: 0; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text); transition: background-color .12s ease, color .12s ease, border-color .12s ease; }
 .modal-head .btn-back svg { display: block; }

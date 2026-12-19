@@ -358,4 +358,7 @@ END
 GO
 /* Los feriados nacionales 2020-2035 se siembran automaticamente al arrancar la API (api/src/db.js + utils feriadosPeru). */
 
+/* PRE VENTAS: las tablas del modulo estan en sql/migrations/2026-12-19-preventas.sql
+   (la API las crea solas al arrancar con ensureSchema, sin tocar las tablas existentes). */
+
 PRINT 'Schema MUNDO_ESCOLAR listo.';

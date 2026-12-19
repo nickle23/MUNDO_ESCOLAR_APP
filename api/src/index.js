@@ -11,12 +11,13 @@ import { getClientDebts, listDeudores, cobrarDeudas, registrarDeudaManual, clien
 import { adminSaveCargaAutoventa, registrarVentaAutoventa, anularVentaAutoventa, buscarClientes } from './services/autoventa.js';
 import { adminDashboard, adminListRutas, adminRouteDetail, adminDeudas, adminMovimientos, adminListUsuarios, adminSaveUsuario, adminKickUsuario, adminListClientes, adminSaveCliente, adminDeleteCliente, adminDeleteRuta, adminReopenRuta, adminCreateRuta, adminUpdateRuta, adminAddEntrega, adminDeleteEntrega, adminReorderEntregas, adminFinalizarRuta, adminListVendedores, adminSaveVendedor, adminBackup, adminRestore, adminPresencia, adminBackupListar, adminBackupCrear, adminBackupArchivo, adminMovimientosCSV, adminResetSistema, adminSistemaCompleto, adminDeleteMovimiento, adminDeleteMovimientosRango, adminCajaDetalle, adminDeleteUsuario, adminDeleteVendedor, adminActivarCobrosRuta } from './services/admin.js';
 import { asistenciasEmpleados, asistenciasGuardarEmpleado, asistenciasEliminarEmpleado, asistenciasDia, asistenciasGuardarDia, asistenciasReporte, asistenciasFeriados, asistenciasGuardarFeriado, asistenciasEliminarFeriado, asistenciasEliminarRegistros } from './services/asistencias.js';
+import { preventasListar, preventaGuardar, preventaCerrar, preventaReabrir, preventaDetalle, preventaClientes, preventaClienteAgregar, preventaClienteGuardar, preventaCreditos, preventaCreditoGuardar, preventaCreditoAnular, preventaCronograma, preventaCuotaGuardar, preventaCuotaEliminar, preventaPagos, preventaPagoRegistrar, preventaPagoAnular, preventaDespachos, preventaDespachoRegistrar, preventaDespachoAnular, preventaEstadoCuenta, preventaReporteGeneral, preventaPermisos, preventaPermisoGuardar, preventaAuditoria } from './services/preventas.js';
 
 dotenv.config();
 if (!process.env.TZ) process.env.TZ = 'America/Lima';
 
 // Debe coincidir con APP_VERSION en js/app.js y con CACHE en sw.js (subir los tres juntos en cada release)
-const APP_VERSION = 'v190';
+const APP_VERSION = 'v191';
 
 const app = express();
 app.disable('x-powered-by');
@@ -150,6 +151,32 @@ async function dispatch(action, params) {
     case 'asistenciasGuardarFeriado': return await asistenciasGuardarFeriado(params);
     case 'asistenciasEliminarFeriado': return await asistenciasEliminarFeriado(params);
     case 'asistenciasEliminarRegistros': return await asistenciasEliminarRegistros(params);
+    // PRE VENTAS (multiples preventas independientes)
+    case 'preventasListar': return await preventasListar(params);
+    case 'preventaGuardar': return await preventaGuardar(params);
+    case 'preventaCerrar': return await preventaCerrar(params);
+    case 'preventaReabrir': return await preventaReabrir(params);
+    case 'preventaDetalle': return await preventaDetalle(params);
+    case 'preventaClientes': return await preventaClientes(params);
+    case 'preventaClienteAgregar': return await preventaClienteAgregar(params);
+    case 'preventaClienteGuardar': return await preventaClienteGuardar(params);
+    case 'preventaCreditos': return await preventaCreditos(params);
+    case 'preventaCreditoGuardar': return await preventaCreditoGuardar(params);
+    case 'preventaCreditoAnular': return await preventaCreditoAnular(params);
+    case 'preventaCronograma': return await preventaCronograma(params);
+    case 'preventaCuotaGuardar': return await preventaCuotaGuardar(params);
+    case 'preventaCuotaEliminar': return await preventaCuotaEliminar(params);
+    case 'preventaPagos': return await preventaPagos(params);
+    case 'preventaPagoRegistrar': return await preventaPagoRegistrar(params);
+    case 'preventaPagoAnular': return await preventaPagoAnular(params);
+    case 'preventaDespachos': return await preventaDespachos(params);
+    case 'preventaDespachoRegistrar': return await preventaDespachoRegistrar(params);
+    case 'preventaDespachoAnular': return await preventaDespachoAnular(params);
+    case 'preventaEstadoCuenta': return await preventaEstadoCuenta(params);
+    case 'preventaReporteGeneral': return await preventaReporteGeneral(params);
+    case 'preventaPermisos': return await preventaPermisos(params);
+    case 'preventaPermisoGuardar': return await preventaPermisoGuardar(params);
+    case 'preventaAuditoria': return await preventaAuditoria(params);
     default: throw new Error('Acción no soportada: ' + action);
   }
 }

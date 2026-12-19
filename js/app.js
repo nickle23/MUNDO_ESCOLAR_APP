@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v190";
+  const APP_VERSION = "v191";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -25,6 +25,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     isAdmin: false,
     admin: { fecha: "", dashboard: null, deudas: [], movimientos: [], section: "dashboard", usuarios: [], vendedores: [], clientes: [] },
     cal: { rep: { cursor: todayISO().slice(0, 7), map: {} }, adm: { cursor: todayISO().slice(0, 7), map: {} } },
+    pv: { lista: [], maestro: false, id: null, detalle: null, seccion: "resumen", modal: null, rep: null, ec: null },
   };
 
   function hideSplash() { const s = qs("#app-splash"); if (s) s.style.display = "none"; }
@@ -1851,7 +1852,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       } else if (current === "asistencias") {
         await loadAsistencias(opts);
       } else if (current === "nuevo") {
-        // Seccion pendiente: sin carga de datos por ahora
+        await loadPreventas(opts);
       } else if (current === "rutas") {
         const res = await API.adminDashboard({ pin: state.session.pin, fecha: adminFecha() });
         if (!res || !res.ok) throw new Error(res?.error || "No se pudieron cargar las rutas.");
@@ -2812,7 +2813,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const bkCard = qs("#admin-backup-card"); if (bkCard) bkCard.classList.toggle("hidden", !state.session?.usuario?.esAdminMaestro);
     const esMNav = !!state.session?.usuario?.esAdminMaestro;
     const navAsist = qs("#nav-asistencias"); if (navAsist) navAsist.classList.toggle("hidden", !(esMNav || !!state.session?.usuario?.puedeVerAsistencias));
-    const navNuevo = qs("#nav-nuevo"); if (navNuevo) navNuevo.classList.toggle("hidden", !esMNav);
+    const navNuevo = qs("#nav-nuevo"); if (navNuevo) navNuevo.classList.toggle("hidden", !(esMNav || !!state.session?.usuario?.puedeVerPreventas));
     setAdminSection(state.admin.section || "dashboard");
     await loadAdminSection(state.admin.section || "dashboard");
   }
@@ -2852,6 +2853,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         const pvfEl=qs("#adm-u-pvf"); if(pvfEl) pvfEl.checked=u.puedeVerRutasFuturas!==false;
         const pvdEl=qs("#adm-u-pvd"); if(pvdEl) pvdEl.checked=u.puedeVerDeudas!==false;
         const pasEl=qs("#adm-u-pas"); if(pasEl) pasEl.checked=!!u.puedeVerAsistencias;
+        const pvpEl=qs("#adm-u-pvp"); if(pvpEl) pvpEl.checked=!!u.puedeVerPreventas;
         ensurePhoneRows("adm-u-tels", Array.isArray(u.telefonos)&&u.telefonos.length?u.telefonos:(u.telefono?[{tipo:"movil",numero:u.telefono}]:[]));
         ensureAddressRows("adm-u-dirs", Array.isArray(u.direcciones)&&u.direcciones.length?u.direcciones:(u.direccion?[{tipo:"casa",direccion:u.direccion}]:[]));
         openFormModal("usuario", { title: "Editar usuario", subtitle: `${u.nombre || u.idUsuario} · ID ${u.idUsuario}` });
@@ -2916,6 +2918,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const act=qs("#adm-u-activo"); if(act) act.value="1";
     const pcd=qs("#adm-u-pcd"); if(pcd) pcd.checked=false;
     const pas=qs("#adm-u-pas"); if(pas) pas.checked=false;
+    const pvp=qs("#adm-u-pvp"); if(pvp) pvp.checked=false;
     ["adm-u-pva","adm-u-pvf","adm-u-pvd"].forEach(id=>{ const el=qs("#"+id); if(el) el.checked=true; });
     ensurePhoneRows("adm-u-tels",[]); ensureAddressRows("adm-u-dirs",[]);
   }
@@ -2948,6 +2951,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         puedeVerRutasFuturas: !!qs("#adm-u-pvf")?.checked,
         puedeVerDeudas: !!qs("#adm-u-pvd")?.checked,
         puedeVerAsistencias: !!qs("#adm-u-pas")?.checked,
+        puedeVerPreventas: !!qs("#adm-u-pvp")?.checked,
         notas: qs("#adm-u-notas").value.trim()
       });
       if (!res || !res.ok) throw new Error(res?.error || "No se pudo guardar usuario.");
@@ -4279,6 +4283,654 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     row.querySelector(".avc-producto")?.focus({ preventScroll: true });
   }
 
+  // ===================== PRE VENTAS: multiples preventas independientes =====================
+  const PV_METODOS = ["EFECTIVO", "YAPE", "TRANSFERENCIA", "DEPOSITO", "OTRO"];
+  let _pvClientesCache = null;
+  function pvPuedeEntrar() { return !!state.isAdmin && !!(state.session?.usuario?.esAdminMaestro || state.session?.usuario?.puedeVerPreventas); }
+  function pvPuedeEscribir() { const d = state.pv.detalle; return !!d && !!d.puedeAdministrar && !d.cerrada; }
+  function pvMsg(txt, tipo = "msg", el = "#pv-msg") { const m = qs(el); if (m) { m.textContent = txt || ""; m.className = tipo; } }
+  function pvD(iso) { return fmtFechaCorta(iso) || "—"; }
+  function pvBadge(estado) { const e = String(estado || "").toUpperCase(); const cls = e === "ACTIVA" ? "st-PAGADO" : e === "PLANIFICADA" ? "st-PENDIENTE" : e === "CERRADA" ? "st-RECHAZADO" : "st-REPROGRAMADO"; return `<span class="badge ${cls}">${esc(e || "-")}</span>`; }
+  function pvBadgeCuota(e) { const k = String(e || "").toUpperCase(); const cls = k === "PAGADO" ? "st-PAGADO" : (k === "SOBREPAGO" || k === "VENCIDO") ? "st-RECHAZADO" : k === "FALTA MONTO" ? "st-PARCIAL" : "st-PENDIENTE"; return `<span class="badge ${cls}">${esc(k || "-")}</span>`; }
+  function pvTabla(headers, filas, aligns = []) {
+    return `<div class="admin-table-wrap"><table class="admin-table"><thead><tr>${headers.map((h, i) => `<th class="${aligns[i] === "r" ? "r" : ""}">${h}</th>`).join("")}</tr></thead><tbody>${filas.length ? filas.map(f => `<tr>${f.map((c, i) => `<td class="${aligns[i] === "r" ? "r" : ""}">${c}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${headers.length}" class="c">Sin registros.</td></tr>`}</tbody></table></div>`;
+  }
+  function pvCSV(nombre, filas) {
+    const eCsv = (v) => { const s = String(v ?? ""); return /[";\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+    const texto = "\ufeff" + filas.map(f => f.map(eCsv).join(";")).join("\r\n");
+    const blob = new Blob([texto], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a"); a.href = url; a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+  function pvImprimir(titulo, cuerpo) {
+    const w = window.open("", "_blank");
+    if (!w) { toast("Permite ventanas emergentes para imprimir.", 4000); return; }
+    const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(titulo)}</title><style>
+      @page { size: A4 portrait; margin: 12mm; }
+      body { font-family: "Segoe UI", Arial, sans-serif; font-size: 10.5pt; color: #1d2327; }
+      h1 { font-size: 15pt; margin: 0 0 2pt; } h2 { font-size: 12pt; margin: 14pt 0 6pt; border-bottom: 1.5pt solid #0a6ed1; padding-bottom: 3pt; }
+      .hdr { display:flex; justify-content:space-between; align-items:baseline; border-bottom:2pt solid #0a6ed1; padding-bottom:6pt; margin-bottom:10pt; }
+      .hdr .sub { font-size: 9pt; color:#5c6266; } .muted { color:#5c6266; }
+      table { width:100%; border-collapse: collapse; margin: 6pt 0; }
+      th, td { border: .6pt solid #9aa39a; padding: 3pt 5pt; text-align:left; vertical-align: top; }
+      th { background:#eef2f6; font-size: 9pt; } td.r, th.r { text-align:right; } td.c { text-align:center; }
+      .sign { display:flex; gap:40pt; margin-top:44pt; } .sign div { flex:1; border-top:.8pt solid #444; padding-top:4pt; text-align:center; font-size:9pt; }
+      .foot { margin-top:16pt; font-size:8.5pt; color:#5c6266; border-top:.6pt solid #bbb; padding-top:4pt; display:flex; justify-content:space-between; }
+    </style></head><body>${cuerpo}<div class="foot"><span>Mundo Escolar · PRE VENTAS</span><span>Generado: ${esc(fmtFechaLocal(new Date().toISOString(), true))}</span></div></body></html>`;
+    w.document.open(); w.document.write(html); w.document.close(); w.focus();
+  }
+
+  async function loadPreventas(opts = {}) {
+    if (!pvPuedeEntrar()) return;
+    _pvClientesCache = null;
+    const box = qs("#pv-lista"); if (box && !opts.silent) box.innerHTML = '<span class="muted small">Cargando preventas...</span>';
+    try {
+      const res = await API.preventasListar({ pin: state.session.pin });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudieron cargar las preventas.");
+      state.pv.lista = res.preventas || [];
+      state.pv.maestro = !!res.maestro;
+      qs("#btn-pv-nueva")?.classList.toggle("hidden", !res.maestro);
+      renderPreventasLista();
+      pvMsg("", "msg");
+    } catch (e) { pvMsg(e.message || String(e), "msg err"); if (box) box.innerHTML = ""; }
+  }
+
+  function renderPreventasLista() {
+    const box = qs("#pv-lista"); if (!box) return;
+    const lista = state.pv.lista || [];
+    if (!lista.length) { box.innerHTML = `<div class="empty card" style="margin:0">Aún no hay preventas creadas.${state.pv.maestro ? " Usa <strong>+ Nueva preventa</strong> para comenzar." : " El admin maestro debe crear una y autorizarte."}</div>`; return; }
+    box.innerHTML = lista.map(p => {
+      const cerrada = ["CERRADA", "FINALIZADA"].includes(String(p.estado).toUpperCase());
+      return `<div class="item pv-card">
+        <div class="item-head">
+          <div><div class="item-name">${esc(p.nombre)} ${pvBadge(p.estado)}</div>
+          <div class="item-addr"><strong>${esc(p.codigo)}</strong> · ${pvD(p.fechaInicio)} al ${pvD(p.fechaFin)}${p.descripcion ? ` · ${esc(p.descripcion)}` : ""}</div></div>
+          <div class="item-actions">
+            <button class="btn btn-primary btn-small" data-pv-abrir="${esc(p.idPreventa)}" type="button">Ingresar</button>
+            ${state.pv.maestro ? `<button class="btn btn-light btn-small" data-pv-editar="${esc(p.idPreventa)}" type="button">Editar</button>` : ""}
+            <button class="btn btn-light btn-small" data-pv-rep="${esc(p.idPreventa)}" type="button">Reportes</button>
+            ${state.pv.maestro ? (cerrada ? `<button class="btn btn-danger btn-small" data-pv-reabrir="${esc(p.idPreventa)}" type="button">Reabrir</button>` : `<button class="btn btn-danger btn-small" data-pv-cerrar="${esc(p.idPreventa)}" type="button">Cerrar</button>`) : ""}
+          </div>
+        </div>
+        <div class="pv-metrics">
+          <div><span class="label">Clientes</span><strong>${p.clientes}</strong></div>
+          <div><span class="label">Solicitado</span><strong>${money(p.solicitado)}</strong></div>
+          <div><span class="label">Aprobado</span><strong>${money(p.aprobado)}</strong></div>
+          <div><span class="label">Cobrado</span><strong>${money(p.cobrado)}</strong></div>
+          <div><span class="label">Saldo</span><strong class="${p.saldo > 0 ? "text-danger" : "text-success"}">${money(p.saldo)}</strong></div>
+          <div><span class="label">Despachado</span><strong>${money(p.despachado)}</strong></div>
+        </div>
+      </div>`;
+    }).join("");
+    qsa("[data-pv-abrir]", box).forEach(b => b.addEventListener("click", () => abrirPreventa(b.getAttribute("data-pv-abrir"))));
+    qsa("[data-pv-editar]", box).forEach(b => b.addEventListener("click", () => pvFormPreventa(lista.find(x => String(x.idPreventa) === String(b.getAttribute("data-pv-editar"))))));
+    qsa("[data-pv-rep]", box).forEach(b => b.addEventListener("click", async () => { await abrirPreventa(b.getAttribute("data-pv-rep")); pvSeccion("reportes"); }));
+    qsa("[data-pv-cerrar]", box).forEach(b => b.addEventListener("click", () => pvCerrarPreventa(b.getAttribute("data-pv-cerrar"), "CERRADA")));
+    qsa("[data-pv-reabrir]", box).forEach(b => b.addEventListener("click", () => pvReabrirPreventa(b.getAttribute("data-pv-reabrir"))));
+  }
+
+  async function abrirPreventa(id) {
+    try {
+      showLoading(true);
+      const res = await API.preventaDetalle({ pin: state.session.pin, idPreventa: id });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudo abrir la preventa.");
+      state.pv.detalle = res; state.pv.id = id; state.pv.rep = null;
+      qs("#pv-workspace")?.classList.remove("hidden");
+      qs("#pv-ws-title").textContent = `${res.preventa.nombre} · ${res.preventa.codigo}`;
+      const sub = qs("#pv-ws-sub");
+      if (sub) sub.innerHTML = `${pvBadge(res.preventa.estado)} <strong>${esc(pvD(res.preventa.fechaInicio))}</strong> al <strong>${esc(pvD(res.preventa.fechaFin))}</strong>${res.cerrada ? ` · <strong class="text-danger">Solo lectura (preventa ${esc(res.preventa.estado)})</strong>` : ""}`;
+      pvRenderWsActions();
+      pvSeccion("resumen");
+      try { qs("#pv-workspace")?.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) {}
+    } catch (e) { pvMsg(e.message || String(e), "msg err"); }
+    finally { showLoading(false); }
+  }
+
+  function pvRenderWsActions() {
+    const d = state.pv.detalle; const box = qs("#pv-ws-actions"); if (!d || !box) return;
+    const cerrada = ["CERRADA", "FINALIZADA"].includes(String(d.preventa.estado).toUpperCase());
+    box.innerHTML = `${state.pv.maestro ? `<button class="btn btn-light btn-small" data-pv-editar="${esc(d.preventa.idPreventa)}" type="button">Editar preventa</button>` : ""}${state.pv.maestro ? (cerrada ? `<button class="btn btn-danger btn-small" data-pv-reabrir="${esc(d.preventa.idPreventa)}" type="button">Reabrir preventa</button>` : `<button class="btn btn-danger btn-small" data-pv-cerrar="${esc(d.preventa.idPreventa)}" type="button">Cerrar preventa</button>`) : ""}`;
+    qsa("[data-pv-editar]", box).forEach(b => b.addEventListener("click", () => pvFormPreventa(d.preventa)));
+    qsa("[data-pv-cerrar]", box).forEach(b => b.addEventListener("click", () => pvCerrarPreventa(d.preventa.idPreventa, "CERRADA")));
+    qsa("[data-pv-reabrir]", box).forEach(b => b.addEventListener("click", () => pvReabrirPreventa(d.preventa.idPreventa)));
+  }
+
+  async function pvCerrarPreventa(id, estado) {
+    const pin = await openPinConfirm({ title: "Cerrar preventa", text: `La preventa quedará ${estado} y solo se podrá consultar. No se elimina nada.`, okLabel: "Cerrar preventa" });
+    if (!pin) return;
+    try {
+      showLoading(true);
+      const res = await API.preventaCerrar({ pin: state.session.pin, idPreventa: id, confirmPin: pin, estado });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudo cerrar la preventa.");
+      toast("Preventa cerrada");
+      await loadPreventas({ silent: true });
+      if (String(state.pv.id) === String(id)) await abrirPreventa(id);
+    } catch (e) { toast(e.message || String(e), 4500); }
+    finally { showLoading(false); }
+  }
+  async function pvReabrirPreventa(id) {
+    const pin = await openPinConfirm({ title: "Reabrir preventa", text: "La preventa volverá a ACTIVA para seguir registrando. Todo queda auditado.", okLabel: "Reabrir preventa" });
+    if (!pin) return;
+    try {
+      showLoading(true);
+      const res = await API.preventaReabrir({ pin: state.session.pin, idPreventa: id, confirmPin: pin });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudo reabrir la preventa.");
+      toast("Preventa reabierta");
+      await loadPreventas({ silent: true });
+      await abrirPreventa(id);
+    } catch (e) { toast(e.message || String(e), 4500); }
+    finally { showLoading(false); }
+  }
+
+  function pvSeccion(sec) {
+    state.pv.seccion = sec;
+    qsa("#pv-nav [data-pv-sec]").forEach(b => b.classList.toggle("active", b.getAttribute("data-pv-sec") === sec));
+    qsa(".pv-sec").forEach(el => el.classList.toggle("hidden", el.id !== `pv-sec-${sec}`));
+    pvMsg("", "msg", "#pv-msg2");
+    pvCargarSeccion(sec).catch(e => pvMsg(e.message || String(e), "msg err", "#pv-msg2"));
+  }
+  async function pvRefrescar() {
+    state.pv.rep = null;
+    if (!state.pv.id) { await loadPreventas({ silent: true }); return; }
+    await pvCargarSeccion(state.pv.seccion);
+    loadPreventas({ silent: true }).catch(() => {});
+  }
+
+  async function pvCargarSeccion(sec) {
+    if (!state.pv.id) return;
+    const pin = state.session.pin, idPreventa = state.pv.id;
+    if (sec === "resumen") {
+      const res = await API.preventaDetalle({ pin, idPreventa });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudo cargar el resumen.");
+      state.pv.detalle = res;
+      qs("#pv-ws-title").textContent = `${res.preventa.nombre} · ${res.preventa.codigo}`;
+      const sub = qs("#pv-ws-sub");
+      if (sub) sub.innerHTML = `${pvBadge(res.preventa.estado)} <strong>${esc(pvD(res.preventa.fechaInicio))}</strong> al <strong>${esc(pvD(res.preventa.fechaFin))}</strong>${res.cerrada ? ` · <strong class="text-danger">Solo lectura (preventa ${esc(res.preventa.estado)})</strong>` : ""}`;
+      pvRenderWsActions();
+      pvRenderResumen(res);
+    } else if (sec === "clientes") {
+      const res = await API.preventaClientes({ pin, idPreventa });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudieron cargar los clientes.");
+      pvRenderClientes(res.clientes || []);
+    } else if (sec === "creditos") {
+      const [res, cli] = await Promise.all([API.preventaCreditos({ pin, idPreventa }), API.preventaClientes({ pin, idPreventa })]);
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudieron cargar los créditos.");
+      state.pv.clientes = cli?.clientes || [];
+      pvRenderCreditos(res.creditos || []);
+    } else if (sec === "cronogramas") {
+      const res = await API.preventaCronograma({ pin, idPreventa });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudo cargar el cronograma.");
+      pvRenderCronogramas(res.cuotas || []);
+    } else if (sec === "cobranzas") {
+      const res = await API.preventaPagos({ pin, idPreventa });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudieron cargar las cobranzas.");
+      pvRenderCobranzas(res.pagos || []);
+    } else if (sec === "despachos") {
+      const res = await API.preventaDespachos({ pin, idPreventa });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudieron cargar los despachos.");
+      pvRenderDespachos(res.despachos || []);
+    } else if (sec === "estados") {
+      await pvRenderEstados();
+    } else if (sec === "reportes") {
+      await pvRenderReportes();
+    } else if (sec === "configuracion") {
+      await pvRenderConfiguracion();
+    }
+  }
+
+  // ----- Modal de formularios de PRE VENTAS -----
+  function pvAbrirForm(tipo, titulo, sub, html, saveFn) {
+    state.pv.modal = { tipo, saveFn };
+    const t = qs("#pv-modal-title"); if (t) t.textContent = titulo;
+    const s = qs("#pv-modal-sub"); if (s) s.textContent = sub || "";
+    const b = qs("#pv-modal-body"); if (b) b.innerHTML = `<div class="form-section"><div class="form-grid">${html}</div></div>`;
+    const m = qs("#pv-modal-msg"); if (m) { m.textContent = ""; m.className = "msg"; }
+    showLayer("pv-modal");
+    setTimeout(() => { try { qs("#pv-modal-body input, #pv-modal-body select")?.focus({ preventScroll: true }); } catch (e) {} }, 80);
+  }
+  function pvCerrarForm() { hideLayer("pv-modal"); state.pv.modal = null; }
+  async function pvGuardarModal() {
+    const fn = state.pv.modal?.saveFn; if (!fn) return;
+    const msg = qs("#pv-modal-msg");
+    try {
+      showLoading(true);
+      if (msg) { msg.textContent = ""; msg.className = "msg"; }
+      await fn();
+      pvCerrarForm();
+      await pvRefrescar();
+    } catch (e) {
+      if (msg) { msg.textContent = e.message || String(e); msg.className = "msg err"; }
+    } finally { showLoading(false); }
+  }
+
+  function pvFormPreventa(p) {
+    const esEd = !!p;
+    const html = `<div class="span2"><label>Nombre de la preventa *</label><input id="pv-f-nombre" value="${esc(p?.nombre || "")}" placeholder="Ej: PREVENTA CAMPAÑA ESCOLAR 2027"></div>
+      <div class="span2"><label>Descripción</label><input id="pv-f-desc" value="${esc(p?.descripcion || "")}" placeholder="Opcional"></div>
+      <div><label>Fecha de inicio</label><input id="pv-f-fi" type="date" value="${esc(p?.fechaInicio || todayISO())}"></div>
+      <div><label>Fecha de finalización</label><input id="pv-f-ff" type="date" value="${esc(p?.fechaFin || todayISO())}"></div>
+      <div><label>Estado</label><select id="pv-f-estado">${["PLANIFICADA", "ACTIVA", "FINALIZADA", "CERRADA"].map(e => `<option value="${e}"${String(p?.estado || "PLANIFICADA").toUpperCase() === e ? " selected" : ""}>${e}</option>`).join("")}</select></div>
+      <div class="span-full"><label>Observaciones</label><input id="pv-f-obs" value="${esc(p?.observaciones || "")}" placeholder="Opcional"></div>`;
+    pvAbrirForm("preventa", esEd ? "Editar preventa" : "Nueva preventa", "Las fechas son del evento comercial; no son vencimientos de cuotas.", html, async () => {
+      const res = await API.preventaGuardar({ pin: state.session.pin, idPreventa: p?.idPreventa || "", nombre: qs("#pv-f-nombre")?.value || "", descripcion: qs("#pv-f-desc")?.value || "", fechaInicio: qs("#pv-f-fi")?.value || "", fechaFin: qs("#pv-f-ff")?.value || "", estado: qs("#pv-f-estado")?.value || "PLANIFICADA", observaciones: qs("#pv-f-obs")?.value || "" });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudo guardar la preventa.");
+      toast("Preventa guardada: " + res.codigo);
+      await loadPreventas({ silent: true });
+      if (state.pv.id && String(state.pv.id) === String(res.idPreventa)) await abrirPreventa(res.idPreventa);
+    });
+  }
+
+  // ----- RESUMEN (dashboard de la preventa) -----
+  function pvBarras(titulo, items, kLbl, kVal) {
+    const max = Math.max(1, ...items.map(x => Number(x[kVal]) || 0));
+    return `<div class="pv-chart"><div class="form-section-title" style="margin-bottom:8px">${esc(titulo)}</div>${items.length ? items.map(x => `<div class="pv-bar-row"><span class="pv-bar-lbl">${esc(x[kLbl] || "-")}</span><span class="pv-bar-track"><span class="pv-bar-fill" style="width:${Math.max(2, Math.round((Number(x[kVal]) || 0) / max * 100))}%"></span></span><strong class="pv-bar-val">${money(x[kVal])}</strong></div>`).join("") : '<div class="muted small">Sin datos todavía.</div>'}</div>`;
+  }
+  function pvRenderResumen(d) {
+    const box = qs("#pv-sec-resumen"); if (!box) return;
+    const t = d.totales || {};
+    const est = Object.entries(d.estadosCuotas || {}).map(([k, v]) => `${esc(k)}: <strong>${v}</strong>`).join(" · ") || "Sin cuotas registradas.";
+    box.innerHTML = `
+      <div class="pv-metrics">
+        <div><span class="label">Clientes</span><strong>${t.clientes || 0}</strong></div>
+        <div><span class="label">Crédito solicitado</span><strong>${money(t.solicitado)}</strong></div>
+        <div><span class="label">Crédito aprobado</span><strong>${money(t.aprobado)}</strong></div>
+        <div><span class="label">Total cobrado</span><strong class="text-success">${money(t.cobrado)}</strong></div>
+        <div><span class="label">Saldo pendiente</span><strong class="${t.saldo > 0 ? "text-danger" : "text-success"}">${money(t.saldo)}</strong>${t.saldoAFavor > 0 ? `<div class="muted small">A favor: ${money(t.saldoAFavor)}</div>` : ""}</div>
+        <div><span class="label">Cuotas pendientes</span><strong>${d.cuotasPendientes || 0}</strong></div>
+        <div><span class="label">Cuotas vencidas</span><strong class="${d.cuotasVencidas ? "text-danger" : ""}">${d.cuotasVencidas || 0}</strong></div>
+        <div><span class="label">Total despachado</span><strong>${money(t.despachado)}</strong></div>
+        <div><span class="label">Saldo por despachar</span><strong>${money(Math.max(0, (t.aprobado || 0) - (t.despachado || 0)))}</strong></div>
+      </div>
+      <div class="muted small mt">Estados de cuotas: ${est}</div>
+      <div class="detail-cols mt">
+        ${pvBarras("Crédito aprobado por marca", d.porMarca || [], "marca", "aprobado")}
+        ${pvBarras("Cobranzas por método de pago", d.porMetodo || [], "metodo", "total")}
+      </div>`;
+  }
+
+  // ----- CLIENTES -----
+  function pvRenderClientes(clis) {
+    const box = qs("#pv-sec-clientes"); if (!box) return;
+    box.innerHTML = `
+      <div class="detail-head"><h3 style="margin:0">Clientes de la preventa</h3><div class="item-actions" style="margin-top:0">${pvPuedeEscribir() ? `<button class="btn btn-primary" id="pv-add-cliente" type="button">+ Agregar cliente</button>` : ""}</div></div>
+      ${pvTabla(["Cliente", "DNI", "Contacto", "Vendedor", "Línea", "Solicitado", "Aprobado", "Abonado", "Saldo", ""],
+      clis.map(c => [`<strong>${esc(c.nombre)}</strong><div class="muted small">${esc(c.idCliente)}${c.activo ? "" : " · INACTIVO"}</div>`, esc(c.dni || "—"), `${esc(c.telefono || "—")}<div class="muted small">${esc(c.direccion || "")}</div>`, esc(c.vendedor || "—"), money(c.lineaCredito), money(c.solicitado), money(c.aprobado), money(c.pagado), money(c.saldo), pvPuedeEscribir() ? `<button class="btn btn-light btn-small" data-pv-edit-cli="${esc(c.idPvc)}" type="button">Editar</button>` : ""]),
+      ["", "", "", "", "r", "r", "r", "r", "r", ""])}`;
+    qs("#pv-add-cliente")?.addEventListener("click", () => pvFormClienteAgregar());
+    qsa("[data-pv-edit-cli]", box).forEach(b => b.addEventListener("click", () => pvFormClienteEditar(clis.find(x => String(x.idPvc) === String(b.getAttribute("data-pv-edit-cli"))))));
+  }
+  async function pvClientesSelect(selId = "") {
+    if (!_pvClientesCache) { const r = await API.adminListClientes({ pin: state.session.pin }); _pvClientesCache = (r?.clientes || []).filter(c => c.activo !== false); }
+    return `<select id="pv-f-cliente"><option value="">Selecciona un cliente…</option>${_pvClientesCache.map(c => `<option value="${esc(c.idCliente)}"${String(selId) === String(c.idCliente) ? " selected" : ""}>${esc(c.nombre)} (${esc(c.idCliente)})${c.dni ? " · DNI " + esc(c.dni) : ""}</option>`).join("")}</select>`;
+  }
+  async function pvFormClienteAgregar() {
+    const html = `<div class="span2"><label>Cliente *</label>${await pvClientesSelect()}</div>
+      <div><label>Línea de crédito (S/)</label><input id="pv-f-linea" type="number" step="0.01" min="0" inputmode="decimal" value="0"></div>
+      <div><label>Vendedor responsable</label><input id="pv-f-vend" placeholder="Opcional"></div>`;
+    pvAbrirForm("cliente-add", "Agregar cliente a la preventa", "Se usa la ficha existente del cliente: no se duplica.", html, async () => {
+      const res = await API.preventaClienteAgregar({ pin: state.session.pin, idPreventa: state.pv.id, idCliente: qs("#pv-f-cliente")?.value || "", lineaCredito: qs("#pv-f-linea")?.value || 0, vendedor: qs("#pv-f-vend")?.value || "" });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudo agregar el cliente.");
+    });
+  }
+  function pvFormClienteEditar(c) {
+    if (!c) return;
+    const html = `<div class="span2"><label>Cliente</label><div class="value">${esc(c.nombre)} · ${esc(c.idCliente)}</div></div>
+      <div><label>Línea de crédito (S/)</label><input id="pv-f-linea" type="number" step="0.01" min="0" inputmode="decimal" value="${c.lineaCredito}"></div>
+      <div><label>Vendedor responsable</label><input id="pv-f-vend" value="${esc(c.vendedor || "")}"></div>
+      <div><label>Estado</label><select id="pv-f-activo"><option value="1"${c.activo ? " selected" : ""}>Activo</option><option value="0"${c.activo ? "" : " selected"}>Inactivo</option></select></div>
+      <div class="span-full"><label>Observación</label><input id="pv-f-obs" value="${esc(c.observacion || "")}"></div>`;
+    pvAbrirForm("cliente-edit", "Editar cliente de la preventa", `${c.nombre} · ${c.idCliente}`, html, async () => {
+      const res = await API.preventaClienteGuardar({ pin: state.session.pin, idPreventa: state.pv.id, idPvc: c.idPvc, lineaCredito: qs("#pv-f-linea")?.value || 0, vendedor: qs("#pv-f-vend")?.value || "", activo: (qs("#pv-f-activo")?.value || "1") === "1", observacion: qs("#pv-f-obs")?.value || "" });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudo guardar el cliente.");
+    });
+  }
+
+  // ----- CREDITOS POR MARCA -----
+  function pvRenderCreditos(creditos) {
+    const box = qs("#pv-sec-creditos"); if (!box) return;
+    box.innerHTML = `
+      <div class="detail-head"><h3 style="margin:0">Créditos por marca</h3><div class="item-actions" style="margin-top:0">${pvPuedeEscribir() ? `<button class="btn btn-primary" id="pv-add-credito" type="button">+ Nuevo crédito</button>` : ""}</div></div>
+      ${pvTabla(["Cliente", "Marca", "N° pedido", "Solicitado", "Aprobado", "Diferencia", "Despachado", "Saldo despacho", "Fechas", "Estado", ""],
+      creditos.map(c => [`<strong>${esc(c.clienteNombre)}</strong><div class="muted small">${esc(c.idCliente)}</div>`, esc(c.marca), esc(c.numPedido || "—"), money(c.montoSolicitado), money(c.montoAprobado), `<span class="${c.diferencia < 0 ? "text-danger" : "text-success"}">${money(c.diferencia)}</span>`, money(c.despachado), money(c.saldoDespacho), `<span class="muted small">Pedido: ${esc(pvD(c.fechaPedido))}<br>Entrega: ${esc(pvD(c.fechaEntrega))}</span>`, esc(c.estado), pvPuedeEscribir() && c.estado !== "ANULADO" ? `<div class="item-actions"><button class="btn btn-light btn-small" data-pv-edit-cre="${esc(c.idCredito)}" type="button">Editar</button><button class="btn btn-danger btn-small" data-pv-anul-cre="${esc(c.idCredito)}" type="button">Anular</button></div>` : ""]),
+      ["", "", "", "r", "r", "r", "r", "r", "", "", ""])}`;
+    qs("#pv-add-credito")?.addEventListener("click", () => pvFormCredito(null));
+    qsa("[data-pv-edit-cre]", box).forEach(b => b.addEventListener("click", () => pvFormCredito(creditos.find(x => String(x.idCredito) === String(b.getAttribute("data-pv-edit-cre"))))));
+    qsa("[data-pv-anul-cre]", box).forEach(b => b.addEventListener("click", () => pvAnularCredito(b.getAttribute("data-pv-anul-cre"))));
+  }
+  async function pvFormCredito(c) {
+    const clis = state.pv.clientes || (await API.preventaClientes({ pin: state.session.pin }))?.clientes || [];
+    state.pv.clientes = clis;
+    const esEd = !!c;
+    const html = `<div class="span2"><label>Cliente *</label><select id="pv-f-pvc"${esEd ? " disabled" : ""}><option value="">Selecciona…</option>${clis.filter(x => x.activo).map(x => `<option value="${esc(x.idPvc)}"${String(c?.idPvc) === String(x.idPvc) ? " selected" : ""}>${esc(x.nombre)} (${esc(x.idCliente)})</option>`).join("")}</select></div>
+      <div><label>Marca *</label><input id="pv-f-marca" value="${esc(c?.marca || "")}" placeholder="Ej: VINIFAN"></div>
+      <div><label>N° de pedido</label><input id="pv-f-numped" value="${esc(c?.numPedido || "")}"></div>
+      <div><label>Monto solicitado (S/)</label><input id="pv-f-sol" type="number" step="0.01" min="0" inputmode="decimal" value="${c?.montoSolicitado ?? 0}"></div>
+      <div><label>Monto aprobado (S/)</label><input id="pv-f-apr" type="number" step="0.01" min="0" inputmode="decimal" value="${c?.montoAprobado ?? 0}"></div>
+      <div><label>Fecha de pedido</label><input id="pv-f-fped" type="date" value="${esc(c?.fechaPedido || "")}"></div>
+      <div><label>Fecha de entrega</label><input id="pv-f-fent" type="date" value="${esc(c?.fechaEntrega || "")}"></div>
+      <div><label>Estado</label><select id="pv-f-estado">${["REGISTRADO", "APROBADO", "ENTREGADO"].map(e => `<option value="${e}"${String(c?.estado || "REGISTRADO").toUpperCase() === e ? " selected" : ""}>${e}</option>`).join("")}</select></div>
+      <div class="span-full"><label>Observación</label><input id="pv-f-obs" value="${esc(c?.observacion || "")}"></div>`;
+    pvAbrirForm("credito", esEd ? "Editar crédito" : "Nuevo crédito por marca", "Un cliente puede tener varias marcas; cada crédito lleva su monto solicitado y aprobado.", html, async () => {
+      const res = await API.preventaCreditoGuardar({ pin: state.session.pin, idPreventa: state.pv.id, idCredito: c?.idCredito || "", idPvc: esEd ? c.idPvc : (qs("#pv-f-pvc")?.value || ""), marca: qs("#pv-f-marca")?.value || "", numPedido: qs("#pv-f-numped")?.value || "", montoSolicitado: qs("#pv-f-sol")?.value || 0, montoAprobado: qs("#pv-f-apr")?.value || 0, fechaPedido: qs("#pv-f-fped")?.value || "", fechaEntrega: qs("#pv-f-fent")?.value || "", estado: qs("#pv-f-estado")?.value || "REGISTRADO", observacion: qs("#pv-f-obs")?.value || "" });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudo guardar el crédito.");
+    });
+  }
+  async function pvAnularCredito(idCredito) {
+    const motivo = window.prompt("Motivo de la anulación del crédito:");
+    if (!motivo) return;
+    try {
+      showLoading(true);
+      const res = await API.preventaCreditoAnular({ pin: state.session.pin, idPreventa: state.pv.id, idCredito, motivo });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudo anular el crédito.");
+      toast("Crédito anulado");
+      await pvRefrescar();
+    } catch (e) { toast(e.message || String(e), 4500); }
+    finally { showLoading(false); }
+  }
+
+  // ----- CRONOGRAMAS -----
+  function pvRenderCronogramas(cuotas) {
+    const box = qs("#pv-sec-cronogramas"); if (!box) return;
+    const tot = cuotas.reduce((a, c) => ({ prog: a.prog + c.montoProgramado, pag: a.pag + c.pagado, sal: a.sal + Math.max(0, c.saldo) }), { prog: 0, pag: 0, sal: 0 });
+    box.innerHTML = `
+      <div class="detail-head"><h3 style="margin:0">Cronograma general por cliente</h3><div class="item-actions" style="margin-top:0">${pvPuedeEscribir() ? `<button class="btn btn-primary" id="pv-add-cuota" type="button">+ Nueva cuota</button>` : ""}</div></div>
+      ${pvTabla(["Cliente", "#", "Vencimiento", "Programado", "Abonado", "Saldo", "Estado", ""],
+      cuotas.map(c => [`<strong>${esc(c.clienteNombre)}</strong><div class="muted small">${esc(c.idCliente)}</div>`, String(c.numCuota), pvD(c.fechaVencimiento), money(c.montoProgramado), money(c.pagado), money(c.saldo), pvBadgeCuota(c.estado) + (c.vencida ? ' <span class="badge st-RECHAZADO">VENCIDA</span>' : ""), pvPuedeEscribir() ? `<div class="item-actions"><button class="btn btn-light btn-small" data-pv-edit-cuo="${esc(c.idCuota)}" type="button">Editar</button>${c.nPagos ? "" : `<button class="btn btn-danger btn-small" data-pv-del-cuo="${esc(c.idCuota)}" type="button">Eliminar</button>`}</div>` : ""]),
+      ["", "", "", "r", "r", "r", "", ""])}
+      <div class="muted small mt"><strong>Totales:</strong> programado ${money(tot.prog)} · abonado ${money(tot.pag)} · saldo ${money(tot.sal)}</div>`;
+    qs("#pv-add-cuota")?.addEventListener("click", () => pvFormCuota(null));
+    qsa("[data-pv-edit-cuo]", box).forEach(b => b.addEventListener("click", () => pvFormCuota(cuotas.find(x => String(x.idCuota) === String(b.getAttribute("data-pv-edit-cuo"))))));
+    qsa("[data-pv-del-cuo]", box).forEach(b => b.addEventListener("click", () => pvEliminarCuota(b.getAttribute("data-pv-del-cuo"))));
+  }
+  async function pvFormCuota(c) {
+    const clis = state.pv.clientes || (await API.preventaClientes({ pin: state.session.pin }))?.clientes || [];
+    state.pv.clientes = clis;
+    const esEd = !!c;
+    const html = `<div class="span2"><label>Cliente *</label><select id="pv-f-pvc"${esEd ? " disabled" : ""}><option value="">Selecciona…</option>${clis.filter(x => x.activo).map(x => `<option value="${esc(x.idPvc)}"${String(c?.idPvc) === String(x.idPvc) ? " selected" : ""}>${esc(x.nombre)} (${esc(x.idCliente)})</option>`).join("")}</select></div>
+      <div><label>N° de cuota *</label><input id="pv-f-num" type="number" min="1" step="1" inputmode="numeric" value="${c?.numCuota ?? 1}"></div>
+      <div><label>Fecha de vencimiento</label><input id="pv-f-fven" type="date" value="${esc(c?.fechaVencimiento || "")}"></div>
+      <div><label>Monto programado (S/)</label><input id="pv-f-monto" type="number" step="0.01" min="0" inputmode="decimal" value="${c?.montoProgramado ?? 0}"></div>
+      <div class="span-full"><label>Observación</label><input id="pv-f-obs" value="${esc(c?.observacion || "")}"></div>`;
+    pvAbrirForm("cuota", esEd ? "Editar cuota" : "Nueva cuota", "El cronograma es general por cliente, no por marca.", html, async () => {
+      const res = await API.preventaCuotaGuardar({ pin: state.session.pin, idPreventa: state.pv.id, idCuota: c?.idCuota || "", idPvc: esEd ? c.idPvc : (qs("#pv-f-pvc")?.value || ""), numCuota: qs("#pv-f-num")?.value || 0, fechaVencimiento: qs("#pv-f-fven")?.value || "", montoProgramado: qs("#pv-f-monto")?.value || 0, observacion: qs("#pv-f-obs")?.value || "" });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudo guardar la cuota.");
+    });
+  }
+  async function pvEliminarCuota(idCuota) {
+    if (!confirm("¿Eliminar esta cuota? Solo se elimina si no tiene ningún pago (aunque esté anulado).")) return;
+    try {
+      showLoading(true);
+      const res = await API.preventaCuotaEliminar({ pin: state.session.pin, idPreventa: state.pv.id, idCuota });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudo eliminar la cuota.");
+      toast("Cuota eliminada");
+      await pvRefrescar();
+    } catch (e) { toast(e.message || String(e), 4500); }
+    finally { showLoading(false); }
+  }
+
+  // ----- COBRANZAS -----
+  function pvRenderCobranzas(pagos) {
+    const box = qs("#pv-sec-cobranzas"); if (!box) return;
+    const act = pagos.filter(p => p.estado === "ACTIVO");
+    const tot = act.reduce((a, p) => a + p.importe, 0);
+    box.innerHTML = `
+      <div class="detail-head"><h3 style="margin:0">Cobranzas</h3><div class="item-actions" style="margin-top:0">${pvPuedeEscribir() ? `<button class="btn btn-primary" id="pv-add-pago" type="button">+ Registrar cobro</button>` : ""}</div></div>
+      ${pvTabla(["Fecha", "Cliente", "Cuota", "Método", "N° operación", "Importe", "Estado", ""],
+      pagos.map(p => [pvD(p.fechaPago), `<strong>${esc(p.clienteNombre)}</strong><div class="muted small">${esc(p.registradoPor || "")}</div>`, "#" + p.numCuota, esc(p.metodo), esc(p.numOperacion || "—"), money(p.importe), p.estado === "ANULADO" ? `<span class="badge st-RECHAZADO">ANULADO</span><div class="muted small">${esc(p.motivoAnulacion || "")}</div>` : `<span class="badge st-PAGADO">ACTIVO</span>`, pvPuedeEscribir() && p.estado === "ACTIVO" ? `<button class="btn btn-danger btn-small" data-pv-anul-pago="${esc(p.idPago)}" type="button">Anular</button>` : ""]),
+      ["", "", "", "", "", "r", "", ""])}
+      <div class="muted small mt"><strong>Total cobrado vigente:</strong> ${money(tot)} (los pagos anulados no suman)</div>`;
+    qs("#pv-add-pago")?.addEventListener("click", () => pvFormPago());
+    qsa("[data-pv-anul-pago]", box).forEach(b => b.addEventListener("click", () => pvAnularPago(b.getAttribute("data-pv-anul-pago"))));
+  }
+  async function pvCuotasClienteSelect(idCliente, selId = "") {
+    if (!idCliente) return `<select id="pv-f-cuota" disabled><option value="">Elige primero el cliente…</option></select>`;
+    const r = await API.preventaCronograma({ pin: state.session.pin, idPreventa: state.pv.id, idCliente });
+    const cuotas = r?.cuotas || [];
+    return `<select id="pv-f-cuota"><option value="">Selecciona una cuota…</option>${cuotas.map(c => `<option value="${esc(c.idCuota)}"${String(selId) === String(c.idCuota) ? " selected" : ""}>#${c.numCuota} · vence ${esc(c.fechaVencimiento || "sin fecha")} · prog. ${money(c.montoProgramado)} · pagado ${money(c.pagado)} · saldo ${money(c.saldo)} (${esc(c.estado)})</option>`).join("")}</select>`;
+  }
+  async function pvFormPago() {
+    const html = `<div class="span2"><label>Cliente *</label>${await pvClientesSelect()}</div>
+      <div class="span2" id="pv-cuota-wrap"><label>Cuota *</label>${await pvCuotasClienteSelect("")}</div>
+      <div><label>Fecha de pago *</label><input id="pv-f-fecha" type="date" value="${todayISO()}"></div>
+      <div><label>Importe (S/) *</label><input id="pv-f-importe" type="number" step="0.01" min="0.01" inputmode="decimal"></div>
+      <div><label>Método *</label><select id="pv-f-metodo">${PV_METODOS.map(m => `<option value="${m}">${m}</option>`).join("")}</select></div>
+      <div><label>N° de operación</label><input id="pv-f-numop"></div>
+      <div class="span-full"><label>Observación</label><input id="pv-f-obs"></div>`;
+    pvAbrirForm("pago", "Registrar cobro", "El abonado, saldo y estado de la cuota se recalculan en el servidor.", html, async () => {
+      const res = await API.preventaPagoRegistrar({ pin: state.session.pin, idPreventa: state.pv.id, idCuota: qs("#pv-f-cuota")?.value || "", fechaPago: qs("#pv-f-fecha")?.value || "", importe: qs("#pv-f-importe")?.value || 0, metodo: qs("#pv-f-metodo")?.value || "", numOperacion: qs("#pv-f-numop")?.value || "", observacion: qs("#pv-f-obs")?.value || "" });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudo registrar el pago.");
+      toast(res.sobrepago ? `Pago registrado. Sobrepago S/ ${res.sobrepago.toFixed(2)} a favor.` : `Pago registrado · cuota ${res.estadoCuota}`, 3500);
+    });
+    qs("#pv-f-cliente")?.addEventListener("change", async (ev) => {
+      const wrap = qs("#pv-cuota-wrap"); if (wrap) wrap.innerHTML = `<label>Cuota *</label>` + await pvCuotasClienteSelect(ev.target.value);
+    });
+  }
+  async function pvAnularPago(idPago) {
+    const motivo = window.prompt("Motivo de la anulación del pago:");
+    if (!motivo) return;
+    try {
+      showLoading(true);
+      const res = await API.preventaPagoAnular({ pin: state.session.pin, idPreventa: state.pv.id, idPago, motivo });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudo anular el pago.");
+      toast("Pago anulado (queda en el historial)");
+      await pvRefrescar();
+    } catch (e) { toast(e.message || String(e), 4500); }
+    finally { showLoading(false); }
+  }
+
+  // ----- DESPACHOS -----
+  function pvRenderDespachos(des) {
+    const box = qs("#pv-sec-despachos"); if (!box) return;
+    const tot = des.filter(d => d.estado === "ACTIVO").reduce((a, d) => a + d.monto, 0);
+    box.innerHTML = `
+      <div class="detail-head"><h3 style="margin:0">Despachos por crédito</h3><div class="item-actions" style="margin-top:0">${pvPuedeEscribir() ? `<button class="btn btn-primary" id="pv-add-desp" type="button">+ Nuevo despacho</button>` : ""}</div></div>
+      ${pvTabla(["N°", "Fecha", "Cliente", "Marca", "Monto", "Estado", ""],
+      des.map(d => [String(d.numero), pvD(d.fecha), `<strong>${esc(d.clienteNombre)}</strong><div class="muted small">${esc(d.idCliente)}</div>`, esc(d.marca), money(d.monto), d.estado === "ANULADO" ? `<span class="badge st-RECHAZADO">ANULADO</span><div class="muted small">${esc(d.motivoAnulacion || "")}</div>` : `<span class="badge st-PAGADO">ACTIVO</span>`, pvPuedeEscribir() && d.estado === "ACTIVO" ? `<button class="btn btn-danger btn-small" data-pv-anul-desp="${esc(d.idDespacho)}" type="button">Anular</button>` : ""]),
+      ["", "", "", "", "r", "", ""])}
+      <div class="muted small mt"><strong>Total despachado vigente:</strong> ${money(tot)} · los despachos no afectan la deuda cobrada</div>`;
+    qs("#pv-add-desp")?.addEventListener("click", () => pvFormDespacho());
+    qsa("[data-pv-anul-desp]", box).forEach(b => b.addEventListener("click", () => pvAnularDespacho(b.getAttribute("data-pv-anul-desp"))));
+  }
+  async function pvFormDespacho() {
+    const r = await API.preventaCreditos({ pin: state.session.pin, idPreventa: state.pv.id });
+    const creds = (r?.creditos || []).filter(c => c.estado !== "ANULADO" && c.saldoDespacho > 0.009);
+    const html = `<div class="span2"><label>Crédito (cliente · marca) *</label><select id="pv-f-credito"><option value="">Selecciona…</option>${creds.map(c => `<option value="${esc(c.idCredito)}">${esc(c.clienteNombre)} · ${esc(c.marca)} · aprobado ${money(c.montoAprobado)} · por despachar ${money(c.saldoDespacho)}</option>`).join("")}</select>${creds.length ? "" : '<div class="muted small mt">No hay créditos con saldo por despachar. Registra el crédito por marca primero.</div>'}</div>
+      <div><label>Fecha *</label><input id="pv-f-fecha" type="date" value="${todayISO()}"></div>
+      <div><label>Monto (S/) *</label><input id="pv-f-monto" type="number" step="0.01" min="0.01" inputmode="decimal"></div>
+      <div class="span-full"><label>Observación</label><input id="pv-f-obs" placeholder="Ej: guía 001-235, 3 cajas"></div>`;
+    pvAbrirForm("despacho", "Nuevo despacho", "El despacho es mercadería entregada: no se confunde con la deuda cobrada.", html, async () => {
+      const res = await API.preventaDespachoRegistrar({ pin: state.session.pin, idPreventa: state.pv.id, idCredito: qs("#pv-f-credito")?.value || "", fecha: qs("#pv-f-fecha")?.value || "", monto: qs("#pv-f-monto")?.value || 0, observacion: qs("#pv-f-obs")?.value || "" });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudo registrar el despacho.");
+      toast(`Despacho #${res.numero} registrado · saldo por despachar ${money(res.saldoDespacho)}`, 3500);
+    });
+  }
+  async function pvAnularDespacho(idDespacho) {
+    const motivo = window.prompt("Motivo de la anulación del despacho:");
+    if (!motivo) return;
+    try {
+      showLoading(true);
+      const res = await API.preventaDespachoAnular({ pin: state.session.pin, idPreventa: state.pv.id, idDespacho, motivo });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudo anular el despacho.");
+      toast("Despacho anulado");
+      await pvRefrescar();
+    } catch (e) { toast(e.message || String(e), 4500); }
+    finally { showLoading(false); }
+  }
+
+  // ----- ESTADOS DE CUENTA -----
+  async function pvRenderEstados() {
+    const box = qs("#pv-sec-estados"); if (!box) return;
+    box.innerHTML = `<div class="detail-head"><h3 style="margin:0">Estados de cuenta</h3></div>
+      <div class="grid2" style="align-items:end"><div><label>Cliente</label>${await pvClientesSelect()}</div><div class="item-actions"><button class="btn btn-primary" id="pv-ver-ec" type="button">Ver estado de cuenta</button></div></div>
+      <div id="pv-ec-out" class="mt"></div>`;
+    qs("#pv-ver-ec")?.addEventListener("click", async () => {
+      const idCliente = qs("#pv-f-cliente")?.value || "";
+      if (!idCliente) { toast("Selecciona un cliente.", 3000); return; }
+      try {
+        showLoading(true);
+        const res = await API.preventaEstadoCuenta({ pin: state.session.pin, idPreventa: state.pv.id, idCliente });
+        if (!res || !res.ok) throw new Error(res?.error || "No se pudo cargar el estado de cuenta.");
+        state.pv.ec = res;
+        pvRenderEstadoCuenta(res);
+      } catch (e) { toast(e.message || String(e), 4500); }
+      finally { showLoading(false); }
+    });
+  }
+  function pvRenderEstadoCuenta(r) {
+    const box = qs("#pv-ec-out"); if (!box) return;
+    const t = r.totales || {};
+    box.innerHTML = `
+      <div class="card">
+        <div class="detail-head"><div><h3 style="margin:0">${esc(r.cliente.nombre)}</h3><p class="muted small" style="margin:2px 0 0">${esc(r.preventa.nombre)} · ${esc(r.preventa.codigo)} · DNI ${esc(r.cliente.dni || "—")} · ${esc(r.cliente.telefono || "")} · ${esc(r.cliente.direccion || "")}</p></div>
+        <div class="item-actions" style="margin-top:0"><button class="btn btn-light" id="pv-ec-imprimir" type="button">Imprimir / PDF</button><button class="btn btn-light" id="pv-ec-excel" type="button">Excel (CSV)</button><button class="btn btn-primary" id="pv-ec-ficha" type="button">Ficha de compromiso</button></div></div>
+        <div class="pv-metrics">
+          <div><span class="label">Solicitado</span><strong>${money(t.solicitado)}</strong></div>
+          <div><span class="label">Aprobado</span><strong>${money(t.aprobado)}</strong></div>
+          <div><span class="label">Cobrado</span><strong class="text-success">${money(t.cobrado)}</strong></div>
+          <div><span class="label">Saldo</span><strong class="${t.saldo > 0 ? "text-danger" : "text-success"}">${money(t.saldo)}</strong></div>
+          <div><span class="label">Despachado</span><strong>${money(t.despachado)}</strong></div>
+          <div><span class="label">Por despachar</span><strong>${money(t.saldoDespacho)}</strong></div>
+          <div><span class="label">A favor</span><strong>${money(t.saldoAFavor)}</strong></div>
+        </div>
+      </div>
+      <div class="card"><h3>Créditos por marca</h3>${pvTabla(["Marca", "N° pedido", "Solicitado", "Aprobado", "Despachado", "Estado"], r.creditos.map(c => [esc(c.marca), esc(c.numPedido || "—"), money(c.solicitado), money(c.aprobado), money(c.despachado), esc(c.estado)]), ["", "", "r", "r", "r", ""])}</div>
+      <div class="card"><h3>Cronograma y abonos</h3>${pvTabla(["#", "Vence", "Programado", "Abonado", "Saldo", "Estado"], r.cuotas.map(c => [String(c.numCuota), pvD(c.fechaVencimiento), money(c.montoProgramado), money(c.pagado), money(c.saldo), pvBadgeCuota(c.estado)]), ["", "", "r", "r", "r", ""])}</div>
+      <div class="card"><h3>Pagos</h3>${pvTabla(["Fecha", "Cuota", "Método", "N° op.", "Importe", "Estado"], r.pagos.map(p => [pvD(p.fechaPago), "#" + p.numCuota, esc(p.metodo), esc(p.numOperacion || "—"), money(p.importe), p.estado === "ANULADO" ? `<span class="badge st-RECHAZADO">ANULADO</span>` : `<span class="badge st-PAGADO">ACTIVO</span>`]), ["", "", "", "", "r", ""])}</div>
+      <div class="card"><h3>Despachos</h3>${pvTabla(["N°", "Fecha", "Marca", "Monto", "Estado"], r.despachos.map(d => [String(d.numero), pvD(d.fecha), esc(d.marca), money(d.monto), d.estado === "ANULADO" ? `<span class="badge st-RECHAZADO">ANULADO</span>` : `<span class="badge st-PAGADO">ACTIVO</span>`]), ["", "", "", "r", ""])}</div>`;
+    qs("#pv-ec-imprimir")?.addEventListener("click", () => pvImprimirEstadoCuenta(r));
+    qs("#pv-ec-excel")?.addEventListener("click", () => pvExcelEstadoCuenta(r));
+    qs("#pv-ec-ficha")?.addEventListener("click", () => pvFichaCompromiso(r));
+  }
+  function pvTablaImpresion(headers, filas, aligns = []) {
+    return `<table><thead><tr>${headers.map((h, i) => `<th class="${aligns[i] === "r" ? "r" : ""}">${h}</th>`).join("")}</tr></thead><tbody>${filas.length ? filas.map(f => `<tr>${f.map((c, i) => `<td class="${aligns[i] === "r" ? "r" : ""}">${c}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${headers.length}" class="c">Sin registros.</td></tr>`}</tbody></table>`;
+  }
+  function pvImprimirEstadoCuenta(r) {
+    const t = r.totales || {};
+    const cuerpo = `<div class="hdr"><div><h1>DISTRIBUIDORA MUNDO ESCOLAR S.A.C.</h1><div class="sub">ESTADO DE CUENTA · PRE VENTAS</div></div><div class="sub">${esc(r.preventa.nombre)}<br>${esc(r.preventa.codigo)} · ${esc(r.preventa.estado)}</div></div>
+      <div><strong>Cliente:</strong> ${esc(r.cliente.nombre)} (${esc(r.cliente.idCliente)}) · <strong>DNI:</strong> ${esc(r.cliente.dni || "—")} · <strong>Tel:</strong> ${esc(r.cliente.telefono || "—")} · <strong>Dir:</strong> ${esc(r.cliente.direccion || "—")}</div>
+      <div class="muted">Preventa del ${esc(pvD(r.preventa.fechaInicio))} al ${esc(pvD(r.preventa.fechaFin))} · Vendedor: ${esc(r.cliente.vendedor || "—")}</div>
+      <h2>Resumen</h2>
+      <table><tbody><tr><th>Solicitado</th><td class="r">S/ ${num(t.solicitado).toFixed(2)}</td><th>Aprobado</th><td class="r">S/ ${num(t.aprobado).toFixed(2)}</td></tr><tr><th>Cobrado</th><td class="r">S/ ${num(t.cobrado).toFixed(2)}</td><th>Saldo</th><td class="r"><strong>S/ ${num(t.saldo).toFixed(2)}</strong></td></tr><tr><th>Despachado</th><td class="r">S/ ${num(t.despachado).toFixed(2)}</td><th>Por despachar</th><td class="r">S/ ${num(t.saldoDespacho).toFixed(2)}</td></tr></tbody></table>
+      <h2>Créditos por marca</h2>${pvTablaImpresion(["Marca", "N° pedido", "Solicitado", "Aprobado", "Despachado", "Estado"], r.creditos.map(c => [c.marca, c.numPedido || "—", "S/ " + c.solicitado.toFixed(2), "S/ " + c.aprobado.toFixed(2), "S/ " + c.despachado.toFixed(2), c.estado]), ["", "", "r", "r", "r", ""])}
+      <h2>Cronograma</h2>${pvTablaImpresion(["#", "Vence", "Programado", "Abonado", "Saldo", "Estado"], r.cuotas.map(c => [c.numCuota, pvD(c.fechaVencimiento), "S/ " + c.montoProgramado.toFixed(2), "S/ " + c.pagado.toFixed(2), "S/ " + c.saldo.toFixed(2), c.estado]), ["", "", "r", "r", "r", ""])}
+      <h2>Pagos</h2>${pvTablaImpresion(["Fecha", "Cuota", "Método", "N° op.", "Importe", "Estado"], r.pagos.map(p => [pvD(p.fechaPago), "#" + p.numCuota, p.metodo, p.numOperacion || "—", "S/ " + p.importe.toFixed(2), p.estado]), ["", "", "", "", "r", ""])}
+      <h2>Despachos</h2>${pvTablaImpresion(["N°", "Fecha", "Marca", "Monto", "Estado"], r.despachos.map(d => [d.numero, pvD(d.fecha), d.marca, "S/ " + d.monto.toFixed(2), d.estado]), ["", "", "", "r", ""])}
+      <div class="sign"><div>Firma del cliente</div><div>Firma responsable</div></div>`;
+    pvImprimir(`Estado de cuenta · ${r.cliente.nombre}`, cuerpo);
+  }
+  function pvExcelEstadoCuenta(r) {
+    const filas = [["ESTADO DE CUENTA - PRE VENTAS", r.preventa.nombre, r.preventa.codigo], ["Cliente", r.cliente.nombre, r.cliente.idCliente, "DNI", r.cliente.dni || ""], []];
+    filas.push(["RESUMEN"], ["Solicitado", r.totales.solicitado], ["Aprobado", r.totales.aprobado], ["Cobrado", r.totales.cobrado], ["Saldo", r.totales.saldo], ["Despachado", r.totales.despachado], ["Por despachar", r.totales.saldoDespacho], ["A favor", r.totales.saldoAFavor], []);
+    filas.push(["CREDITOS POR MARCA"], ["Marca", "N pedido", "Solicitado", "Aprobado", "Despachado", "Estado"], ...r.creditos.map(c => [c.marca, c.numPedido, c.solicitado, c.aprobado, c.despachado, c.estado]), []);
+    filas.push(["CRONOGRAMA"], ["#", "Vence", "Programado", "Abonado", "Saldo", "Estado"], ...r.cuotas.map(c => [c.numCuota, c.fechaVencimiento, c.montoProgramado, c.pagado, c.saldo, c.estado]), []);
+    filas.push(["PAGOS"], ["Fecha", "Cuota", "Metodo", "N op", "Importe", "Estado"], ...r.pagos.map(p => [p.fechaPago, p.numCuota, p.metodo, p.numOperacion, p.importe, p.estado]), []);
+    filas.push(["DESPACHOS"], ["N", "Fecha", "Marca", "Monto", "Estado"], ...r.despachos.map(d => [d.numero, d.fecha, d.marca, d.monto, d.estado]));
+    pvCSV(`estado-cuenta-${r.cliente.idCliente}-${todayISO()}.csv`, filas);
+  }
+  function pvFichaCompromiso(r) {
+    const cuerpo = `<div class="hdr"><div><h1>DISTRIBUIDORA MUNDO ESCOLAR S.A.C.</h1><div class="sub">COMPROMISO DE PAGO · PREVENTA</div></div><div class="sub">${esc(r.preventa.nombre)}<br>${esc(r.preventa.codigo)}</div></div>
+      <table><tbody><tr><th>Cliente</th><td>${esc(r.cliente.nombre)}</td><th>DNI</th><td>${esc(r.cliente.dni || "—")}</td></tr><tr><th>Teléfono</th><td>${esc(r.cliente.telefono || "—")}</td><th>Dirección</th><td>${esc(r.cliente.direccion || "—")}</td></tr><tr><th>Preventa</th><td>${esc(r.preventa.nombre)}</td><th>Vigencia</th><td>${esc(pvD(r.preventa.fechaInicio))} al ${esc(pvD(r.preventa.fechaFin))}</td></tr><tr><th>Vendedor</th><td>${esc(r.cliente.vendedor || "—")}</td><th>Línea de crédito</th><td>S/ ${num(r.cliente.lineaCredito).toFixed(2)}</td></tr></tbody></table>
+      <h2>Créditos por marca</h2>${pvTablaImpresion(["Marca", "Solicitado", "Aprobado"], r.creditos.map(c => [c.marca, "S/ " + c.solicitado.toFixed(2), "S/ " + c.aprobado.toFixed(2)]), ["", "r", "r"])}
+      <h2>Cronograma de pago</h2>${pvTablaImpresion(["#", "Vencimiento", "Monto", "Abonado", "Saldo"], r.cuotas.map(c => [c.numCuota, pvD(c.fechaVencimiento), "S/ " + c.montoProgramado.toFixed(2), "S/ " + c.pagado.toFixed(2), "S/ " + c.saldo.toFixed(2)]), ["", "", "r", "r", "r"])}
+      <div><strong>Total aprobado:</strong> S/ ${num(r.totales.aprobado).toFixed(2)} · <strong>Total cobrado:</strong> S/ ${num(r.totales.cobrado).toFixed(2)} · <strong>Saldo pendiente:</strong> S/ ${num(r.totales.saldo).toFixed(2)}</div>
+      <p class="muted">Me comprometo a cumplir con el cronograma de pago acordado con DISTRIBUIDORA MUNDO ESCOLAR S.A.C. Los montos y fechas aquí detallados son de mi conocimiento.</p>
+      <div class="sign"><div>Firma del cliente<br>${esc(r.cliente.nombre)}</div><div>Firma responsable<br>Mundo Escolar</div></div>`;
+    pvImprimir(`Compromiso de pago · ${r.cliente.nombre}`, cuerpo);
+  }
+
+  // ----- REPORTES -----
+  const PV_REPORTES = { general: "Reporte general", clientes: "Clientes participantes", creditos: "Créditos por marca", lineas: "Líneas de crédito", solapr: "Solicitado y aprobado", cronogramas: "Cronogramas", pendientes: "Cuotas pendientes", vencidas: "Cuotas vencidas", cobranzas: "Cobranzas", metodos: "Pagos por método", despachos: "Despachos", saldos: "Saldos pendientes", deudores: "Clientes con deuda", aldia: "Clientes al día" };
+  async function pvRenderReportes() {
+    const box = qs("#pv-sec-reportes"); if (!box) return;
+    box.innerHTML = `<div class="detail-head"><h3 style="margin:0">Reportes de la preventa</h3></div>
+      <div class="grid2" style="align-items:end">
+        <div><label>Tipo de reporte</label><select id="pv-rep-tipo">${Object.entries(PV_REPORTES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select></div>
+        <div class="item-actions"><button class="btn btn-primary" id="pv-rep-ver" type="button">Generar</button><button class="btn btn-light" id="pv-rep-print" type="button">Imprimir / PDF</button><button class="btn btn-light" id="pv-rep-excel" type="button">Excel (CSV)</button></div>
+      </div>
+      <div id="pv-rep-out" class="mt"></div>`;
+    qs("#pv-rep-ver")?.addEventListener("click", () => pvGenerarReporte().catch(e => pvMsg(e.message || String(e), "msg err", "#pv-msg2")));
+    qs("#pv-rep-print")?.addEventListener("click", () => pvImprimirReporte());
+    qs("#pv-rep-excel")?.addEventListener("click", () => pvExcelReporte());
+  }
+  async function pvGenerarReporte() {
+    const tipo = qs("#pv-rep-tipo")?.value || "general";
+    showLoading(true);
+    try {
+      if (!state.pv.rep) { const r = await API.preventaReporteGeneral({ pin: state.session.pin, idPreventa: state.pv.id }); if (!r || !r.ok) throw new Error(r?.error || "No se pudo cargar el reporte."); state.pv.rep = r; }
+      const rep = pvReporteData(tipo, state.pv.rep);
+      state.pv.repActual = rep;
+      const out = qs("#pv-rep-out");
+      if (out) out.innerHTML = `<h3>${esc(rep.titulo)}</h3>${pvTabla(rep.headers, rep.rows, rep.aligns)}`;
+    } finally { showLoading(false); }
+  }
+  function pvReporteData(tipo, d) {
+    const t = d.totales || {};
+    const clientes = d.clientes || [], creditos = d.creditos || [], cuotas = d.cuotas || [], pagos = d.pagos || [], despachos = d.despachos || [];
+    if (tipo === "general") return { titulo: "Reporte general de la preventa", headers: ["Concepto", "Valor"], aligns: ["", "r"], rows: [["Preventa", `${d.preventa.nombre} (${d.preventa.codigo})`], ["Vigencia", `${pvD(d.preventa.fechaInicio)} al ${pvD(d.preventa.fechaFin)}`], ["Estado", d.preventa.estado], ["Clientes participantes", String(t.clientes)], ["Crédito solicitado", money(t.solicitado)], ["Crédito aprobado", money(t.aprobado)], ["Total cobrado", money(t.cobrado)], ["Saldo pendiente", money(t.saldo)], ["Saldo a favor", money(t.saldoAFavor)], ["Total despachado", money(t.despachado)], ["Cuotas programadas", money(t.programado)]] };
+    if (tipo === "clientes") return { titulo: PV_REPORTES.clientes, headers: ["Cliente", "DNI", "Vendedor", "Línea", "Solicitado", "Aprobado", "Abonado", "Saldo"], aligns: ["", "", "", "r", "r", "r", "r", "r"], rows: clientes.map(c => [c.nombre, c.dni || "—", c.vendedor || "—", money(c.lineaCredito), money(c.solicitado), money(c.aprobado), money(c.pagado), money(c.saldo)]) };
+    if (tipo === "creditos" || tipo === "solapr") return { titulo: PV_REPORTES[tipo], headers: ["Cliente", "Marca", "N° pedido", "Solicitado", "Aprobado", "Diferencia", "Estado"], aligns: ["", "", "", "r", "r", "r", ""], rows: creditos.map(c => [c.clienteNombre, c.marca, c.numPedido || "—", money(c.montoSolicitado), money(c.montoAprobado), money(c.diferencia), c.estado]) };
+    if (tipo === "lineas") return { titulo: PV_REPORTES.lineas, headers: ["Cliente", "DNI", "Línea de crédito"], aligns: ["", "", "r"], rows: clientes.map(c => [c.nombre, c.dni || "—", money(c.lineaCredito)]) };
+    if (tipo === "cronogramas") return { titulo: PV_REPORTES.cronogramas, headers: ["Cliente", "#", "Vence", "Programado", "Abonado", "Saldo", "Estado"], aligns: ["", "", "", "r", "r", "r", ""], rows: cuotas.map(c => [c.clienteNombre, String(c.numCuota), pvD(c.fechaVencimiento), money(c.montoProgramado), money(c.pagado), money(c.saldo), c.estado]) };
+    if (tipo === "pendientes") return { titulo: PV_REPORTES.pendientes, headers: ["Cliente", "#", "Vence", "Programado", "Abonado", "Saldo", "Estado"], aligns: ["", "", "", "r", "r", "r", ""], rows: cuotas.filter(c => !["PAGADO", "SOBREPAGO"].includes(c.estado)).map(c => [c.clienteNombre, String(c.numCuota), pvD(c.fechaVencimiento), money(c.montoProgramado), money(c.pagado), money(c.saldo), c.estado]) };
+    if (tipo === "vencidas") return { titulo: PV_REPORTES.vencidas, headers: ["Cliente", "#", "Vence", "Saldo", "Estado"], aligns: ["", "", "", "r", ""], rows: cuotas.filter(c => c.vencida).map(c => [c.clienteNombre, String(c.numCuota), pvD(c.fechaVencimiento), money(c.saldo), c.estado]) };
+    if (tipo === "cobranzas") return { titulo: PV_REPORTES.cobranzas, headers: ["Fecha", "Cliente", "Cuota", "Método", "N° op.", "Importe", "Estado"], aligns: ["", "", "", "", "", "r", ""], rows: pagos.map(p => [pvD(p.fechaPago), p.clienteNombre, "#" + p.numCuota, p.metodo, p.numOperacion || "—", money(p.importe), p.estado]) };
+    if (tipo === "metodos") { const m = {}; pagos.filter(p => p.estado === "ACTIVO").forEach(p => { m[p.metodo] = (m[p.metodo] || 0) + p.importe; }); return { titulo: PV_REPORTES.metodos, headers: ["Método", "Total"], aligns: ["", "r"], rows: Object.entries(m).map(([k, v]) => [k, money(v)]) }; }
+    if (tipo === "despachos") return { titulo: PV_REPORTES.despachos, headers: ["N°", "Fecha", "Cliente", "Marca", "Monto", "Estado"], aligns: ["", "", "", "", "r", ""], rows: despachos.map(x => [String(x.numero), pvD(x.fecha), x.clienteNombre, x.marca, money(x.monto), x.estado]) };
+    if (tipo === "saldos" || tipo === "deudores") return { titulo: PV_REPORTES[tipo], headers: ["Cliente", "Aprobado", "Abonado", "Saldo"], aligns: ["", "r", "r", "r"], rows: clientes.filter(c => tipo === "saldos" ? c.saldo !== 0 : c.saldo > 0.009).map(c => [c.nombre, money(c.aprobado), money(c.pagado), money(c.saldo)]) };
+    if (tipo === "aldia") return { titulo: PV_REPORTES.aldia, headers: ["Cliente", "Aprobado", "Abonado", "Saldo"], aligns: ["", "r", "r", "r"], rows: clientes.filter(c => c.saldo <= 0.009).map(c => [c.nombre, money(c.aprobado), money(c.pagado), money(c.saldo)]) };
+    return { titulo: "Reporte", headers: ["Concepto"], rows: [] };
+  }
+  function pvImprimirReporte() {
+    const rep = state.pv.repActual; if (!rep) { toast("Genera primero el reporte.", 3000); return; }
+    const d = state.pv.rep;
+    pvImprimir(rep.titulo, `<div class="hdr"><div><h1>DISTRIBUIDORA MUNDO ESCOLAR S.A.C.</h1><div class="sub">${esc(rep.titulo)}</div></div><div class="sub">${esc(d.preventa.nombre)}<br>${esc(d.preventa.codigo)}</div></div>${pvTablaImpresion(rep.headers, rep.rows, rep.aligns)}`);
+  }
+  function pvExcelReporte() {
+    const rep = state.pv.repActual; if (!rep) { toast("Genera primero el reporte.", 3000); return; }
+    pvCSV(`reporte-${rep.titulo.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${todayISO()}.csv`, [[rep.titulo], rep.headers, ...rep.rows]);
+  }
+
+  // ----- CONFIGURACION, PERMISOS Y AUDITORIA -----
+  async function pvRenderConfiguracion() {
+    const box = qs("#pv-sec-configuracion"); const d = state.pv.detalle; if (!box || !d) return;
+    const p = d.preventa;
+    box.innerHTML = `<div class="detail-cols"><div class="detail-col">
+        <div class="card"><h3>Datos de la preventa</h3>
+          <div class="route-header"><div><span class="label">Código</span><div class="value">${esc(p.codigo)}</div></div><div><span class="label">Estado</span><div class="value">${pvBadge(p.estado)}</div></div><div><span class="label">Inicio</span><div class="value">${esc(pvD(p.fechaInicio))}</div></div><div><span class="label">Fin</span><div class="value">${esc(pvD(p.fechaFin))}</div></div><div class="full"><span class="label">Descripción</span><div class="value">${esc(p.descripcion || "—")}</div></div><div class="full"><span class="label">Observaciones</span><div class="value">${esc(p.observaciones || "—")}</div></div><div><span class="label">Creada por</span><div class="value">${esc(p.creadoPor || "—")}</div></div></div>
+          ${state.pv.maestro ? `<div class="form-actions compact"><button class="btn btn-primary" id="pv-cfg-editar" type="button">Editar preventa</button></div>` : ""}
+        </div>
+      </div><div class="detail-col">
+        ${state.pv.maestro ? `<div class="card"><h3>Permisos de administradores</h3><p class="muted small" style="margin-top:0">Marca quién puede entrar a ESTA preventa. Administrar permite registrar y editar; sin él solo consulta. Todo cambio queda auditado.</p><div id="pv-perm-list"><span class="muted small">Cargando…</span></div></div>` : ""}
+        ${state.pv.maestro ? `<div class="card"><h3>Auditoría</h3><div id="pv-audit-list"><span class="muted small">Cargando…</span></div></div>` : ""}
+      </div></div>`;
+    qs("#pv-cfg-editar")?.addEventListener("click", () => pvFormPreventa(p));
+    if (state.pv.maestro) {
+      try {
+        const r = await API.preventaPermisos({ pin: state.session.pin, idPreventa: state.pv.id });
+        const list = qs("#pv-perm-list");
+        if (list) list.innerHTML = (r?.usuarios || []).map(u => `<div class="item" style="margin-bottom:8px"><div class="item-head"><div><div class="item-name">${esc(u.nombre)}</div><div class="item-addr">${esc(u.idUsuario)}</div></div><div class="item-actions"><label class="check"><input type="checkbox" data-pv-perm-ver="${esc(u.idUsuario)}" ${u.puedeVer ? "checked" : ""}> Ver</label><label class="check"><input type="checkbox" data-pv-perm-adm="${esc(u.idUsuario)}" ${u.puedeAdministrar ? "checked" : ""}> Administrar</label></div></div></div>`).join("") || '<span class="muted small">No hay administradores activos.</span>';
+        qsa("[data-pv-perm-ver], [data-pv-perm-adm]", list || document).forEach(chk => chk.addEventListener("change", async () => {
+          const idU = chk.getAttribute("data-pv-perm-ver") || chk.getAttribute("data-pv-perm-adm");
+          const ver = !!qs(`[data-pv-perm-ver="${CSS.escape(idU)}"]`)?.checked;
+          const adm = ver && !!qs(`[data-pv-perm-adm="${CSS.escape(idU)}"]`)?.checked;
+          try {
+            showLoading(true);
+            const res = await API.preventaPermisoGuardar({ pin: state.session.pin, idPreventa: state.pv.id, idUsuario: idU, puedeVer: ver, puedeAdministrar: adm });
+            if (!res || !res.ok) throw new Error(res?.error || "No se pudo guardar el permiso.");
+            toast("Permiso actualizado");
+          } catch (e) { toast(e.message || String(e), 4500); }
+          finally { showLoading(false); }
+        }));
+      } catch (e) { const list = qs("#pv-perm-list"); if (list) list.innerHTML = `<div class="msg err">${esc(e.message || String(e))}</div>`; }
+      try {
+        const a = await API.preventaAuditoria({ pin: state.session.pin, idPreventa: state.pv.id });
+        const box2 = qs("#pv-audit-list");
+        if (box2) box2.innerHTML = (a?.auditoria || []).map(x => `<div class="item" style="margin-bottom:6px"><div class="item-name" style="font-size:13px">${esc(x.accion)}</div><div class="item-addr">${esc(fmtFechaLocal(x.fechaHora, true))} · ${esc(x.usuario)}</div><div class="muted small">${esc(x.detalle)}</div></div>`).join("") || '<span class="muted small">Sin movimientos.</span>';
+      } catch (e) { const box2 = qs("#pv-audit-list"); if (box2) box2.innerHTML = `<div class="msg err">${esc(e.message || String(e))}</div>`; }
+    }
+  }
+
   // ===== Estado de cuenta del cliente (deudas + abonos cronologicos con saldo corrido, imprimible) =====
   let _cuentaData = null;
   async function openEstadoCuenta(idCliente) {
@@ -4640,6 +5292,13 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     qs("#btn-logout").addEventListener("click", logout);
     qsa("[data-modal-close]").forEach(el => el.addEventListener("click", closeModal));
     qsa("[data-form-close]").forEach(el => el.addEventListener("click", closeFormModal));
+    // PRE VENTAS: lista, espacio de trabajo y modal de formularios
+    qs("#btn-pv-refrescar")?.addEventListener("click", () => loadPreventas());
+    qs("#btn-pv-nueva")?.addEventListener("click", () => pvFormPreventa(null));
+    qs("#pv-volver")?.addEventListener("click", () => { qs("#pv-workspace")?.classList.add("hidden"); loadPreventas({ silent: true }); });
+    qsa("#pv-nav [data-pv-sec]").forEach(b => b.addEventListener("click", () => pvSeccion(b.getAttribute("data-pv-sec"))));
+    qsa("[data-pv-close]").forEach(el => el.addEventListener("click", pvCerrarForm));
+    qs("#pv-modal-save")?.addEventListener("click", pvGuardarModal);
     // Ojito: muestra u oculta el PIN en los campos de contraseña
     qsa("[data-ver-pin]").forEach(b => b.addEventListener("click", () => {
       const el = qs("#" + b.getAttribute("data-ver-pin")); if (!el) return;
