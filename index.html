@@ -464,7 +464,14 @@
               <div><label for="adm-c-dni">DNI *</label><div class="dni-field"><input id="adm-c-dni" inputmode="numeric" maxlength="8" placeholder="8 dígitos" /><button class="btn btn-light btn-small" type="button" data-dni-cero="adm-c-dni" title="Rellenar con 00000000 si aún no tienes el DNI">Sin DNI</button></div></div>
               <div><label for="adm-c-zona">Zona / barrio</label><input id="adm-c-zona" placeholder="Ej: San Juan" /></div>
               <div><label for="adm-c-cumple">Cumpleaños</label><input id="adm-c-cumple" type="date" /></div>
-              <div><label for="adm-c-vendedor">Vendedor asignado</label><select id="adm-c-vendedor"><option value="">Sin vendedor</option></select></div>
+              <div><label for="adm-c-vendedor">Vendedor asignado</label><select id="adm-c-vendedor"><option value="">Sin vendedor</option></select>
+                <button class="btn btn-light btn-small mt" id="btn-adm-c-vend-nuevo" type="button">+ Registrar vendedor aquí</button>
+                <div id="adm-c-vend-nuevo" class="hidden mt">
+                  <label for="adm-c-nv-nombre">Nombre del vendedor *</label><input id="adm-c-nv-nombre" />
+                  <label for="adm-c-nv-dni">DNI *</label><div class="dni-field"><input id="adm-c-nv-dni" inputmode="numeric" maxlength="8" placeholder="8 dígitos" /><button class="btn btn-light btn-small" type="button" data-dni-cero="adm-c-nv-dni">Sin DNI</button></div>
+                  <label for="adm-c-nv-tel">Teléfono</label><input id="adm-c-nv-tel" placeholder="Opcional" />
+                </div>
+              </div>
               <div><label for="adm-c-activo">Estado</label><select id="adm-c-activo"><option value="1">Activo</option><option value="0">Inactivo</option></select></div>
               <div><label for="adm-c-id">ID (opcional)</label><input id="adm-c-id" placeholder="Automático" /></div>
               <div class="span2"><label for="adm-c-notas">Notas</label><input id="adm-c-notas" placeholder="Opcional" /></div>
@@ -619,9 +626,25 @@
               <div class="item-actions" style="margin-top:0">
                 <button id="btn-admin-add-entrega" class="btn btn-light" type="button">+ Agregar pedido</button>
                 <button id="btn-admin-show-quick-client" class="btn btn-light" type="button">+ Cliente rápido</button>
+                <button id="btn-admin-show-quick-vend" class="btn btn-light" type="button">+ Vendedor rápido</button>
               </div>
             </div>
             <div id="admin-ruta-entregas" class="list mt"></div>
+            <div id="admin-quick-vend-body" class="quick-client hidden">
+              <div class="form-section-head">
+                <div class="form-section-title" style="margin:0">Vendedor rápido</div>
+                <button class="btn btn-light btn-small" type="button" id="btn-admin-hide-quick-vend">Ocultar</button>
+              </div>
+              <div class="form-grid">
+                <div class="span2"><label for="adm-qv-nombre">Nombre *</label><input id="adm-qv-nombre" placeholder="Nombre del vendedor" /></div>
+                <div><label for="adm-qv-dni">DNI *</label><div class="dni-field"><input id="adm-qv-dni" inputmode="numeric" maxlength="8" placeholder="8 dígitos" /><button class="btn btn-light btn-small" type="button" data-dni-cero="adm-qv-dni">Sin DNI</button></div></div>
+                <div><label for="adm-qv-tel">Teléfono</label><input id="adm-qv-tel" placeholder="Opcional" /></div>
+              </div>
+              <div class="form-actions compact">
+                <button id="btn-admin-quick-save-vend" class="btn btn-primary" type="button">Guardar vendedor</button>
+              </div>
+              <div id="admin-quick-vend-msg" class="msg"></div>
+            </div>
             <div id="admin-quick-client-body" class="quick-client hidden">
               <div class="form-section-head">
                 <div class="form-section-title" style="margin:0">Cliente rápido</div>

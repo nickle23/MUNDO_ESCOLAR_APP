@@ -579,6 +579,72 @@ export async function preventaAuditoria(params) {
   return { ok: true, auditoria: r.recordset.map(x => ({ id: x.ID_AUDITORIA, accion: x.ACCION, detalle: x.DETALLE || '', usuario: x.USUARIO || '', fechaHora: x.FECHA_HORA || null })) };
 }
 
+// ===== REGISTRAR CLIENTE NUEVO Y AGREGARLO A LA PREVENTA (en un solo paso, sin salir del modal) =====
+// Si el cliente ya existe por nombre exacto se reutiliza su ficha (no se duplica); si no, se crea en el padron
+// con DNI obligatorio (00000000 si aun no se tiene) y recien entonces se vincula a la preventa. Todo en una transaccion.
+function dniVal(v) {
+  const dni = cleanStr(v, 15);
+  if (!dni) throw new Error('El DNI es obligatorio (8 dígitos). Si aún no lo tienes, usa 00000000 y actualízalo después.');
+  if (!/^\d{8}$/.test(dni)) throw new Error('El DNI debe tener exactamente 8 dígitos (si aún no lo tienes, usa 00000000).');
+  return dni;
+}
+async function nextClienteId(tx) {
+  const r = await new sql.Request(tx).query("SELECT ID_CLIENTE AS id FROM dbo.CLIENTES WHERE ID_CLIENTE LIKE 'CLI%'");
+  let maxN = 0;
+  for (const row of r.recordset) { const m = String(row.id || '').match(/(\d+)$/); if (m) maxN = Math.max(maxN, parseInt(m[1], 10)); }
+  return 'CLI' + String(maxN + 1).padStart(4, '0');
+}
+export async function preventaClienteCrearAgregar(params) {
+  const { user, pool, idPreventa } = await ctxPreventa(params, { escribir: true });
+  const nombre = cleanStr(params.nombre, 200);
+  if (!nombre) throw new Error('El nombre del cliente es obligatorio.');
+  const dni = dniVal(params.dni);
+  const telefono = cleanStr(params.telefono, 50);
+  const direccion = cleanStr(params.direccion, 300);
+  const zona = cleanStr(params.zona, 150);
+  const linea = montoVal(params.lineaCredito, 'línea de crédito');
+  const vendedor = cleanStr(params.vendedor, 100);
+  const tx = new sql.Transaction(pool);
+  await tx.begin();
+  let idCliente = '', idPvc = '', duplicado = false;
+  try {
+    const ex = await new sql.Request(tx).input('nombre', sql.NVarChar(200), nombre)
+      .query('SELECT TOP 1 ID_CLIENTE FROM dbo.CLIENTES WHERE UPPER(LTRIM(RTRIM(NOMBRE))) = UPPER(LTRIM(RTRIM(@nombre)))');
+    idCliente = String(ex.recordset[0]?.ID_CLIENTE || '');
+    duplicado = !!idCliente;
+    if (!idCliente) {
+      idCliente = await nextClienteId(tx);
+      await new sql.Request(tx)
+        .input('id', sql.NVarChar(50), idCliente).input('nombre', sql.NVarChar(200), nombre).input('dni', sql.NVarChar(15), dni)
+        .input('dir', sql.NVarChar(300), direccion || null).input('zona', sql.NVarChar(150), zona || null).input('tel', sql.NVarChar(50), telefono || null)
+        .query('INSERT INTO dbo.CLIENTES (ID_CLIENTE,NOMBRE,DNI,DIRECCION,ZONA,TELEFONO,ACTIVO,FECHA_ALTA,SALDO_PENDIENTE) VALUES (@id,@nombre,@dni,@dir,@zona,@tel,1,CAST(DATEADD(hour,-5,SYSUTCDATETIME()) AS DATE),0)');
+    } else {
+      // Cliente existente: solo se completan los datos que le falten (nunca se sobrescribe lo que ya tiene)
+      await new sql.Request(tx).input('id', sql.NVarChar(50), idCliente).input('dni', sql.NVarChar(15), dni)
+        .input('dir', sql.NVarChar(300), direccion || null).input('zona', sql.NVarChar(150), zona || null).input('tel', sql.NVarChar(50), telefono || null)
+        .query("UPDATE dbo.CLIENTES SET DNI=CASE WHEN ISNULL(DNI,'')='' THEN @dni ELSE DNI END, DIRECCION=COALESCE(NULLIF(DIRECCION,''),@dir), ZONA=COALESCE(NULLIF(ZONA,''),@zona), TELEFONO=COALESCE(NULLIF(TELEFONO,''),@tel), ACTUALIZADO_EN=SYSDATETIME() WHERE ID_CLIENTE=@id");
+    }
+    const pvEx = await new sql.Request(tx).input('pv', sql.NVarChar(50), idPreventa).input('cli', sql.NVarChar(50), idCliente)
+      .query('SELECT TOP 1 ID_PVC FROM dbo.PREVENTA_CLIENTES WHERE ID_PREVENTA=@pv AND ID_CLIENTE=@cli');
+    if (pvEx.recordset[0]) {
+      idPvc = String(pvEx.recordset[0].ID_PVC);
+      await new sql.Request(tx).input('id', sql.NVarChar(50), idPvc).input('linea', sql.Decimal(18, 2), linea).input('vend', sql.NVarChar(100), vendedor || null)
+        .query("UPDATE dbo.PREVENTA_CLIENTES SET ACTIVO=1, LINEA_CREDITO=@linea, VENDEDOR=COALESCE(NULLIF(@vend,''),VENDEDOR), ACTUALIZADO_EN=SYSUTCDATETIME() WHERE ID_PVC=@id");
+    } else {
+      idPvc = nid('PVC');
+      await new sql.Request(tx).input('id', sql.NVarChar(50), idPvc).input('pv', sql.NVarChar(50), idPreventa).input('cli', sql.NVarChar(50), idCliente)
+        .input('linea', sql.Decimal(18, 2), linea).input('vend', sql.NVarChar(100), vendedor || null).input('usr', sql.NVarChar(150), user.nombre || user.id)
+        .query('INSERT INTO dbo.PREVENTA_CLIENTES (ID_PVC,ID_PREVENTA,ID_CLIENTE,LINEA_CREDITO,VENDEDOR,CREADO_POR) VALUES (@id,@pv,@cli,@linea,@vend,@usr)');
+    }
+    await tx.commit();
+  } catch (e) {
+    try { await tx.rollback(); } catch (_) {}
+    throw e;
+  }
+  await auditar(pool, user, idPreventa, 'CLIENTE_CREADO_AGREGADO', `Cliente ${nombre} (${idCliente}) ${duplicado ? 'ya existía y se agregó' : 'registrado'} en la preventa · DNI ${dni} · línea S/ ${linea.toFixed(2)}`, null, { idCliente, duplicado, dni, linea, vendedor });
+  return { ok: true, idCliente, idPvc, duplicado };
+}
+
 // ===== ELIMINAR (editable de verdad) con reglas que protegen el historial financiero =====
 // Una preventa solo se elimina si no tiene pagos ni despachos; de lo contrario se conserva (se puede cerrar).
 export async function preventaEliminar(params) {

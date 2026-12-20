@@ -164,6 +164,7 @@
     preventaDetalle: (params) => request("preventaDetalle", params),
     preventaClientes: (params) => request("preventaClientes", params),
     preventaClienteAgregar: (data) => request("preventaClienteAgregar", data),
+    preventaClienteCrearAgregar: (data) => request("preventaClienteCrearAgregar", data),
     preventaClienteGuardar: (data) => request("preventaClienteGuardar", data),
     preventaCreditos: (params) => request("preventaCreditos", params),
     preventaCreditoGuardar: (data) => request("preventaCreditoGuardar", data),
