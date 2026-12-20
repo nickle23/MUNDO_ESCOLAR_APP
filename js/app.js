@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v197";
+  const APP_VERSION = "v198";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -26,6 +26,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     admin: { fecha: "", dashboard: null, deudas: [], movimientos: [], section: "dashboard", usuarios: [], vendedores: [], clientes: [] },
     cal: { rep: { cursor: todayISO().slice(0, 7), map: {} }, adm: { cursor: todayISO().slice(0, 7), map: {} } },
     pv: { lista: [], maestro: false, id: null, detalle: null, seccion: "resumen", modal: null, rep: null, ec: null, filtro: { desde: "", hasta: "" }, calMes: todayISO().slice(0, 7) },
+    fechaEventosMap: {}, fechaEvActual: [],
   };
 
   function hideSplash() { const s = qs("#app-splash"); if (s) s.style.display = "none"; }
@@ -4359,9 +4360,71 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     if (!el || el.disabled) return;
     _fechaTarget = el;
     _fechaMes = /^\d{4}-\d{2}/.test(String(el.value || "")) ? String(el.value).slice(0, 7) : todayISO().slice(0, 7);
+    state.fechaEventosMap = {}; state.fechaEvActual = [];
+    const box = qs("#fecha-eventos"); if (box) box.innerHTML = "";
     const t = qs("#fecha-modal-title"); if (t) t.textContent = titulo || "Elegir fecha";
     renderFechaCal();
     showLayer("fecha-modal");
+  }
+  // Eventos del mes visible: rutas, feriados, inicio/fin de preventas y cuotas por vencer
+  function eventosDelDia(iso) { return (state.fechaEventosMap[String(iso).slice(0, 7)] || []).filter(e => e.fecha === iso); }
+  async function cargarEventosMesFecha(y, m) {
+    if (!state.session) return;
+    const key = `${y}-${String(m).padStart(2, "0")}`;
+    if (state.fechaEventosMap[key]) { decorarFechaCal(); return; }
+    const desde = `${key}-01`;
+    const hasta = `${key}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, "0")}`;
+    try {
+      const res = await API.eventosCalendario({ pin: state.session.pin, desde, hasta });
+      state.fechaEventosMap[key] = (res && res.ok && Array.isArray(res.eventos)) ? res.eventos : [];
+    } catch (e) { state.fechaEventosMap[key] = []; }
+    if (_fechaMes === key) decorarFechaCal();
+  }
+  function decorarFechaCal() {
+    qsa("#fecha-grid [data-fecha-day]").forEach(b => {
+      const iso = b.getAttribute("data-fecha-day");
+      const evs = eventosDelDia(iso);
+      b.querySelector(".cal-dot")?.remove();
+      if (!evs.length) { b.classList.remove("con-evento"); b.removeAttribute("title"); return; }
+      b.classList.add("con-evento");
+      b.insertAdjacentHTML("beforeend", '<span class="cal-dot"></span>');
+      b.title = evs.map(e => e.titulo + (e.detalle ? " · " + e.detalle : "")).join("\n");
+      b.addEventListener("mouseenter", () => mostrarEventosFecha(iso));
+      b.addEventListener("focus", () => mostrarEventosFecha(iso));
+    });
+  }
+  function mostrarEventosFecha(iso) {
+    const box = qs("#fecha-eventos"); if (!box) return;
+    const evs = eventosDelDia(iso);
+    state.fechaEvActual = evs;
+    if (!evs.length) { box.innerHTML = ""; return; }
+    box.innerHTML = `<div class="pv-ev-title">${esc(fmtFechaCorta(iso))} · ${evs.length} evento(s)</div>` + evs.map((e, i) => `<div class="pv-ev-item"><div class="pv-ev-txt"><strong>${esc(e.titulo)}</strong>${e.detalle ? `<div class="muted small">${esc(e.detalle)}</div>` : ""}</div>${e.accion ? `<button class="btn btn-light btn-small" type="button" data-fecha-ir="${i}">Ir</button>` : ""}</div>`).join("");
+  }
+  async function irAEventoFecha(e) {
+    hideLayer("fecha-modal");
+    try {
+      if (e.accion === "ruta" && e.idRuta) {
+        if (state.isAdmin) {
+          document.querySelector('.admin-nav-btn[data-admin-sec="rutas"]')?.click();
+          await loadAdminRouteDetail(e.idRuta);
+        } else {
+          const rd = qs("#route-date");
+          if (rd) { rd.value = e.fecha; rd.dispatchEvent(new Event("change", { bubbles: true })); }
+        }
+      } else if (e.accion === "preventa" && e.idPreventa) {
+        document.querySelector('.admin-nav-btn[data-admin-sec="nuevo"]')?.click();
+        await abrirPreventa(e.idPreventa);
+      } else if (e.accion === "cuota" && e.idPreventa) {
+        document.querySelector('.admin-nav-btn[data-admin-sec="nuevo"]')?.click();
+        await abrirPreventa(e.idPreventa);
+        pvSeccion("cronogramas");
+      } else if (e.accion === "feriado") {
+        if (!state.session?.usuario?.esAdminMaestro && !state.session?.usuario?.puedeVerAsistencias) return;
+        document.querySelector('.admin-nav-btn[data-admin-sec="asistencias"]')?.click();
+        const af = qs("#asist-fecha");
+        if (af) { af.value = e.fecha; af.dispatchEvent(new Event("change", { bubbles: true })); }
+      }
+    } catch (err) { toast(err.message || String(err), 4500); }
   }
   function moverMesFecha(delta) {
     const [y, m] = _fechaMes.split("-").map(Number);
@@ -4396,10 +4459,12 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         _fechaTarget.dispatchEvent(new Event("input", { bubbles: true }));
         _fechaTarget.dispatchEvent(new Event("change", { bubbles: true }));
       }
-      hideLayer("fecha-modal");
+      // Si la fecha tiene eventos, se muestran para poder ir a ellos sin cerrar el calendario
+      if (eventosDelDia(iso).length) { renderFechaCal(); mostrarEventosFecha(iso); } else hideLayer("fecha-modal");
     }));
     const sel = qs("#fecha-sel"); if (sel) sel.textContent = val ? `Elegida: ${fmtFechaCorta(val)}` : "Ninguna fecha elegida";
     const sub = qs("#fecha-modal-sub"); if (sub) sub.textContent = val ? `Valor actual: ${fmtFechaCorta(val)}` : "Sin fecha elegida";
+    cargarEventosMesFecha(y, m);
   }
   function fechaElegirHoy() {
     if (_fechaTarget) { _fechaTarget.value = todayISO(); _fechaTarget.dispatchEvent(new Event("input", { bubbles: true })); _fechaTarget.dispatchEvent(new Event("change", { bubbles: true })); }
@@ -5524,6 +5589,12 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     qs("#fecha-next")?.addEventListener("click", () => moverMesFecha(1));
     qs("#fecha-hoy")?.addEventListener("click", fechaElegirHoy);
     qs("#fecha-limpiar")?.addEventListener("click", fechaLimpiar);
+    qs("#fecha-eventos")?.addEventListener("click", (ev) => {
+      const b = ev.target.closest ? ev.target.closest("[data-fecha-ir]") : null;
+      if (!b) return;
+      const e = state.fechaEvActual[Number(b.getAttribute("data-fecha-ir"))];
+      if (e) irAEventoFecha(e);
+    });
     document.addEventListener("focusin", (ev) => {
       const el = ev.target;
       if (el && el.tagName === "INPUT" && el.type === "date" && !el.disabled) el.readOnly = true; // impide el selector del navegador

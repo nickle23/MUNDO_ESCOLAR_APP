@@ -894,6 +894,12 @@ body:has(#view-login:not(.hidden)) #view-login .card { border-top: 3px solid var
 .cal-day.pv-edge.is-today { box-shadow: inset 0 0 0 2px rgba(255,255,255,.6); }
 body.dark .cal-day.pv-in-range { color: var(--text-strong); }
 .pv-cal-resumen { margin-top: 8px; font-size: 12px; font-weight: 600; color: var(--text-strong); }
+/* Eventos del calendario: punto en el dia y detalle al pasar el mouse */
+.cal-day.con-evento { font-weight: 800; }
+.cal-day.con-evento .cal-dot { background: var(--primary); }
+.pv-ev-title { font-size: 12px; font-weight: 700; color: var(--text-strong); margin-bottom: 6px; }
+.pv-ev-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; margin-bottom: 6px; background: var(--card); }
+.pv-ev-txt { min-width: 0; overflow-wrap: anywhere; }
 .pv-cal-acciones { margin-top: 8px; }
 @media (max-width: 640px) { .pv-filtro-card { max-width: none; } .pv-cal-grid .cal-day { min-height: 36px; } }
 
