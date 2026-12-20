@@ -891,6 +891,9 @@ body.dark .modal-head .btn-back:last-of-type:hover { background: rgba(187, 0, 0,
 @media (max-width: 640px) { .modal-head .btn-back { width: 38px; height: 38px; min-height: 38px; } }
 
 /* Ojito para ver/ocultar contraseñas: presente en todos los campos de tipo password */
+/* Se oculta el ojo NATIVO del navegador (Edge/Chromium) para que quede uno solo: el nuestro */
+input[type="password"]::-ms-reveal, input[type="password"]::-ms-clear { display: none; }
+input[type="password"]::-webkit-credentials-auto-fill-button, input[type="password"]::-webkit-textfield-decoration-container { visibility: hidden; display: none; pointer-events: none; }
 .pin-wrap { position: relative; }
 .pin-wrap input { padding-right: 46px; }
 .pin-eye { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; min-height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; transition: background-color .12s ease, color .12s ease; }

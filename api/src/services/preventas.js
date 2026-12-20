@@ -578,3 +578,54 @@ export async function preventaAuditoria(params) {
   const r = await pool.request().input('id', sql.NVarChar(50), idPreventa).query('SELECT TOP 300 ID_AUDITORIA, ACCION, DETALLE, USUARIO, FECHA_HORA FROM dbo.AUDITORIA_PREVENTA WHERE ID_PREVENTA=@id ORDER BY FECHA_HORA DESC, ID_AUDITORIA DESC');
   return { ok: true, auditoria: r.recordset.map(x => ({ id: x.ID_AUDITORIA, accion: x.ACCION, detalle: x.DETALLE || '', usuario: x.USUARIO || '', fechaHora: x.FECHA_HORA || null })) };
 }
+
+// ===== ELIMINAR (editable de verdad) con reglas que protegen el historial financiero =====
+// Una preventa solo se elimina si no tiene pagos ni despachos; de lo contrario se conserva (se puede cerrar).
+export async function preventaEliminar(params) {
+  const { user, pool, maestro, pv, idPreventa } = await ctxPreventa(params, { escribir: false });
+  if (!maestro) throw new Error('Solo el admin maestro puede eliminar una preventa.');
+  await verificarPin(pool, user, params.confirmPin ?? params.password);
+  const dep = (await pool.request().input('id', sql.NVarChar(50), idPreventa).query(`SELECT (SELECT COUNT(*) FROM dbo.PAGOS_PREVENTA WHERE ID_PREVENTA=@id) AS PAGOS, (SELECT COUNT(*) FROM dbo.DESPACHOS_PREVENTA WHERE ID_PREVENTA=@id) AS DESPACHOS`)).recordset[0] || {};
+  if (Number(dep.PAGOS || 0) > 0 || Number(dep.DESPACHOS || 0) > 0) throw new Error('Esta preventa ya tiene pagos o despachos registrados: no se elimina para no perder historial financiero. Puedes cerrarla y consultarla siempre.');
+  const tot = await totalesPreventa(pool, idPreventa);
+  const tx = new sql.Transaction(pool);
+  await tx.begin();
+  try {
+    for (const q of ['DELETE FROM dbo.CRONOGRAMA_PREVENTA WHERE ID_PREVENTA=@id', 'DELETE FROM dbo.CREDITOS_PREVENTA WHERE ID_PREVENTA=@id', 'DELETE FROM dbo.PREVENTA_CLIENTES WHERE ID_PREVENTA=@id', 'DELETE FROM dbo.PERMISOS_PREVENTA WHERE ID_PREVENTA=@id', 'DELETE FROM dbo.PREVENTAS WHERE ID_PREVENTA=@id']) {
+      await new sql.Request(tx).input('id', sql.NVarChar(50), idPreventa).query(q);
+    }
+    await tx.commit();
+  } catch (e) {
+    try { await tx.rollback(); } catch (_) {}
+    throw e;
+  }
+  await auditar(pool, user, idPreventa, 'PREVENTA_ELIMINADA', `Preventa ${pv.CODIGO} (${pv.NOMBRE}) eliminada sin movimientos financieros · clientes ${tot.clientes} · aprobado S/ ${tot.aprobado.toFixed(2)}`, { codigo: pv.CODIGO, nombre: pv.NOMBRE, estado: pv.ESTADO, totales: tot });
+  return { ok: true };
+}
+
+// Quita un cliente de la preventa solo si no tiene créditos, cuotas, pagos ni despachos (si tiene, se desactiva)
+export async function preventaClienteQuitar(params) {
+  const { user, pool, idPreventa } = await ctxPreventa(params, { escribir: true });
+  const idPvc = cleanStr(params.idPvc, 50);
+  const row = (await pool.request().input('id', sql.NVarChar(50), idPvc).input('pv', sql.NVarChar(50), idPreventa).query('SELECT TOP 1 * FROM dbo.PREVENTA_CLIENTES WHERE ID_PVC=@id AND ID_PREVENTA=@pv')).recordset[0];
+  if (!row) throw new Error('El cliente no pertenece a esta preventa.');
+  const dep = (await pool.request().input('pvc', sql.NVarChar(50), idPvc).input('pv', sql.NVarChar(50), idPreventa).input('cli', sql.NVarChar(50), row.ID_CLIENTE)
+    .query(`SELECT (SELECT COUNT(*) FROM dbo.CREDITOS_PREVENTA WHERE ID_PVC=@pvc) AS CRE, (SELECT COUNT(*) FROM dbo.CRONOGRAMA_PREVENTA WHERE ID_PVC=@pvc) AS CUO, (SELECT COUNT(*) FROM dbo.PAGOS_PREVENTA WHERE ID_PREVENTA=@pv AND ID_CLIENTE=@cli) AS PAG, (SELECT COUNT(*) FROM dbo.DESPACHOS_PREVENTA WHERE ID_PREVENTA=@pv AND ID_CLIENTE=@cli) AS DES`)).recordset[0] || {};
+  if ([dep.CRE, dep.CUO, dep.PAG, dep.DES].some(n => Number(n || 0) > 0)) throw new Error('Este cliente ya tiene créditos, cuotas, pagos o despachos en la preventa: no se puede quitar. Puedes desactivarlo desde Editar.');
+  await pool.request().input('id', sql.NVarChar(50), idPvc).query('DELETE FROM dbo.PREVENTA_CLIENTES WHERE ID_PVC=@id');
+  await auditar(pool, user, idPreventa, 'CLIENTE_QUITADO', `Cliente ${row.ID_CLIENTE} quitado de la preventa (sin movimientos)`);
+  return { ok: true };
+}
+
+// Elimina un crédito por marca solo si no tiene despachos (ni activos ni anulados); si los tiene, se anula
+export async function preventaCreditoEliminar(params) {
+  const { user, pool, idPreventa } = await ctxPreventa(params, { escribir: true });
+  const idCredito = cleanStr(params.idCredito, 50);
+  const ex = (await pool.request().input('id', sql.NVarChar(50), idCredito).input('pv', sql.NVarChar(50), idPreventa).query('SELECT TOP 1 * FROM dbo.CREDITOS_PREVENTA WHERE ID_CREDITO=@id AND ID_PREVENTA=@pv')).recordset[0];
+  if (!ex) throw new Error('Crédito no encontrado en esta preventa.');
+  const n = (await pool.request().input('id', sql.NVarChar(50), idCredito).query("SELECT COUNT(*) AS n FROM dbo.DESPACHOS_PREVENTA WHERE ID_CREDITO=@id")).recordset[0];
+  if (Number(n?.n || 0) > 0) throw new Error('Este crédito tiene despachos registrados: no se elimina. Anúlalo para conservar el historial.');
+  await pool.request().input('id', sql.NVarChar(50), idCredito).query('DELETE FROM dbo.CREDITOS_PREVENTA WHERE ID_CREDITO=@id');
+  await auditar(pool, user, idPreventa, 'CREDITO_ELIMINADO', `Crédito ${ex.MARCA} de ${ex.ID_CLIENTE} eliminado (sin despachos)`, { marca: ex.MARCA, solicitado: toNum(ex.MONTO_SOLICITADO), aprobado: toNum(ex.MONTO_APROBADO) });
+  return { ok: true };
+}

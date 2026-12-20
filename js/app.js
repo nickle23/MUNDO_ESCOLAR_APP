@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v192";
+  const APP_VERSION = "v193";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -4355,6 +4355,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
             ${state.pv.maestro ? `<button class="btn btn-light btn-small" data-pv-editar="${esc(p.idPreventa)}" type="button">Editar</button>` : ""}
             <button class="btn btn-light btn-small" data-pv-rep="${esc(p.idPreventa)}" type="button">Reportes</button>
             ${state.pv.maestro ? (cerrada ? `<button class="btn btn-danger btn-small" data-pv-reabrir="${esc(p.idPreventa)}" type="button">Reabrir</button>` : `<button class="btn btn-danger btn-small" data-pv-cerrar="${esc(p.idPreventa)}" type="button">Cerrar</button>`) : ""}
+            ${state.pv.maestro ? `<button class="btn btn-danger btn-small" data-pv-eliminar="${esc(p.idPreventa)}" type="button">Eliminar</button>` : ""}
           </div>
         </div>
         <div class="pv-metrics">
@@ -4372,6 +4373,22 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     qsa("[data-pv-rep]", box).forEach(b => b.addEventListener("click", async () => { await abrirPreventa(b.getAttribute("data-pv-rep")); pvSeccion("reportes"); }));
     qsa("[data-pv-cerrar]", box).forEach(b => b.addEventListener("click", () => pvCerrarPreventa(b.getAttribute("data-pv-cerrar"), "CERRADA")));
     qsa("[data-pv-reabrir]", box).forEach(b => b.addEventListener("click", () => pvReabrirPreventa(b.getAttribute("data-pv-reabrir"))));
+    qsa("[data-pv-eliminar]", box).forEach(b => b.addEventListener("click", () => pvEliminarPreventa(b.getAttribute("data-pv-eliminar"))));
+  }
+
+  async function pvEliminarPreventa(id) {
+    const p = (state.pv.lista || []).find(x => String(x.idPreventa) === String(id));
+    const pin = await openPinConfirm({ title: "Eliminar preventa", text: `Se eliminará la preventa ${p?.codigo || id} (${p?.nombre || ""}) SOLO si no tiene pagos ni despachos. Esta acción no se puede deshacer.`, okLabel: "Eliminar preventa" });
+    if (!pin) return;
+    try {
+      showLoading(true);
+      const res = await API.preventaEliminar({ pin: state.session.pin, idPreventa: id, confirmPin: pin });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudo eliminar la preventa.");
+      toast("Preventa eliminada");
+      if (String(state.pv.id) === String(id)) { state.pv.id = null; state.pv.detalle = null; qs("#pv-workspace")?.classList.add("hidden"); }
+      await loadPreventas({ silent: true });
+    } catch (e) { toast(e.message || String(e), 5000); }
+    finally { showLoading(false); }
   }
 
   async function abrirPreventa(id) {
@@ -4568,10 +4585,22 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     box.innerHTML = `
       <div class="detail-head"><h3 style="margin:0">Clientes de la preventa</h3><div class="item-actions" style="margin-top:0">${pvPuedeEscribir() ? `<button class="btn btn-primary" id="pv-add-cliente" type="button">+ Agregar cliente</button>` : ""}</div></div>
       ${pvTabla(["Cliente", "DNI", "Contacto", "Vendedor", "Línea", "Solicitado", "Aprobado", "Abonado", "Saldo", ""],
-      clis.map(c => [`<strong>${esc(c.nombre)}</strong><div class="muted small">${esc(c.idCliente)}${c.activo ? "" : " · INACTIVO"}</div>`, esc(c.dni || "—"), `${esc(c.telefono || "—")}<div class="muted small">${esc(c.direccion || "")}</div>`, esc(c.vendedor || "—"), money(c.lineaCredito), money(c.solicitado), money(c.aprobado), money(c.pagado), money(c.saldo), pvPuedeEscribir() ? `<button class="btn btn-light btn-small" data-pv-edit-cli="${esc(c.idPvc)}" type="button">Editar</button>` : ""]),
+      clis.map(c => [`<strong>${esc(c.nombre)}</strong><div class="muted small">${esc(c.idCliente)}${c.activo ? "" : " · INACTIVO"}</div>`, esc(c.dni || "—"), `${esc(c.telefono || "—")}<div class="muted small">${esc(c.direccion || "")}</div>`, esc(c.vendedor || "—"), money(c.lineaCredito), money(c.solicitado), money(c.aprobado), money(c.pagado), money(c.saldo), pvPuedeEscribir() ? `<div class="item-actions"><button class="btn btn-light btn-small" data-pv-edit-cli="${esc(c.idPvc)}" type="button">Editar</button><button class="btn btn-danger btn-small" data-pv-quitar-cli="${esc(c.idPvc)}" type="button">Quitar</button></div>` : ""]),
       ["", "", "", "", "r", "r", "r", "r", "r", ""])}`;
     qs("#pv-add-cliente")?.addEventListener("click", () => pvFormClienteAgregar());
     qsa("[data-pv-edit-cli]", box).forEach(b => b.addEventListener("click", () => pvFormClienteEditar(clis.find(x => String(x.idPvc) === String(b.getAttribute("data-pv-edit-cli"))))));
+    qsa("[data-pv-quitar-cli]", box).forEach(b => b.addEventListener("click", () => pvQuitarCliente(b.getAttribute("data-pv-quitar-cli"))));
+  }
+  async function pvQuitarCliente(idPvc) {
+    if (!confirm("¿Quitar este cliente de la preventa? Solo se quita si no tiene créditos, cuotas, pagos ni despachos.")) return;
+    try {
+      showLoading(true);
+      const res = await API.preventaClienteQuitar({ pin: state.session.pin, idPreventa: state.pv.id, idPvc });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudo quitar el cliente.");
+      toast("Cliente quitado de la preventa");
+      await pvRefrescar();
+    } catch (e) { toast(e.message || String(e), 5000); }
+    finally { showLoading(false); }
   }
   async function pvClientesSelect(selId = "") {
     if (!_pvClientesCache) { const r = await API.adminListClientes({ pin: state.session.pin }); _pvClientesCache = (r?.clientes || []).filter(c => c.activo !== false); }
@@ -4605,11 +4634,23 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     box.innerHTML = `
       <div class="detail-head"><h3 style="margin:0">Créditos por marca</h3><div class="item-actions" style="margin-top:0">${pvPuedeEscribir() ? `<button class="btn btn-primary" id="pv-add-credito" type="button">+ Nuevo crédito</button>` : ""}</div></div>
       ${pvTabla(["Cliente", "Marca", "N° pedido", "Solicitado", "Aprobado", "Diferencia", "Despachado", "Saldo despacho", "Fechas", "Estado", ""],
-      creditos.map(c => [`<strong>${esc(c.clienteNombre)}</strong><div class="muted small">${esc(c.idCliente)}</div>`, esc(c.marca), esc(c.numPedido || "—"), money(c.montoSolicitado), money(c.montoAprobado), `<span class="${c.diferencia < 0 ? "text-danger" : "text-success"}">${money(c.diferencia)}</span>`, money(c.despachado), money(c.saldoDespacho), `<span class="muted small">Pedido: ${esc(pvD(c.fechaPedido))}<br>Entrega: ${esc(pvD(c.fechaEntrega))}</span>`, esc(c.estado), pvPuedeEscribir() && c.estado !== "ANULADO" ? `<div class="item-actions"><button class="btn btn-light btn-small" data-pv-edit-cre="${esc(c.idCredito)}" type="button">Editar</button><button class="btn btn-danger btn-small" data-pv-anul-cre="${esc(c.idCredito)}" type="button">Anular</button></div>` : ""]),
+      creditos.map(c => [`<strong>${esc(c.clienteNombre)}</strong><div class="muted small">${esc(c.idCliente)}</div>`, esc(c.marca), esc(c.numPedido || "—"), money(c.montoSolicitado), money(c.montoAprobado), `<span class="${c.diferencia < 0 ? "text-danger" : "text-success"}">${money(c.diferencia)}</span>`, money(c.despachado), money(c.saldoDespacho), `<span class="muted small">Pedido: ${esc(pvD(c.fechaPedido))}<br>Entrega: ${esc(pvD(c.fechaEntrega))}</span>`, esc(c.estado), pvPuedeEscribir() && c.estado !== "ANULADO" ? `<div class="item-actions"><button class="btn btn-light btn-small" data-pv-edit-cre="${esc(c.idCredito)}" type="button">Editar</button><button class="btn btn-danger btn-small" data-pv-anul-cre="${esc(c.idCredito)}" type="button">Anular</button>${c.despachado ? "" : `<button class="btn btn-danger btn-small" data-pv-del-cre="${esc(c.idCredito)}" type="button">Eliminar</button>`}</div>` : ""]),
       ["", "", "", "r", "r", "r", "r", "r", "", "", ""])}`;
     qs("#pv-add-credito")?.addEventListener("click", () => pvFormCredito(null));
     qsa("[data-pv-edit-cre]", box).forEach(b => b.addEventListener("click", () => pvFormCredito(creditos.find(x => String(x.idCredito) === String(b.getAttribute("data-pv-edit-cre"))))));
     qsa("[data-pv-anul-cre]", box).forEach(b => b.addEventListener("click", () => pvAnularCredito(b.getAttribute("data-pv-anul-cre"))));
+    qsa("[data-pv-del-cre]", box).forEach(b => b.addEventListener("click", () => pvEliminarCredito(b.getAttribute("data-pv-del-cre"))));
+  }
+  async function pvEliminarCredito(idCredito) {
+    if (!confirm("¿Eliminar este crédito? Solo se elimina si no tiene despachos; si los tiene, anúlalo para conservar el historial.")) return;
+    try {
+      showLoading(true);
+      const res = await API.preventaCreditoEliminar({ pin: state.session.pin, idPreventa: state.pv.id, idCredito });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudo eliminar el crédito.");
+      toast("Crédito eliminado");
+      await pvRefrescar();
+    } catch (e) { toast(e.message || String(e), 5000); }
+    finally { showLoading(false); }
   }
   async function pvFormCredito(c) {
     const clis = state.pv.clientes || (await API.preventaClientes({ pin: state.session.pin }))?.clientes || [];
