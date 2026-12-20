@@ -408,15 +408,7 @@
               <button class="admin-nav-btn" data-pv-sec="configuracion" type="button">Configuración</button>
             </div>
             <div id="pv-msg2" class="msg"></div>
-            <div id="pv-sec-resumen" class="pv-sec mt"></div>
-            <div id="pv-sec-clientes" class="pv-sec mt hidden"></div>
-            <div id="pv-sec-creditos" class="pv-sec mt hidden"></div>
-            <div id="pv-sec-cronogramas" class="pv-sec mt hidden"></div>
-            <div id="pv-sec-cobranzas" class="pv-sec mt hidden"></div>
-            <div id="pv-sec-despachos" class="pv-sec mt hidden"></div>
-            <div id="pv-sec-estados" class="pv-sec mt hidden"></div>
-            <div id="pv-sec-reportes" class="pv-sec mt hidden"></div>
-            <div id="pv-sec-configuracion" class="pv-sec mt hidden"></div>
+            <p class="muted small mt" style="margin-bottom:0">Toca una opción: se abre en su propio modal para no llenar la pantalla.</p>
           </div>
         </div>
       </div>
@@ -1137,6 +1129,35 @@
       </div>
       <div class="form-actions">
         <button class="btn btn-light" type="button" data-emp-close>Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PRE VENTAS: cada opcion del espacio de trabajo se abre en este modal (una a la vez) -->
+  <div id="pv-sec-modal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-pvsec-close></div>
+    <div class="modal-panel modal-panel-wide" role="dialog" aria-modal="true" aria-labelledby="pv-sec-modal-title">
+      <div class="modal-head">
+        <div class="modal-head-text">
+          <h3 id="pv-sec-modal-title" class="modal-title">PRE VENTAS</h3>
+          <p id="pv-sec-modal-sub" class="modal-subtitle"></p>
+        </div>
+        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M3.5 8h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+        <button type="button" class="btn-back" data-pvsec-close aria-label="Cerrar" title="Cerrar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+      </div>
+      <div class="modal-body">
+        <div id="pv-sec-resumen" class="pv-sec"></div>
+        <div id="pv-sec-clientes" class="pv-sec hidden"></div>
+        <div id="pv-sec-creditos" class="pv-sec hidden"></div>
+        <div id="pv-sec-cronogramas" class="pv-sec hidden"></div>
+        <div id="pv-sec-cobranzas" class="pv-sec hidden"></div>
+        <div id="pv-sec-despachos" class="pv-sec hidden"></div>
+        <div id="pv-sec-estados" class="pv-sec hidden"></div>
+        <div id="pv-sec-reportes" class="pv-sec hidden"></div>
+        <div id="pv-sec-configuracion" class="pv-sec hidden"></div>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-light" type="button" data-pvsec-close>Cerrar</button>
       </div>
     </div>
   </div>

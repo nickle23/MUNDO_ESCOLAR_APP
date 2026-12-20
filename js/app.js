@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v191";
+  const APP_VERSION = "v192";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -2113,12 +2113,14 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
   }
   function closeTopModal() {
     if (isLayerOpen("pin-modal")) return closePinModal(null);
+    if (isLayerOpen("cal-modal")) return closeCalModal();
+    if (isLayerOpen("pv-modal")) return pvCerrarForm();
+    if (isLayerOpen("pv-sec-modal")) return pvCerrarSeccionModal();
     if (isLayerOpen("asist-modal")) return closeAsistModal();
+    if (isLayerOpen("empleados-modal")) return hideLayer("empleados-modal");
+    if (isLayerOpen("feriados-modal")) return closeFeriadosModal();
     if (isLayerOpen("asist-reporte-modal")) return closeAsistReporteModal();
     if (isLayerOpen("asist-dia-modal")) return closeAsistDiaModal();
-    if (isLayerOpen("feriados-modal")) return closeFeriadosModal();
-    if (isLayerOpen("empleados-modal")) return hideLayer("empleados-modal");
-    if (isLayerOpen("cal-modal")) return closeCalModal();
     if (isLayerOpen("backup-modal")) return closeBackupModal();
     if (isLayerOpen("info-modal")) return closeInfoModal();
     if (isLayerOpen("cuenta-modal")) return closeCuentaModal();
@@ -2130,6 +2132,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
   function closeAllModals() {
     hideLayer("app-modal"); hideLayer("form-modal"); hideLayer("detail-modal"); hideLayer("cal-modal"); hideLayer("backup-modal"); hideLayer("cuenta-modal"); hideLayer("deuda-modal"); hideLayer("info-modal");
     hideLayer("asist-modal"); hideLayer("asist-dia-modal"); hideLayer("asist-reporte-modal"); hideLayer("feriados-modal"); hideLayer("empleados-modal");
+    hideLayer("pv-sec-modal"); hideLayer("pv-modal");
     closePinModal(null);
     const vd = qs("#view-detail"); if (vd) vd.classList.add("hidden");
   }
@@ -4285,6 +4288,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
 
   // ===================== PRE VENTAS: multiples preventas independientes =====================
   const PV_METODOS = ["EFECTIVO", "YAPE", "TRANSFERENCIA", "DEPOSITO", "OTRO"];
+  const PV_SECCIONES = { resumen: "Resumen de la preventa", clientes: "Clientes de la preventa", creditos: "Créditos por marca", cronogramas: "Cronogramas de pago", cobranzas: "Cobranzas", despachos: "Despachos", estados: "Estados de cuenta", reportes: "Reportes", configuracion: "Configuración de la preventa" };
   let _pvClientesCache = null;
   function pvPuedeEntrar() { return !!state.isAdmin && !!(state.session?.usuario?.esAdminMaestro || state.session?.usuario?.puedeVerPreventas); }
   function pvPuedeEscribir() { const d = state.pv.detalle; return !!d && !!d.puedeAdministrar && !d.cerrada; }
@@ -4381,7 +4385,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       const sub = qs("#pv-ws-sub");
       if (sub) sub.innerHTML = `${pvBadge(res.preventa.estado)} <strong>${esc(pvD(res.preventa.fechaInicio))}</strong> al <strong>${esc(pvD(res.preventa.fechaFin))}</strong>${res.cerrada ? ` · <strong class="text-danger">Solo lectura (preventa ${esc(res.preventa.estado)})</strong>` : ""}`;
       pvRenderWsActions();
-      pvSeccion("resumen");
+      qsa("#pv-nav [data-pv-sec]").forEach(b => b.classList.remove("active"));
       try { qs("#pv-workspace")?.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) {}
     } catch (e) { pvMsg(e.message || String(e), "msg err"); }
     finally { showLoading(false); }
@@ -4423,13 +4427,22 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     finally { showLoading(false); }
   }
 
+  // Cada opcion del espacio de trabajo se abre en SU modal: la pantalla principal solo muestra las opciones
   function pvSeccion(sec) {
     state.pv.seccion = sec;
     qsa("#pv-nav [data-pv-sec]").forEach(b => b.classList.toggle("active", b.getAttribute("data-pv-sec") === sec));
     qsa(".pv-sec").forEach(el => el.classList.toggle("hidden", el.id !== `pv-sec-${sec}`));
     pvMsg("", "msg", "#pv-msg2");
+    const m = qs("#pv-sec-modal");
+    if (m) {
+      const t = qs("#pv-sec-modal-title"); if (t) t.textContent = PV_SECCIONES[sec] || "PRE VENTAS";
+      const s = qs("#pv-sec-modal-sub");
+      if (s && state.pv.detalle?.preventa) s.textContent = `${state.pv.detalle.preventa.nombre} · ${state.pv.detalle.preventa.codigo} · ${pvD(state.pv.detalle.preventa.fechaInicio)} al ${pvD(state.pv.detalle.preventa.fechaFin)}`;
+      showLayer("pv-sec-modal");
+    }
     pvCargarSeccion(sec).catch(e => pvMsg(e.message || String(e), "msg err", "#pv-msg2"));
   }
+  function pvCerrarSeccionModal() { hideLayer("pv-sec-modal"); }
   async function pvRefrescar() {
     state.pv.rep = null;
     if (!state.pv.id) { await loadPreventas({ silent: true }); return; }
@@ -5299,6 +5312,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     qsa("#pv-nav [data-pv-sec]").forEach(b => b.addEventListener("click", () => pvSeccion(b.getAttribute("data-pv-sec"))));
     qsa("[data-pv-close]").forEach(el => el.addEventListener("click", pvCerrarForm));
     qs("#pv-modal-save")?.addEventListener("click", pvGuardarModal);
+    qsa("[data-pvsec-close]").forEach(el => el.addEventListener("click", pvCerrarSeccionModal));
     // Ojito: muestra u oculta el PIN en los campos de contraseña
     qsa("[data-ver-pin]").forEach(b => b.addEventListener("click", () => {
       const el = qs("#" + b.getAttribute("data-ver-pin")); if (!el) return;
