@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v195";
+  const APP_VERSION = "v196";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -25,7 +25,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     isAdmin: false,
     admin: { fecha: "", dashboard: null, deudas: [], movimientos: [], section: "dashboard", usuarios: [], vendedores: [], clientes: [] },
     cal: { rep: { cursor: todayISO().slice(0, 7), map: {} }, adm: { cursor: todayISO().slice(0, 7), map: {} } },
-    pv: { lista: [], maestro: false, id: null, detalle: null, seccion: "resumen", modal: null, rep: null, ec: null, filtro: { desde: "", hasta: "" } },
+    pv: { lista: [], maestro: false, id: null, detalle: null, seccion: "resumen", modal: null, rep: null, ec: null, filtro: { desde: "", hasta: "" }, calMes: todayISO().slice(0, 7) },
   };
 
   function hideSplash() { const s = qs("#app-splash"); if (s) s.style.display = "none"; }
@@ -4351,6 +4351,47 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     } catch (e) { pvMsg(e.message || String(e), "msg err"); if (box) box.innerHTML = ""; }
   }
 
+  // Calendario propio del filtro: mes navegable y rango con día inicial y final resaltados
+  function pvMoverMesCal(delta) {
+    const [y, m] = String(state.pv.calMes || todayISO().slice(0, 7)).split("-").map(Number);
+    const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+    state.pv.calMes = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+    renderPvCalendario();
+  }
+  function renderPvCalendario() {
+    const grid = qs("#pv-cal-grid"); if (!grid) return;
+    const [y, m] = String(state.pv.calMes || todayISO().slice(0, 7)).split("-").map(Number);
+    const lbl = qs("#pv-cal-label");
+    if (lbl) { const t = new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString("es-PE", { timeZone: "UTC", month: "long", year: "numeric" }); lbl.textContent = t.charAt(0).toUpperCase() + t.slice(1); }
+    const firstDow = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7; // lunes primero, igual que el calendario de rutas
+    const diasMes = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const f = state.pv.filtro || {};
+    const hoy = todayISO();
+    let html = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"].map(d => `<div class="cal-dow">${d}</div>`).join("");
+    for (let i = 0; i < firstDow; i++) html += `<div class="cal-day outside"></div>`;
+    for (let d = 1; d <= diasMes; d++) {
+      const iso = `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+      const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+      const cls = ["cal-day"];
+      if (dow === 0 || dow === 6) cls.push("weekend");
+      if (iso === hoy) cls.push("is-today");
+      if (f.desde && f.hasta && iso >= f.desde && iso <= f.hasta) cls.push("pv-in-range");
+      if (iso === f.desde || iso === f.hasta) cls.push("pv-edge");
+      html += `<button type="button" class="${cls.join(" ")}" data-pv-cal-day="${iso}" aria-label="${iso}">${d}</button>`;
+    }
+    grid.innerHTML = html;
+    qsa("[data-pv-cal-day]", grid).forEach(b => b.addEventListener("click", () => {
+      const iso = b.getAttribute("data-pv-cal-day");
+      const cur = state.pv.filtro || { desde: "", hasta: "" };
+      if (!cur.desde || (cur.desde && cur.hasta)) state.pv.filtro = { desde: iso, hasta: "" };
+      else if (iso < cur.desde) state.pv.filtro = { desde: iso, hasta: cur.desde };
+      else state.pv.filtro = { desde: cur.desde, hasta: iso };
+      renderPvCalendario(); renderPreventasLista();
+    }));
+    const res = qs("#pv-cal-resumen");
+    if (res) res.textContent = (!f.desde && !f.hasta) ? "Todas las fechas" : `Del ${fmtFechaCorta(f.desde)}${f.hasta ? " al " + fmtFechaCorta(f.hasta) : " en adelante"}`;
+  }
+
   // Filtro por fechas: muestra las preventas cuyo periodo se cruza con el rango elegido
   function pvFiltradas() {
     const lista = state.pv.lista || [];
@@ -5415,22 +5456,26 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     qs("#btn-pv-refrescar")?.addEventListener("click", () => loadPreventas());
     qs("#btn-pv-nueva")?.addEventListener("click", () => pvFormPreventa(null));
     qsa("[data-pvws-close]").forEach(el => el.addEventListener("click", () => { pvCerrarWsModal(); loadPreventas({ silent: true }); }));
-    // Filtro por fechas de la lista de preventas
+    // Filtro por fechas de la lista de preventas (calendario propio)
     qs("#btn-pv-filtro")?.addEventListener("click", () => {
       const p = qs("#pv-filtro-fechas"), b = qs("#btn-pv-filtro");
       const abrir = p?.classList.contains("hidden");
       p?.classList.toggle("hidden");
       b?.setAttribute("aria-expanded", abrir ? "true" : "false");
+      if (abrir) renderPvCalendario();
     });
-    ["pv-f-desde", "pv-hasta"].forEach(id => qs("#" + id)?.addEventListener("change", () => {
-      state.pv.filtro = { desde: qs("#pv-f-desde")?.value || "", hasta: qs("#pv-hasta")?.value || "" };
-      renderPreventasLista();
+    qs("#pv-cal-prev")?.addEventListener("click", () => pvMoverMesCal(-1));
+    qs("#pv-cal-next")?.addEventListener("click", () => pvMoverMesCal(1));
+    qsa("[data-pv-preset]").forEach(b => b.addEventListener("click", () => {
+      const hoy = todayISO(); const [y, m] = hoy.split("-").map(Number);
+      if (b.getAttribute("data-pv-preset") === "mes") {
+        const ultimo = new Date(Date.UTC(y, m, 0)).getUTCDate();
+        state.pv.filtro = { desde: `${y}-${String(m).padStart(2, "0")}-01`, hasta: `${y}-${String(m).padStart(2, "0")}-${String(ultimo).padStart(2, "0")}` };
+      } else state.pv.filtro = { desde: `${y}-01-01`, hasta: `${y}-12-31` };
+      state.pv.calMes = hoy.slice(0, 7);
+      renderPvCalendario(); renderPreventasLista();
     }));
-    qs("#btn-pv-filtro-limpiar")?.addEventListener("click", () => {
-      ["pv-f-desde", "pv-hasta"].forEach(id => { const el = qs("#" + id); if (el) el.value = ""; });
-      state.pv.filtro = { desde: "", hasta: "" };
-      renderPreventasLista();
-    });
+    qs("#btn-pv-filtro-limpiar")?.addEventListener("click", () => { state.pv.filtro = { desde: "", hasta: "" }; renderPvCalendario(); renderPreventasLista(); });
     qsa("#pv-nav [data-pv-sec]").forEach(b => b.addEventListener("click", () => pvSeccion(b.getAttribute("data-pv-sec"))));
     qsa("[data-pv-close]").forEach(el => el.addEventListener("click", pvCerrarForm));
     qs("#pv-modal-save")?.addEventListener("click", pvGuardarModal);

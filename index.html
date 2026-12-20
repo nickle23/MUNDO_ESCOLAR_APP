@@ -383,17 +383,26 @@
             </div>
           </div>
           <div id="pv-msg" class="msg"></div>
-          <div class="item-actions mt" style="margin-top:8px">
+          <div class="pv-toolbar mt">
             <button id="btn-pv-filtro" class="btn btn-light btn-small" type="button" aria-expanded="false">Filtrar por fechas</button>
             <span id="pv-filtro-info" class="muted small"></span>
           </div>
-          <div id="pv-filtro-fechas" class="hidden" style="margin-top:10px;border:1px solid var(--border);border-radius:var(--radius);padding:12px;background:var(--bg-subtle)">
-            <div class="grid3" style="align-items:end">
-              <div><label for="pv-f-desde">Desde</label><input id="pv-f-desde" type="date" /></div>
-              <div><label for="pv-hasta">Hasta</label><input id="pv-hasta" type="date" /></div>
-              <div class="item-actions"><button id="btn-pv-filtro-limpiar" class="btn btn-light" type="button">Limpiar filtro</button></div>
+          <div id="pv-filtro-fechas" class="hidden">
+            <div class="pv-filtro-card">
+              <div class="pv-cal-head">
+                <button id="pv-cal-prev" class="btn btn-light btn-small" type="button" aria-label="Mes anterior" title="Mes anterior">‹</button>
+                <strong id="pv-cal-label">—</strong>
+                <button id="pv-cal-next" class="btn btn-light btn-small" type="button" aria-label="Mes siguiente" title="Mes siguiente">›</button>
+              </div>
+              <div class="cal-grid pv-cal-grid" id="pv-cal-grid"></div>
+              <div id="pv-cal-resumen" class="pv-cal-resumen">Todas las fechas</div>
+              <div class="item-actions pv-cal-acciones">
+                <button class="btn btn-light btn-small" data-pv-preset="mes" type="button">Este mes</button>
+                <button class="btn btn-light btn-small" data-pv-preset="anio" type="button">Este año</button>
+                <button id="btn-pv-filtro-limpiar" class="btn btn-light btn-small" type="button">Limpiar</button>
+              </div>
+              <p class="muted small" style="margin:10px 0 0">Toca el día inicial y luego el final. Se muestran las preventas cuyo periodo <strong>se cruza</strong> con el rango elegido.</p>
             </div>
-            <p class="muted small" style="margin:8px 0 0">Se muestran las preventas cuyo periodo <strong>se cruza</strong> con el rango elegido. Sin fechas, se muestran todas.</p>
           </div>
           <div id="pv-lista" class="mt"></div>
         </div>

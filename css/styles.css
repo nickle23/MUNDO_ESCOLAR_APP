@@ -881,6 +881,22 @@ body:has(#view-login:not(.hidden)) #view-login .card { border-top: 3px solid var
 .pv-bar-val { font-variant-numeric: tabular-nums; font-size: 12px; white-space: nowrap; }
 @media (max-width: 640px) { .pv-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pv-bar-row { grid-template-columns: minmax(60px, 40%) 1fr auto; } }
 
+/* ===== PRE VENTAS: calendario propio para elegir el rango de fechas del filtro ===== */
+.pv-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.pv-filtro-card { margin-top: 10px; border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; background: var(--card); max-width: 430px; box-shadow: var(--shadow); }
+.pv-cal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.pv-cal-head strong { font-size: 14px; text-transform: capitalize; color: var(--text-strong); }
+.pv-cal-grid { gap: 3px; }
+.pv-cal-grid .cal-dow { font-size: 10px; }
+.pv-cal-grid .cal-day { min-height: 32px; padding: 4px 2px; font-size: 12px; }
+.cal-day.pv-in-range { background: var(--primary-soft); border-color: var(--primary); color: var(--primary-dark); }
+.cal-day.pv-edge { background: var(--primary); border-color: var(--primary); color: #ffffff; }
+.cal-day.pv-edge.is-today { box-shadow: inset 0 0 0 2px rgba(255,255,255,.6); }
+body.dark .cal-day.pv-in-range { color: var(--text-strong); }
+.pv-cal-resumen { margin-top: 8px; font-size: 12px; font-weight: 600; color: var(--text-strong); }
+.pv-cal-acciones { margin-top: 8px; }
+@media (max-width: 640px) { .pv-filtro-card { max-width: none; } .pv-cal-grid .cal-day { min-height: 36px; } }
+
 /* Botones de minimizar/cerrar del modal: iconos cuadrados estilo Fiori, sutiles hasta que se pasa el mouse */
 .modal-head .btn-back { width: 34px; height: 34px; min-height: 34px; padding: 0; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text); transition: background-color .12s ease, color .12s ease, border-color .12s ease; }
 .modal-head .btn-back svg { display: block; }
