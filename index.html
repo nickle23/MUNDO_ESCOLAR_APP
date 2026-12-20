@@ -383,33 +383,19 @@
             </div>
           </div>
           <div id="pv-msg" class="msg"></div>
-          <div id="pv-lista" class="mt"></div>
-        </div>
-
-        <div id="pv-workspace" class="hidden">
-          <div class="card">
-            <div class="detail-head" style="margin-bottom:0">
-              <div style="flex:1;min-width:220px">
-                <button id="pv-volver" class="btn-back" type="button">← Volver a preventas</button>
-                <h3 id="pv-ws-title" style="margin:8px 0 0">PREVENTA</h3>
-                <p id="pv-ws-sub" class="muted small" style="margin:4px 0 0"></p>
-              </div>
-              <div id="pv-ws-actions" class="item-actions" style="margin-top:0"></div>
-            </div>
-            <div class="admin-nav" id="pv-nav">
-              <button class="admin-nav-btn active" data-pv-sec="resumen" type="button">Resumen</button>
-              <button class="admin-nav-btn" data-pv-sec="clientes" type="button">Clientes</button>
-              <button class="admin-nav-btn" data-pv-sec="creditos" type="button">Créditos</button>
-              <button class="admin-nav-btn" data-pv-sec="cronogramas" type="button">Cronogramas</button>
-              <button class="admin-nav-btn" data-pv-sec="cobranzas" type="button">Cobranzas</button>
-              <button class="admin-nav-btn" data-pv-sec="despachos" type="button">Despachos</button>
-              <button class="admin-nav-btn" data-pv-sec="estados" type="button">Estados de cuenta</button>
-              <button class="admin-nav-btn" data-pv-sec="reportes" type="button">Reportes</button>
-              <button class="admin-nav-btn" data-pv-sec="configuracion" type="button">Configuración</button>
-            </div>
-            <div id="pv-msg2" class="msg"></div>
-            <p class="muted small mt" style="margin-bottom:0">Toca una opción: se abre en su propio modal para no llenar la pantalla.</p>
+          <div class="item-actions mt" style="margin-top:8px">
+            <button id="btn-pv-filtro" class="btn btn-light btn-small" type="button" aria-expanded="false">Filtrar por fechas</button>
+            <span id="pv-filtro-info" class="muted small"></span>
           </div>
+          <div id="pv-filtro-fechas" class="hidden" style="margin-top:10px;border:1px solid var(--border);border-radius:var(--radius);padding:12px;background:var(--bg-subtle)">
+            <div class="grid3" style="align-items:end">
+              <div><label for="pv-f-desde">Desde</label><input id="pv-f-desde" type="date" /></div>
+              <div><label for="pv-hasta">Hasta</label><input id="pv-hasta" type="date" /></div>
+              <div class="item-actions"><button id="btn-pv-filtro-limpiar" class="btn btn-light" type="button">Limpiar filtro</button></div>
+            </div>
+            <p class="muted small" style="margin:8px 0 0">Se muestran las preventas cuyo periodo <strong>se cruza</strong> con el rango elegido. Sin fechas, se muestran todas.</p>
+          </div>
+          <div id="pv-lista" class="mt"></div>
         </div>
       </div>
     </section>
@@ -1152,6 +1138,40 @@
       </div>
       <div class="form-actions">
         <button class="btn btn-light" type="button" data-emp-close>Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PRE VENTAS: espacio de trabajo de la preventa elegida (se abre al pulsar Ingresar) -->
+  <div id="pv-ws-modal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-pvws-close></div>
+    <div class="modal-panel modal-panel-wide" role="dialog" aria-modal="true" aria-labelledby="pv-ws-title">
+      <div class="modal-head">
+        <div class="modal-head-text">
+          <h3 id="pv-ws-title" class="modal-title">PREVENTA</h3>
+          <p id="pv-ws-sub" class="modal-subtitle"></p>
+        </div>
+        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M3.5 8h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+        <button type="button" class="btn-back" data-pvws-close aria-label="Cerrar" title="Cerrar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+      </div>
+      <div class="modal-body">
+        <div id="pv-ws-actions" class="item-actions" style="margin-top:0;justify-content:flex-end"></div>
+        <div class="admin-nav" id="pv-nav" style="margin-top:10px">
+          <button class="admin-nav-btn" data-pv-sec="resumen" type="button">Resumen</button>
+          <button class="admin-nav-btn" data-pv-sec="clientes" type="button">Clientes</button>
+          <button class="admin-nav-btn" data-pv-sec="creditos" type="button">Créditos</button>
+          <button class="admin-nav-btn" data-pv-sec="cronogramas" type="button">Cronogramas</button>
+          <button class="admin-nav-btn" data-pv-sec="cobranzas" type="button">Cobranzas</button>
+          <button class="admin-nav-btn" data-pv-sec="despachos" type="button">Despachos</button>
+          <button class="admin-nav-btn" data-pv-sec="estados" type="button">Estados de cuenta</button>
+          <button class="admin-nav-btn" data-pv-sec="reportes" type="button">Reportes</button>
+          <button class="admin-nav-btn" data-pv-sec="configuracion" type="button">Configuración</button>
+        </div>
+        <div id="pv-msg2" class="msg"></div>
+        <p class="muted small mt" style="margin-bottom:0">Toca una opción: se abre en su propio modal para no llenar la pantalla.</p>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-light" type="button" data-pvws-close>Volver a preventas</button>
       </div>
     </div>
   </div>

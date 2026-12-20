@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v194";
+  const APP_VERSION = "v195";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -25,7 +25,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     isAdmin: false,
     admin: { fecha: "", dashboard: null, deudas: [], movimientos: [], section: "dashboard", usuarios: [], vendedores: [], clientes: [] },
     cal: { rep: { cursor: todayISO().slice(0, 7), map: {} }, adm: { cursor: todayISO().slice(0, 7), map: {} } },
-    pv: { lista: [], maestro: false, id: null, detalle: null, seccion: "resumen", modal: null, rep: null, ec: null },
+    pv: { lista: [], maestro: false, id: null, detalle: null, seccion: "resumen", modal: null, rep: null, ec: null, filtro: { desde: "", hasta: "" } },
   };
 
   function hideSplash() { const s = qs("#app-splash"); if (s) s.style.display = "none"; }
@@ -2116,6 +2116,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     if (isLayerOpen("cal-modal")) return closeCalModal();
     if (isLayerOpen("pv-modal")) return pvCerrarForm();
     if (isLayerOpen("pv-sec-modal")) return pvCerrarSeccionModal();
+    if (isLayerOpen("pv-ws-modal")) return pvCerrarWsModal();
     if (isLayerOpen("asist-modal")) return closeAsistModal();
     if (isLayerOpen("empleados-modal")) return hideLayer("empleados-modal");
     if (isLayerOpen("feriados-modal")) return closeFeriadosModal();
@@ -2132,7 +2133,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
   function closeAllModals() {
     hideLayer("app-modal"); hideLayer("form-modal"); hideLayer("detail-modal"); hideLayer("cal-modal"); hideLayer("backup-modal"); hideLayer("cuenta-modal"); hideLayer("deuda-modal"); hideLayer("info-modal");
     hideLayer("asist-modal"); hideLayer("asist-dia-modal"); hideLayer("asist-reporte-modal"); hideLayer("feriados-modal"); hideLayer("empleados-modal");
-    hideLayer("pv-sec-modal"); hideLayer("pv-modal");
+    hideLayer("pv-sec-modal"); hideLayer("pv-modal"); hideLayer("pv-ws-modal");
     closePinModal(null);
     const vd = qs("#view-detail"); if (vd) vd.classList.add("hidden");
   }
@@ -4350,10 +4351,25 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     } catch (e) { pvMsg(e.message || String(e), "msg err"); if (box) box.innerHTML = ""; }
   }
 
+  // Filtro por fechas: muestra las preventas cuyo periodo se cruza con el rango elegido
+  function pvFiltradas() {
+    const lista = state.pv.lista || [];
+    const f = state.pv.filtro || {};
+    if (!f.desde && !f.hasta) return lista;
+    return lista.filter(p => {
+      const ini = p.fechaInicio || '', fin = p.fechaFin || ini;
+      if (f.desde && fin && fin < f.desde) return false;
+      if (f.hasta && ini && ini > f.hasta) return false;
+      return true;
+    });
+  }
   function renderPreventasLista() {
     const box = qs("#pv-lista"); if (!box) return;
-    const lista = state.pv.lista || [];
-    if (!lista.length) { box.innerHTML = `<div class="empty card" style="margin:0">Aún no hay preventas creadas.${state.pv.maestro ? " Usa <strong>+ Nueva preventa</strong> para comenzar." : " El admin maestro debe crear una y autorizarte."}</div>`; return; }
+    const todas = state.pv.lista || [];
+    const lista = pvFiltradas();
+    const info = qs("#pv-filtro-info");
+    if (info) info.textContent = (state.pv.filtro?.desde || state.pv.filtro?.hasta) ? `${lista.length} de ${todas.length} preventa(s) en el rango` : "";
+    if (!lista.length) { box.innerHTML = `<div class="empty card" style="margin:0">${todas.length ? "Ninguna preventa se cruza con el rango de fechas elegido." : `Aún no hay preventas creadas.${state.pv.maestro ? " Usa <strong>+ Nueva preventa</strong> para comenzar." : " El admin maestro debe crear una y autorizarte."}`}</div>`; return; }
     box.innerHTML = lista.map(p => {
       const cerrada = ["CERRADA", "FINALIZADA"].includes(String(p.estado).toUpperCase());
       return `<div class="item pv-card">
@@ -4395,7 +4411,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       const res = await API.preventaEliminar({ pin: state.session.pin, idPreventa: id, confirmPin: pin });
       if (!res || !res.ok) throw new Error(res?.error || "No se pudo eliminar la preventa.");
       toast("Preventa eliminada");
-      if (String(state.pv.id) === String(id)) { state.pv.id = null; state.pv.detalle = null; qs("#pv-workspace")?.classList.add("hidden"); }
+      if (String(state.pv.id) === String(id)) { state.pv.id = null; state.pv.detalle = null; pvCerrarWsModal(); }
       await loadPreventas({ silent: true });
     } catch (e) { toast(e.message || String(e), 5000); }
     finally { showLoading(false); }
@@ -4407,13 +4423,12 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       const res = await API.preventaDetalle({ pin: state.session.pin, idPreventa: id });
       if (!res || !res.ok) throw new Error(res?.error || "No se pudo abrir la preventa.");
       state.pv.detalle = res; state.pv.id = id; state.pv.rep = null;
-      qs("#pv-workspace")?.classList.remove("hidden");
       qs("#pv-ws-title").textContent = `${res.preventa.nombre} · ${res.preventa.codigo}`;
       const sub = qs("#pv-ws-sub");
       if (sub) sub.innerHTML = `${pvBadge(res.preventa.estado)} <strong>${esc(pvD(res.preventa.fechaInicio))}</strong> al <strong>${esc(pvD(res.preventa.fechaFin))}</strong>${res.cerrada ? ` · <strong class="text-danger">Solo lectura (preventa ${esc(res.preventa.estado)})</strong>` : ""}`;
       pvRenderWsActions();
       qsa("#pv-nav [data-pv-sec]").forEach(b => b.classList.remove("active"));
-      try { qs("#pv-workspace")?.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) {}
+      showLayer("pv-ws-modal");
     } catch (e) { pvMsg(e.message || String(e), "msg err"); }
     finally { showLoading(false); }
   }
@@ -4470,6 +4485,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     pvCargarSeccion(sec).catch(e => pvMsg(e.message || String(e), "msg err", "#pv-msg2"));
   }
   function pvCerrarSeccionModal() { hideLayer("pv-sec-modal"); }
+  function pvCerrarWsModal() { hideLayer("pv-sec-modal"); hideLayer("pv-ws-modal"); }
   async function pvRefrescar() {
     state.pv.rep = null;
     if (!state.pv.id) { await loadPreventas({ silent: true }); return; }
@@ -5398,7 +5414,23 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     // PRE VENTAS: lista, espacio de trabajo y modal de formularios
     qs("#btn-pv-refrescar")?.addEventListener("click", () => loadPreventas());
     qs("#btn-pv-nueva")?.addEventListener("click", () => pvFormPreventa(null));
-    qs("#pv-volver")?.addEventListener("click", () => { qs("#pv-workspace")?.classList.add("hidden"); loadPreventas({ silent: true }); });
+    qsa("[data-pvws-close]").forEach(el => el.addEventListener("click", () => { pvCerrarWsModal(); loadPreventas({ silent: true }); }));
+    // Filtro por fechas de la lista de preventas
+    qs("#btn-pv-filtro")?.addEventListener("click", () => {
+      const p = qs("#pv-filtro-fechas"), b = qs("#btn-pv-filtro");
+      const abrir = p?.classList.contains("hidden");
+      p?.classList.toggle("hidden");
+      b?.setAttribute("aria-expanded", abrir ? "true" : "false");
+    });
+    ["pv-f-desde", "pv-hasta"].forEach(id => qs("#" + id)?.addEventListener("change", () => {
+      state.pv.filtro = { desde: qs("#pv-f-desde")?.value || "", hasta: qs("#pv-hasta")?.value || "" };
+      renderPreventasLista();
+    }));
+    qs("#btn-pv-filtro-limpiar")?.addEventListener("click", () => {
+      ["pv-f-desde", "pv-hasta"].forEach(id => { const el = qs("#" + id); if (el) el.value = ""; });
+      state.pv.filtro = { desde: "", hasta: "" };
+      renderPreventasLista();
+    });
     qsa("#pv-nav [data-pv-sec]").forEach(b => b.addEventListener("click", () => pvSeccion(b.getAttribute("data-pv-sec"))));
     qsa("[data-pv-close]").forEach(el => el.addEventListener("click", pvCerrarForm));
     qs("#pv-modal-save")?.addEventListener("click", pvGuardarModal);
