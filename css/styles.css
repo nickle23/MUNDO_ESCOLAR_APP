@@ -900,6 +900,18 @@ body.dark .cal-day.pv-in-range { color: var(--text-strong); }
 .pv-ev-title { font-size: 12px; font-weight: 700; color: var(--text-strong); margin-bottom: 6px; }
 .pv-ev-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; margin-bottom: 6px; background: var(--card); }
 .pv-ev-txt { min-width: 0; overflow-wrap: anywhere; }
+/* Tablas de control tipo hoja de calculo: cifras alineadas, filas alternas y encabezado fijo */
+.admin-table td.r, .admin-table th.r { white-space: nowrap; }
+.admin-table td { vertical-align: top; }
+.admin-table thead th { position: sticky; top: 0; z-index: 1; background: var(--card); }
+.admin-table tbody tr:nth-child(even):not(:hover) td { background: rgba(0, 0, 0, 0.025); }
+body.dark .admin-table tbody tr:nth-child(even):not(:hover) td { background: rgba(255, 255, 255, 0.03); }
+.pv-filtro-tabla { margin: 4px 0 8px; }
+.pv-filtro-tabla input { max-width: 420px; }
+.pv-chip-filtro { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0 8px; font-size: 12px; }
+.pv-hint-live { margin-top: 6px; font-size: 12px; font-weight: 600; color: var(--text-strong); }
+.pv-acciones-fila { display: flex; gap: 4px; flex-wrap: wrap; }
+.pv-acciones-fila .btn { white-space: nowrap; }
 .pv-cal-acciones { margin-top: 8px; }
 @media (max-width: 640px) { .pv-filtro-card { max-width: none; } .pv-cal-grid .cal-day { min-height: 36px; } }
 

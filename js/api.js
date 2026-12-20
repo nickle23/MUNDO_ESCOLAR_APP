@@ -184,6 +184,7 @@
     preventaPermisoGuardar: (data) => request("preventaPermisoGuardar", data),
     preventaAuditoria: (params) => request("preventaAuditoria", params),
     eventosCalendario: (params) => request("eventosCalendario", params),
+    preventaDespachoEditar: (data) => request("preventaDespachoEditar", data),
     preventaEliminar: (data) => request("preventaEliminar", data),
     preventaClienteQuitar: (data) => request("preventaClienteQuitar", data),
     preventaCreditoEliminar: (data) => request("preventaCreditoEliminar", data),

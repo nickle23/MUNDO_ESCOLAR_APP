@@ -12,13 +12,13 @@ import { adminSaveCargaAutoventa, registrarVentaAutoventa, anularVentaAutoventa,
 import { adminDashboard, adminListRutas, adminRouteDetail, adminDeudas, adminMovimientos, adminListUsuarios, adminSaveUsuario, adminKickUsuario, adminListClientes, adminSaveCliente, adminDeleteCliente, adminDeleteRuta, adminReopenRuta, adminCreateRuta, adminUpdateRuta, adminAddEntrega, adminDeleteEntrega, adminReorderEntregas, adminFinalizarRuta, adminListVendedores, adminSaveVendedor, adminBackup, adminRestore, adminPresencia, adminBackupListar, adminBackupCrear, adminBackupArchivo, adminMovimientosCSV, adminResetSistema, adminSistemaCompleto, adminDeleteMovimiento, adminDeleteMovimientosRango, adminCajaDetalle, adminDeleteUsuario, adminDeleteVendedor, adminActivarCobrosRuta } from './services/admin.js';
 import { asistenciasEmpleados, asistenciasGuardarEmpleado, asistenciasEliminarEmpleado, asistenciasDia, asistenciasGuardarDia, asistenciasReporte, asistenciasFeriados, asistenciasGuardarFeriado, asistenciasEliminarFeriado, asistenciasEliminarRegistros } from './services/asistencias.js';
 import { eventosCalendario } from './services/calendario.js';
-import { preventasListar, preventaGuardar, preventaCerrar, preventaReabrir, preventaDetalle, preventaClientes, preventaClienteAgregar, preventaClienteGuardar, preventaCreditos, preventaCreditoGuardar, preventaCreditoAnular, preventaCronograma, preventaCuotaGuardar, preventaCuotaEliminar, preventaPagos, preventaPagoRegistrar, preventaPagoAnular, preventaDespachos, preventaDespachoRegistrar, preventaDespachoAnular, preventaEstadoCuenta, preventaReporteGeneral, preventaPermisos, preventaPermisoGuardar, preventaAuditoria, preventaEliminar, preventaClienteQuitar, preventaCreditoEliminar, preventaClienteCrearAgregar } from './services/preventas.js';
+import { preventasListar, preventaGuardar, preventaCerrar, preventaReabrir, preventaDetalle, preventaClientes, preventaClienteAgregar, preventaClienteGuardar, preventaCreditos, preventaCreditoGuardar, preventaCreditoAnular, preventaCronograma, preventaCuotaGuardar, preventaCuotaEliminar, preventaPagos, preventaPagoRegistrar, preventaPagoAnular, preventaDespachos, preventaDespachoRegistrar, preventaDespachoAnular, preventaEstadoCuenta, preventaReporteGeneral, preventaPermisos, preventaPermisoGuardar, preventaAuditoria, preventaEliminar, preventaClienteQuitar, preventaCreditoEliminar, preventaClienteCrearAgregar, preventaDespachoEditar } from './services/preventas.js';
 
 dotenv.config();
 if (!process.env.TZ) process.env.TZ = 'America/Lima';
 
 // Debe coincidir con APP_VERSION en js/app.js y con CACHE en sw.js (subir los tres juntos en cada release)
-const APP_VERSION = 'v198';
+const APP_VERSION = 'v199';
 
 const app = express();
 app.disable('x-powered-by');
@@ -180,6 +180,7 @@ async function dispatch(action, params) {
     case 'preventaPermisoGuardar': return await preventaPermisoGuardar(params);
     case 'preventaAuditoria': return await preventaAuditoria(params);
     case 'eventosCalendario': return await eventosCalendario(params);
+    case 'preventaDespachoEditar': return await preventaDespachoEditar(params);
     case 'preventaEliminar': return await preventaEliminar(params);
     case 'preventaClienteQuitar': return await preventaClienteQuitar(params);
     case 'preventaCreditoEliminar': return await preventaCreditoEliminar(params);

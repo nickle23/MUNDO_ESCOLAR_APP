@@ -219,6 +219,21 @@ export async function preventaReabrir(params) {
 export async function preventaDetalle(params) {
   const { pool, maestro, user, pv, idPreventa, cerrada, puedeAdministrar } = await ctxPreventa(params);
   const tot = await totalesPreventa(pool, idPreventa);
+  // Control por cliente (como la hoja de Excel): aprobado, programado, cobrado, despachado, saldo y cuotas vencidas
+  const ctrlR = await pool.request().input('id', sql.NVarChar(50), idPreventa).input('hoy', sql.Date, todayISO()).query(`
+    SELECT pc.ID_CLIENTE, cli.NOMBRE, cli.DNI, pc.LINEA_CREDITO,
+      ISNULL((SELECT SUM(cr.MONTO_APROBADO) FROM dbo.CREDITOS_PREVENTA cr WHERE cr.ID_PVC=pc.ID_PVC AND cr.ESTADO<>'ANULADO'),0) AS APROBADO,
+      ISNULL((SELECT SUM(c.MONTO_PROGRAMADO) FROM dbo.CRONOGRAMA_PREVENTA c WHERE c.ID_PVC=pc.ID_PVC),0) AS PROGRAMADO,
+      ISNULL((SELECT SUM(pg.IMPORTE) FROM dbo.PAGOS_PREVENTA pg WHERE pg.ID_PREVENTA=pc.ID_PREVENTA AND pg.ID_CLIENTE=pc.ID_CLIENTE AND pg.ESTADO='ACTIVO'),0) AS PAGADO,
+      ISNULL((SELECT SUM(d.MONTO) FROM dbo.DESPACHOS_PREVENTA d WHERE d.ID_PREVENTA=pc.ID_PREVENTA AND d.ID_CLIENTE=pc.ID_CLIENTE AND d.ESTADO='ACTIVO'),0) AS DESPACHADO,
+      ISNULL((SELECT COUNT(*) FROM dbo.CRONOGRAMA_PREVENTA c WHERE c.ID_PVC=pc.ID_PVC AND c.FECHA_VENCIMIENTO IS NOT NULL AND c.FECHA_VENCIMIENTO < @hoy
+        AND (SELECT ISNULL(SUM(CASE WHEN p2.ESTADO='ACTIVO' THEN p2.IMPORTE ELSE 0 END),0) FROM dbo.PAGOS_PREVENTA p2 WHERE p2.ID_CUOTA=c.ID_CUOTA) < c.MONTO_PROGRAMADO - 0.009),0) AS VENCIDAS
+    FROM dbo.PREVENTA_CLIENTES pc INNER JOIN dbo.CLIENTES cli ON cli.ID_CLIENTE=pc.ID_CLIENTE
+    WHERE pc.ID_PREVENTA=@id AND pc.ACTIVO=1 ORDER BY cli.NOMBRE ASC`);
+  const controlPorCliente = ctrlR.recordset.map(x => {
+    const aprobado = round2(toNum(x.APROBADO)), programado = round2(toNum(x.PROGRAMADO)), pagado = round2(toNum(x.PAGADO)), despachado = round2(toNum(x.DESPACHADO));
+    return { idCliente: x.ID_CLIENTE, nombre: x.NOMBRE || '', dni: x.DNI || '', lineaCredito: round2(toNum(x.LINEA_CREDITO)), aprobado, programado, pagado, despachado, saldo: round2(aprobado - pagado), vencidas: Number(x.VENCIDAS || 0) };
+  });
   const cuotas = await cuotasDePreventa(pool, idPreventa);
   const cuotasPend = cuotas.filter(c => c.estado !== 'PAGADO' && c.estado !== 'SOBREPAGO').length;
   const cuotasVenc = cuotas.filter(c => c.vencida).length;
@@ -227,7 +242,7 @@ export async function preventaDetalle(params) {
   const estadosCuotas = {};
   for (const c of cuotas) estadosCuotas[c.estado] = (estadosCuotas[c.estado] || 0) + 1;
   const info = { idPreventa: pv.ID_PREVENTA, codigo: pv.CODIGO, nombre: pv.NOMBRE, descripcion: pv.DESCRIPCION || '', fechaInicio: toDateStr(pv.FECHA_INICIO), fechaFin: toDateStr(pv.FECHA_FIN), estado: pv.ESTADO, observaciones: pv.OBSERVACIONES || '', creadoPor: pv.CREADO_POR || '', creadoEn: pv.CREADO_EN || null };
-  return { ok: true, maestro, cerrada, preventa: info, totales: tot, cuotasPendientes: cuotasPend, cuotasVencidas: cuotasVenc, porMarca, porMetodo, estadosCuotas, puedeAdministrar };
+  return { ok: true, maestro, cerrada, preventa: info, totales: tot, controlPorCliente, cuotasPendientes: cuotasPend, cuotasVencidas: cuotasVenc, porMarca, porMetodo, estadosCuotas, puedeAdministrar };
 }
 
 // ===== CLIENTES DE LA PREVENTA =====
@@ -480,6 +495,27 @@ export async function preventaDespachoRegistrar(params) {
     .query('INSERT INTO dbo.DESPACHOS_PREVENTA (ID_DESPACHO,ID_PREVENTA,ID_CREDITO,ID_CLIENTE,NUMERO_CORRELATIVO,FECHA_DESPACHO,MONTO,OBSERVACION,REGISTRADO_POR) VALUES (@id,@pv,@cr,@cli,@num,@f,@m,@obs,@usr)');
   await auditar(pool, user, idPreventa, 'DESPACHO_REGISTRADO', `Despacho #${num} S/ ${monto.toFixed(2)} · ${cr.MARCA} · ${cr.ID_CLIENTE}`, null, { monto, fecha, numero: num });
   return { ok: true, idDespacho: id, numero: num, saldoDespacho: round2(toNum(cr.MONTO_APROBADO) - despachado - monto) };
+}
+
+// Editar un despacho activo (p. ej. se despacho menos): validado contra el credito y auditado con antes/despues
+export async function preventaDespachoEditar(params) {
+  const { user, pool, idPreventa } = await ctxPreventa(params, { escribir: true });
+  const idDespacho = cleanStr(params.idDespacho, 50);
+  const ex = (await pool.request().input('id', sql.NVarChar(50), idDespacho).input('pv', sql.NVarChar(50), idPreventa).query('SELECT TOP 1 * FROM dbo.DESPACHOS_PREVENTA WHERE ID_DESPACHO=@id AND ID_PREVENTA=@pv')).recordset[0];
+  if (!ex) throw new Error('Despacho no encontrado en esta preventa.');
+  if (String(ex.ESTADO).toUpperCase() === 'ANULADO') throw new Error('El despacho está anulado: no se puede editar.');
+  const monto = round2(toNum(params.monto));
+  if (!(monto > 0)) throw new Error('El monto del despacho debe ser mayor que cero.');
+  const fecha = fechaValida(params.fecha, 'fecha de despacho') || toDateStr(ex.FECHA_DESPACHO);
+  const obs = cleanStr(params.observacion, 500);
+  const cr = (await pool.request().input('id', sql.NVarChar(50), ex.ID_CREDITO).query('SELECT TOP 1 MARCA, MONTO_APROBADO FROM dbo.CREDITOS_PREVENTA WHERE ID_CREDITO=@id')).recordset[0] || {};
+  const otros = round2(toNum((await pool.request().input('id', sql.NVarChar(50), ex.ID_CREDITO).input('des', sql.NVarChar(50), idDespacho).query("SELECT ISNULL(SUM(MONTO),0) AS t FROM dbo.DESPACHOS_PREVENTA WHERE ID_CREDITO=@id AND ESTADO='ACTIVO' AND ID_DESPACHO<>@des")).recordset[0]?.t));
+  const aprobado = round2(toNum(cr.MONTO_APROBADO));
+  if (round2(otros + monto) > round2(aprobado + 0.011)) throw new Error(`Los despachos superarían el monto aprobado del crédito (S/ ${aprobado.toFixed(2)}). Otros despachos: S/ ${otros.toFixed(2)}.`);
+  await pool.request().input('id', sql.NVarChar(50), idDespacho).input('m', sql.Decimal(18, 2), monto).input('f', sql.Date, fecha).input('obs', sql.NVarChar(500), obs || null)
+    .query('UPDATE dbo.DESPACHOS_PREVENTA SET MONTO=@m, FECHA_DESPACHO=@f, OBSERVACION=@obs WHERE ID_DESPACHO=@id');
+  await auditar(pool, user, idPreventa, 'DESPACHO_EDITADO', `Despacho #${ex.NUMERO_CORRELATIVO} (${cr.MARCA || ''}) editado`, { monto: toNum(ex.MONTO), fecha: toDateStr(ex.FECHA_DESPACHO), observacion: ex.OBSERVACION }, { monto, fecha, observacion: obs });
+  return { ok: true };
 }
 
 export async function preventaDespachoAnular(params) {
