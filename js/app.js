@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v196";
+  const APP_VERSION = "v197";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -2114,6 +2114,8 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
   function closeTopModal() {
     if (isLayerOpen("pin-modal")) return closePinModal(null);
     if (isLayerOpen("cal-modal")) return closeCalModal();
+    if (isLayerOpen("fecha-modal")) return hideLayer("fecha-modal");
+    if (isLayerOpen("pv-filtro-modal")) return hideLayer("pv-filtro-modal");
     if (isLayerOpen("pv-modal")) return pvCerrarForm();
     if (isLayerOpen("pv-sec-modal")) return pvCerrarSeccionModal();
     if (isLayerOpen("pv-ws-modal")) return pvCerrarWsModal();
@@ -2133,7 +2135,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
   function closeAllModals() {
     hideLayer("app-modal"); hideLayer("form-modal"); hideLayer("detail-modal"); hideLayer("cal-modal"); hideLayer("backup-modal"); hideLayer("cuenta-modal"); hideLayer("deuda-modal"); hideLayer("info-modal");
     hideLayer("asist-modal"); hideLayer("asist-dia-modal"); hideLayer("asist-reporte-modal"); hideLayer("feriados-modal"); hideLayer("empleados-modal");
-    hideLayer("pv-sec-modal"); hideLayer("pv-modal"); hideLayer("pv-ws-modal");
+    hideLayer("pv-sec-modal"); hideLayer("pv-modal"); hideLayer("pv-ws-modal"); hideLayer("pv-filtro-modal"); hideLayer("fecha-modal");
     closePinModal(null);
     const vd = qs("#view-detail"); if (vd) vd.classList.add("hidden");
   }
@@ -4351,6 +4353,63 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     } catch (e) { pvMsg(e.message || String(e), "msg err"); if (box) box.innerHTML = ""; }
   }
 
+  // ===== Calendario modal reutilizable: TODO campo de fecha del sistema abre aquí =====
+  let _fechaTarget = null, _fechaMes = todayISO().slice(0, 7);
+  function abrirFechaModal(el, titulo) {
+    if (!el || el.disabled) return;
+    _fechaTarget = el;
+    _fechaMes = /^\d{4}-\d{2}/.test(String(el.value || "")) ? String(el.value).slice(0, 7) : todayISO().slice(0, 7);
+    const t = qs("#fecha-modal-title"); if (t) t.textContent = titulo || "Elegir fecha";
+    renderFechaCal();
+    showLayer("fecha-modal");
+  }
+  function moverMesFecha(delta) {
+    const [y, m] = _fechaMes.split("-").map(Number);
+    const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+    _fechaMes = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+    renderFechaCal();
+  }
+  function renderFechaCal() {
+    const grid = qs("#fecha-grid"); if (!grid) return;
+    const [y, m] = _fechaMes.split("-").map(Number);
+    const lbl = qs("#fecha-label");
+    if (lbl) { const t = new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString("es-PE", { timeZone: "UTC", month: "long", year: "numeric" }); lbl.textContent = t.charAt(0).toUpperCase() + t.slice(1); }
+    const firstDow = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7;
+    const diasMes = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const val = _fechaTarget?.value || "", hoy = todayISO();
+    let html = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"].map(d => `<div class="cal-dow">${d}</div>`).join("");
+    for (let i = 0; i < firstDow; i++) html += `<div class="cal-day outside"></div>`;
+    for (let d = 1; d <= diasMes; d++) {
+      const iso = `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+      const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+      const cls = ["cal-day"];
+      if (dow === 0 || dow === 6) cls.push("weekend");
+      if (iso === hoy) cls.push("is-today");
+      if (iso === val) cls.push("pv-edge");
+      html += `<button type="button" class="${cls.join(" ")}" data-fecha-day="${iso}" aria-label="${iso}">${d}</button>`;
+    }
+    grid.innerHTML = html;
+    qsa("[data-fecha-day]", grid).forEach(b => b.addEventListener("click", () => {
+      const iso = b.getAttribute("data-fecha-day");
+      if (_fechaTarget) {
+        _fechaTarget.value = iso;
+        _fechaTarget.dispatchEvent(new Event("input", { bubbles: true }));
+        _fechaTarget.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      hideLayer("fecha-modal");
+    }));
+    const sel = qs("#fecha-sel"); if (sel) sel.textContent = val ? `Elegida: ${fmtFechaCorta(val)}` : "Ninguna fecha elegida";
+    const sub = qs("#fecha-modal-sub"); if (sub) sub.textContent = val ? `Valor actual: ${fmtFechaCorta(val)}` : "Sin fecha elegida";
+  }
+  function fechaElegirHoy() {
+    if (_fechaTarget) { _fechaTarget.value = todayISO(); _fechaTarget.dispatchEvent(new Event("input", { bubbles: true })); _fechaTarget.dispatchEvent(new Event("change", { bubbles: true })); }
+    hideLayer("fecha-modal");
+  }
+  function fechaLimpiar() {
+    if (_fechaTarget) { _fechaTarget.value = ""; _fechaTarget.dispatchEvent(new Event("input", { bubbles: true })); _fechaTarget.dispatchEvent(new Event("change", { bubbles: true })); }
+    hideLayer("fecha-modal");
+  }
+
   // Calendario propio del filtro: mes navegable y rango con día inicial y final resaltados
   function pvMoverMesCal(delta) {
     const [y, m] = String(state.pv.calMes || todayISO().slice(0, 7)).split("-").map(Number);
@@ -5457,13 +5516,32 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     qs("#btn-pv-nueva")?.addEventListener("click", () => pvFormPreventa(null));
     qsa("[data-pvws-close]").forEach(el => el.addEventListener("click", () => { pvCerrarWsModal(); loadPreventas({ silent: true }); }));
     // Filtro por fechas de la lista de preventas (calendario propio)
-    qs("#btn-pv-filtro")?.addEventListener("click", () => {
-      const p = qs("#pv-filtro-fechas"), b = qs("#btn-pv-filtro");
-      const abrir = p?.classList.contains("hidden");
-      p?.classList.toggle("hidden");
-      b?.setAttribute("aria-expanded", abrir ? "true" : "false");
-      if (abrir) renderPvCalendario();
+    qs("#btn-pv-filtro")?.addEventListener("click", () => { renderPvCalendario(); showLayer("pv-filtro-modal"); });
+    qsa("[data-pvfiltro-close]").forEach(el => el.addEventListener("click", () => hideLayer("pv-filtro-modal")));
+    // Calendario modal reutilizable: cualquier campo de fecha abre el suyo (encima de todo)
+    qsa("[data-fecha-close]").forEach(el => el.addEventListener("click", () => hideLayer("fecha-modal")));
+    qs("#fecha-prev")?.addEventListener("click", () => moverMesFecha(-1));
+    qs("#fecha-next")?.addEventListener("click", () => moverMesFecha(1));
+    qs("#fecha-hoy")?.addEventListener("click", fechaElegirHoy);
+    qs("#fecha-limpiar")?.addEventListener("click", fechaLimpiar);
+    document.addEventListener("focusin", (ev) => {
+      const el = ev.target;
+      if (el && el.tagName === "INPUT" && el.type === "date" && !el.disabled) el.readOnly = true; // impide el selector del navegador
     });
+    document.addEventListener("click", (ev) => {
+      const el = ev.target.closest ? ev.target.closest("input[type=date]") : null;
+      if (!el || el.disabled) return;
+      el.readOnly = true;
+      ev.preventDefault();
+      abrirFechaModal(el, el.getAttribute("data-me-cal") || "Elegir fecha");
+    });
+    document.addEventListener("keydown", (ev) => {
+      const el = ev.target;
+      if (el && el.tagName === "INPUT" && el.type === "date" && !el.disabled && (ev.key === "Enter" || ev.key === " ")) {
+        ev.preventDefault(); ev.stopPropagation();
+        abrirFechaModal(el, el.getAttribute("data-me-cal") || "Elegir fecha");
+      }
+    }, true);
     qs("#pv-cal-prev")?.addEventListener("click", () => pvMoverMesCal(-1));
     qs("#pv-cal-next")?.addEventListener("click", () => pvMoverMesCal(1));
     qsa("[data-pv-preset]").forEach(b => b.addEventListener("click", () => {

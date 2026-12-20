@@ -387,23 +387,6 @@
             <button id="btn-pv-filtro" class="btn btn-light btn-small" type="button" aria-expanded="false">Filtrar por fechas</button>
             <span id="pv-filtro-info" class="muted small"></span>
           </div>
-          <div id="pv-filtro-fechas" class="hidden">
-            <div class="pv-filtro-card">
-              <div class="pv-cal-head">
-                <button id="pv-cal-prev" class="btn btn-light btn-small" type="button" aria-label="Mes anterior" title="Mes anterior">‹</button>
-                <strong id="pv-cal-label">—</strong>
-                <button id="pv-cal-next" class="btn btn-light btn-small" type="button" aria-label="Mes siguiente" title="Mes siguiente">›</button>
-              </div>
-              <div class="cal-grid pv-cal-grid" id="pv-cal-grid"></div>
-              <div id="pv-cal-resumen" class="pv-cal-resumen">Todas las fechas</div>
-              <div class="item-actions pv-cal-acciones">
-                <button class="btn btn-light btn-small" data-pv-preset="mes" type="button">Este mes</button>
-                <button class="btn btn-light btn-small" data-pv-preset="anio" type="button">Este año</button>
-                <button id="btn-pv-filtro-limpiar" class="btn btn-light btn-small" type="button">Limpiar</button>
-              </div>
-              <p class="muted small" style="margin:10px 0 0">Toca el día inicial y luego el final. Se muestran las preventas cuyo periodo <strong>se cruza</strong> con el rango elegido.</p>
-            </div>
-          </div>
           <div id="pv-lista" class="mt"></div>
         </div>
       </div>
@@ -1230,6 +1213,65 @@
         <div id="pv-modal-msg" class="msg" style="flex:1 1 100%;margin:0"></div>
         <button class="btn btn-light" type="button" data-pv-close>Cancelar</button>
         <button class="btn btn-primary" type="button" id="pv-modal-save">Guardar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PRE VENTAS: filtro por rango de fechas (en modal) -->
+  <div id="pv-filtro-modal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-pvfiltro-close></div>
+    <div class="modal-panel modal-panel-cal" role="dialog" aria-modal="true" aria-labelledby="pv-filtro-modal-title">
+      <div class="modal-head">
+        <div class="modal-head-text">
+          <h3 id="pv-filtro-modal-title" class="modal-title">Filtrar preventas por fechas</h3>
+          <p class="modal-subtitle">Toca el día inicial y luego el final.</p>
+        </div>
+        <button type="button" class="btn-back" data-pvfiltro-close aria-label="Cerrar" title="Cerrar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+      </div>
+      <div class="modal-body">
+        <div class="pv-cal-head">
+          <button id="pv-cal-prev" class="btn btn-light btn-small" type="button" aria-label="Mes anterior" title="Mes anterior">‹</button>
+          <strong id="pv-cal-label">—</strong>
+          <button id="pv-cal-next" class="btn btn-light btn-small" type="button" aria-label="Mes siguiente" title="Mes siguiente">›</button>
+        </div>
+        <div class="cal-grid pv-cal-grid" id="pv-cal-grid"></div>
+        <div id="pv-cal-resumen" class="pv-cal-resumen">Todas las fechas</div>
+        <div class="item-actions pv-cal-acciones">
+          <button class="btn btn-light btn-small" data-pv-preset="mes" type="button">Este mes</button>
+          <button class="btn btn-light btn-small" data-pv-preset="anio" type="button">Este año</button>
+          <button id="btn-pv-filtro-limpiar" class="btn btn-light btn-small" type="button">Limpiar</button>
+        </div>
+        <p class="muted small" style="margin:10px 0 0">Se muestran las preventas cuyo periodo <strong>se cruza</strong> con el rango elegido.</p>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-light" type="button" data-pvfiltro-close>Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Calendario modal reutilizable: todo campo de fecha del sistema abre aquí (encima de todo) -->
+  <div id="fecha-modal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-fecha-close></div>
+    <div class="modal-panel modal-panel-cal" role="dialog" aria-modal="true" aria-labelledby="fecha-modal-title">
+      <div class="modal-head">
+        <div class="modal-head-text">
+          <h3 id="fecha-modal-title" class="modal-title">Elegir fecha</h3>
+          <p id="fecha-modal-sub" class="modal-subtitle"></p>
+        </div>
+        <button type="button" class="btn-back" data-fecha-close aria-label="Cerrar" title="Cerrar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+      </div>
+      <div class="modal-body">
+        <div class="pv-cal-head">
+          <button id="fecha-prev" class="btn btn-light btn-small" type="button" aria-label="Mes anterior" title="Mes anterior">‹</button>
+          <strong id="fecha-label">—</strong>
+          <button id="fecha-next" class="btn btn-light btn-small" type="button" aria-label="Mes siguiente" title="Mes siguiente">›</button>
+        </div>
+        <div class="cal-grid pv-cal-grid" id="fecha-grid"></div>
+        <div id="fecha-sel" class="pv-cal-resumen"></div>
+      </div>
+      <div class="form-actions">
+        <div class="actions-left"><button id="fecha-hoy" class="btn btn-light" type="button">Hoy</button><button id="fecha-limpiar" class="btn btn-light" type="button">Limpiar</button></div>
+        <button class="btn btn-light" type="button" data-fecha-close>Cerrar</button>
       </div>
     </div>
   </div>
