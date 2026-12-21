@@ -411,6 +411,38 @@ export async function preventaCronograma(params) {
   return { ok: true, cuotas };
 }
 
+// Resumen financiero de un cliente dentro de la preventa: de donde sale y como se descarga cada pago.
+// aprobado = suma de creditos por marca; programado = cronograma; pagado = abonos activos; saldo = aprobado - pagado.
+export async function preventaClienteResumen(params) {
+  const { pool, idPreventa } = await ctxPreventa(params);
+  const idCliente = cleanStr(params.idCliente, 50);
+  if (!idCliente) throw new Error('Selecciona un cliente.');
+  const pvc = (await pool.request().input('pv', sql.NVarChar(50), idPreventa).input('cli', sql.NVarChar(50), idCliente).query('SELECT TOP 1 * FROM dbo.PREVENTA_CLIENTES WHERE ID_PREVENTA=@pv AND ID_CLIENTE=@cli')).recordset[0];
+  if (!pvc) throw new Error('El cliente no participa en esta preventa.');
+  const cli = (await pool.request().input('id', sql.NVarChar(50), idCliente).query('SELECT TOP 1 NOMBRE, DNI FROM dbo.CLIENTES WHERE ID_CLIENTE=@id')).recordset[0] || {};
+  const creditos = (await pool.request().input('pv', sql.NVarChar(50), idPreventa).input('pvc', sql.NVarChar(50), pvc.ID_PVC).query("SELECT MARCA, MONTO_SOLICITADO, MONTO_APROBADO FROM dbo.CREDITOS_PREVENTA WHERE ID_PREVENTA=@pv AND ID_PVC=@pvc AND ESTADO<>'ANULADO' ORDER BY MARCA")).recordset.map(x => ({ marca: x.MARCA || '', solicitado: round2(toNum(x.MONTO_SOLICITADO)), aprobado: round2(toNum(x.MONTO_APROBADO)) }));
+  const aprobado = round2(creditos.reduce((a, c) => a + c.aprobado, 0));
+  const solicitado = round2(creditos.reduce((a, c) => a + c.solicitado, 0));
+  const cuotas = await cuotasDePreventa(pool, idPreventa, idCliente);
+  const programado = round2(cuotas.reduce((a, c) => a + c.montoProgramado, 0));
+  const pagado = round2(cuotas.reduce((a, c) => a + c.pagado, 0));
+  const saldoCuotas = round2(cuotas.reduce((a, c) => a + Math.max(0, c.saldo), 0));
+  const nextCuota = cuotas.length ? Math.max(...cuotas.map(c => c.numCuota)) + 1 : 1;
+  return {
+    ok: true,
+    cliente: { idCliente, nombre: cli.NOMBRE || '', dni: cli.DNI || '', lineaCredito: round2(toNum(pvc.LINEA_CREDITO)), vendedor: pvc.VENDEDOR || '' },
+    aprobado, solicitado, programado, pagado,
+    saldo: round2(aprobado - pagado),
+    aFavor: round2(Math.max(0, pagado - aprobado)),
+    porProgramar: round2(Math.max(0, aprobado - programado)),
+    sobreProgramado: round2(Math.max(0, programado - aprobado)),
+    saldoCuotas,
+    nextCuota,
+    creditos,
+    cuotas: cuotas.map(c => ({ idCuota: c.idCuota, numCuota: c.numCuota, fechaVencimiento: c.fechaVencimiento, montoProgramado: c.montoProgramado, pagado: c.pagado, saldo: c.saldo, estado: c.estado }))
+  };
+}
+
 export async function preventaCuotaGuardar(params) {
   const { user, pool, idPreventa } = await ctxPreventa(params, { escribir: true });
   const idCuota = cleanStr(params.idCuota, 50);
@@ -468,9 +500,6 @@ export async function preventaPagos(params) {
 
 export async function preventaPagoRegistrar(params) {
   const { user, pool, idPreventa } = await ctxPreventa(params, { escribir: true });
-  const idCuota = cleanStr(params.idCuota, 50);
-  const cuota = (await pool.request().input('id', sql.NVarChar(50), idCuota).input('pv', sql.NVarChar(50), idPreventa).query('SELECT TOP 1 * FROM dbo.CRONOGRAMA_PREVENTA WHERE ID_CUOTA=@id AND ID_PREVENTA=@pv')).recordset[0];
-  if (!cuota) throw new Error('La cuota no pertenece a esta preventa.');
   const importe = round2(toNum(params.importe));
   if (!(importe > 0)) throw new Error('El importe del pago debe ser mayor que cero.');
   const metodo = cleanStr(params.metodo, 20).toUpperCase();
@@ -478,11 +507,44 @@ export async function preventaPagoRegistrar(params) {
   const fecha = fechaValida(params.fechaPago, 'fecha de pago') || todayISO();
   const numOp = cleanStr(params.numOperacion, 60);
   const obs = cleanStr(params.observacion, 500);
-  const id = nid('PAG');
-  await pool.request().input('id', sql.NVarChar(50), id).input('pv', sql.NVarChar(50), idPreventa).input('cuo', sql.NVarChar(50), idCuota).input('cli', sql.NVarChar(50), cuota.ID_CLIENTE)
-    .input('f', sql.Date, fecha).input('imp', sql.Decimal(18, 2), importe).input('met', sql.NVarChar(20), metodo).input('nop', sql.NVarChar(60), numOp || null)
-    .input('obs', sql.NVarChar(500), obs || null).input('usr', sql.NVarChar(150), user.nombre || user.id)
-    .query('INSERT INTO dbo.PAGOS_PREVENTA (ID_PAGO,ID_PREVENTA,ID_CUOTA,ID_CLIENTE,FECHA_PAGO,IMPORTE,METODO,NUM_OPERACION,OBSERVACION,REGISTRADO_POR) VALUES (@id,@pv,@cuo,@cli,@f,@imp,@met,@nop,@obs,@usr)');
+  const distribuir = params.distribuir === true || String(params.distribuir) === '1' || String(params.distribuir).toLowerCase() === 'true';
+  const insertar = async (idCuota, monto, idCliente, numCuota, esReparto) => {
+    const id = nid('PAG');
+    await pool.request().input('id', sql.NVarChar(50), id).input('pv', sql.NVarChar(50), idPreventa).input('cuo', sql.NVarChar(50), idCuota).input('cli', sql.NVarChar(50), idCliente)
+      .input('f', sql.Date, fecha).input('imp', sql.Decimal(18, 2), monto).input('met', sql.NVarChar(20), metodo).input('nop', sql.NVarChar(60), numOp || null)
+      .input('obs', sql.NVarChar(500), ((obs || '') + (esReparto ? ` · reparto automático cuota #${numCuota}` : '')).trim() || null).input('usr', sql.NVarChar(150), user.nombre || user.id)
+      .query('INSERT INTO dbo.PAGOS_PREVENTA (ID_PAGO,ID_PREVENTA,ID_CUOTA,ID_CLIENTE,FECHA_PAGO,IMPORTE,METODO,NUM_OPERACION,OBSERVACION,REGISTRADO_POR) VALUES (@id,@pv,@cuo,@cli,@f,@imp,@met,@nop,@obs,@usr)');
+    return id;
+  };
+
+  // Reparto automatico: un solo pago que se descuenta de las cuotas mas antiguas pendientes (sin sobrepagar de gusto)
+  if (distribuir) {
+    const idCliente = cleanStr(params.idCliente, 50);
+    if (!idCliente) throw new Error('Elige el cliente para repartir el pago.');
+    const rr = await pool.request().input('pv', sql.NVarChar(50), idPreventa).input('cli', sql.NVarChar(50), idCliente).query(`
+      SELECT c.ID_CUOTA, c.NUM_CUOTA, c.MONTO_PROGRAMADO, ISNULL(SUM(CASE WHEN p.ESTADO='ACTIVO' THEN p.IMPORTE ELSE 0 END),0) AS PAGADO
+      FROM dbo.CRONOGRAMA_PREVENTA c LEFT JOIN dbo.PAGOS_PREVENTA p ON p.ID_CUOTA=c.ID_CUOTA
+      WHERE c.ID_PREVENTA=@pv AND c.ID_CLIENTE=@cli
+      GROUP BY c.ID_CUOTA, c.NUM_CUOTA, c.MONTO_PROGRAMADO ORDER BY c.NUM_CUOTA ASC`);
+    const pend = rr.recordset.map(c => ({ idCuota: c.ID_CUOTA, num: Number(c.NUM_CUOTA), saldo: round2(toNum(c.MONTO_PROGRAMADO) - toNum(c.PAGADO)) })).filter(c => c.saldo > 0.009);
+    if (!pend.length) throw new Error('Ese cliente no tiene cuotas pendientes de pago: registra una cuota o revisa el cronograma.');
+    let resto = importe; const partes = [];
+    for (const c of pend) {
+      if (resto <= 0.009) break;
+      const m = round2(Math.min(resto, c.saldo));
+      partes.push({ idCuota: c.idCuota, num: c.num, monto: m });
+      resto = round2(resto - m);
+    }
+    if (resto > 0.009) { const ult = pend[pend.length - 1]; partes.push({ idCuota: ult.idCuota, num: ult.num, monto: resto, sobrepago: true }); }
+    for (const p of partes) p.idPago = await insertar(p.idCuota, p.monto, idCliente, p.num, true);
+    await auditar(pool, user, idPreventa, 'PAGO_REGISTRADO', `Pago S/ ${importe.toFixed(2)} (${metodo}) repartido automáticamente en cuotas pendientes de ${idCliente}: ${partes.map(p => `#${p.num} S/ ${p.monto.toFixed(2)}${p.sobrepago ? " (sobrepago)" : ""}`).join(" · ")}`, null, { importe, metodo, numOp, fecha, partes });
+    return { ok: true, distribuido: partes, total: importe };
+  }
+
+  const idCuota = cleanStr(params.idCuota, 50);
+  const cuota = (await pool.request().input('id', sql.NVarChar(50), idCuota).input('pv', sql.NVarChar(50), idPreventa).query('SELECT TOP 1 * FROM dbo.CRONOGRAMA_PREVENTA WHERE ID_CUOTA=@id AND ID_PREVENTA=@pv')).recordset[0];
+  if (!cuota) throw new Error('La cuota no pertenece a esta preventa.');
+  const id = await insertar(idCuota, importe, cuota.ID_CLIENTE, cuota.NUM_CUOTA, false);
   const st = estadoCuota((await pool.request().input('id', sql.NVarChar(50), idCuota).query("SELECT c.MONTO_PROGRAMADO, c.FECHA_VENCIMIENTO, ISNULL(SUM(CASE WHEN p.ESTADO='ACTIVO' THEN p.IMPORTE ELSE 0 END),0) AS PAGADO FROM dbo.CRONOGRAMA_PREVENTA c LEFT JOIN dbo.PAGOS_PREVENTA p ON p.ID_CUOTA=c.ID_CUOTA WHERE c.ID_CUOTA=@id GROUP BY c.MONTO_PROGRAMADO, c.FECHA_VENCIMIENTO")).recordset[0] || {});
   await auditar(pool, user, idPreventa, 'PAGO_REGISTRADO', `Pago S/ ${importe.toFixed(2)} (${metodo}) cuota #${cuota.NUM_CUOTA} de ${cuota.ID_CLIENTE}. Estado de la cuota: ${st.estado}`, null, { importe, metodo, numOp, fecha });
   return { ok: true, idPago: id, estadoCuota: st.estado, saldoCuota: st.saldo, sobrepago: st.pagado > st.programado + 0.009 ? round2(st.pagado - st.programado) : 0 };
@@ -586,12 +648,14 @@ export async function preventaEstadoCuenta(params) {
   const apr = round2(creditos.filter(c => c.estado !== 'ANULADO').reduce((a, c) => a + c.aprobado, 0));
   const desp = round2(despachos.filter(d => d.estado === 'ACTIVO').reduce((a, d) => a + d.monto, 0));
   const cob = round2(pagos.filter(p => p.estado === 'ACTIVO').reduce((a, p) => a + p.importe, 0));
+  const prog = round2(cuotas.reduce((a, c) => a + c.montoProgramado, 0));
+  const porCobrar = round2(cuotas.reduce((a, c) => a + Math.max(0, c.saldo), 0));
   return {
     ok: true,
     preventa: { idPreventa: pv.ID_PREVENTA, codigo: pv.CODIGO, nombre: pv.NOMBRE, fechaInicio: toDateStr(pv.FECHA_INICIO), fechaFin: toDateStr(pv.FECHA_FIN), estado: pv.ESTADO },
     cliente: { idCliente, nombre: cli.NOMBRE || '', dni: cli.DNI || '', telefono: cli.TELEFONO || '', direccion: cli.DIRECCION || '', zona: cli.ZONA || '', vendedor: pvc.VENDEDOR || '', lineaCredito: round2(toNum(pvc.LINEA_CREDITO)) },
     creditos, cuotas, pagos, despachos,
-    totales: { solicitado: sol, aprobado: apr, cobrado: cob, despachado: desp, saldo: round2(apr - cob), saldoAFavor: round2(Math.max(0, cob - apr)), saldoDespacho: round2(Math.max(0, apr - desp)) }
+    totales: { solicitado: sol, aprobado: apr, cobrado: cob, despachado: desp, saldo: round2(apr - cob), saldoAFavor: round2(Math.max(0, cob - apr)), saldoDespacho: round2(Math.max(0, apr - desp)), programado: prog, porProgramar: round2(Math.max(0, apr - prog)), porCobrar }
   };
 }
 

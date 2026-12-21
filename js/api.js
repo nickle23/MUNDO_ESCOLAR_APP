@@ -163,6 +163,7 @@
     preventaReabrir: (data) => request("preventaReabrir", data),
     preventaDetalle: (params) => request("preventaDetalle", params),
     preventaClientes: (params) => request("preventaClientes", params),
+    preventaClienteResumen: (params) => request("preventaClienteResumen", params),
     preventaClienteAgregar: (data) => request("preventaClienteAgregar", data),
     preventaClienteCrearAgregar: (data) => request("preventaClienteCrearAgregar", data),
     preventaClienteGuardar: (data) => request("preventaClienteGuardar", data),
