@@ -1,6 +1,7 @@
 import { getPool, sql } from '../db.js';
 import { requireAuth } from './auth.js';
 import { toNum, round2, toDateStr, todayISO } from '../utils.js';
+import { clienteEsDelRepartidor } from './debts.js';
 
 // ===== PRE VENTAS: multiples eventos comerciales independientes, cada uno con sus clientes,
 // creditos por marca, cronograma general, pagos, despachos, permisos y auditoria.
@@ -72,6 +73,81 @@ async function auditar(pool, user, idPreventa, accion, detalle, antes = null, de
       .input('usr', sql.NVarChar(150), user?.nombre || user?.id || null)
       .query('INSERT INTO dbo.AUDITORIA_PREVENTA (ID_AUDITORIA,ID_PREVENTA,ACCION,DETALLE,DATOS_ANTES,DATOS_DESPUES,USUARIO) VALUES (@id,@pv,@acc,@det,@ant,@des,@usr)');
   } catch (e) { console.warn('[preventas] auditoria:', e.message); }
+}
+
+export async function auditarPreventa(pool, user, idPreventa, accion, detalle, antes = null, despues = null) {
+  return auditar(pool, user, idPreventa, accion, detalle, antes, despues);
+}
+
+// Acceso de lectura a una preventa para usuarios ADMIN (maestro siempre; el resto con permiso PUEDE_VER en esa preventa)
+export async function usuarioPuedeVerPreventa(pool, user, idPreventa) {
+  if (!user || String(user.rol || '').toUpperCase() !== 'ADMIN') return false;
+  const row = (await pool.request().input('id', sql.NVarChar(50), String(user.id || '')).query('SELECT TOP 1 ES_ADMIN_MAESTRO, PUEDE_VER_PREVENTAS FROM dbo.USUARIOS WHERE ID_USUARIO=@id')).recordset[0];
+  if (!row) return false;
+  if (Number(row.ES_ADMIN_MAESTRO || 0) === 1) return true;
+  if (Number(row.PUEDE_VER_PREVENTAS || 0) !== 1) return false;
+  const pe = await pool.request().input('pv', sql.NVarChar(50), idPreventa).input('u', sql.NVarChar(50), String(user.id))
+    .query('SELECT TOP 1 PUEDE_VER FROM dbo.PERMISOS_PREVENTA WHERE ID_PREVENTA=@pv AND ID_USUARIO=@u');
+  return !!pe.recordset[0] && Number(pe.recordset[0].PUEDE_VER || 0) === 1;
+}
+
+// Inserta un pago de cuota PRE VENTAS dentro de una transacción ajena (p. ej. el cobro en la visita de una ruta)
+export async function registrarPagoPreventaTx(tx, { idPreventa, idCuota, idCliente, monto, metodo, fechaPago, numOperacion, observacion, registradoPor }) {
+  const id = nid('PAG');
+  await new sql.Request(tx)
+    .input('id', sql.NVarChar(50), id).input('pv', sql.NVarChar(50), idPreventa).input('cuo', sql.NVarChar(50), idCuota).input('cli', sql.NVarChar(50), idCliente)
+    .input('f', sql.Date, fechaPago || todayISO()).input('imp', sql.Decimal(18, 2), monto).input('met', sql.NVarChar(20), metodo).input('nop', sql.NVarChar(60), numOperacion || null)
+    .input('obs', sql.NVarChar(500), observacion || null).input('usr', sql.NVarChar(150), registradoPor || null)
+    .query('INSERT INTO dbo.PAGOS_PREVENTA (ID_PAGO,ID_PREVENTA,ID_CUOTA,ID_CLIENTE,FECHA_PAGO,IMPORTE,METODO,NUM_OPERACION,OBSERVACION,REGISTRADO_POR) VALUES (@id,@pv,@cuo,@cli,@f,@imp,@met,@nop,@obs,@usr)');
+  return id;
+}
+
+// Cuotas vigentes (saldo > 0) del cliente, agrupadas por preventa cobrable (no finalizadas ni cerradas)
+async function cuotasVigentesCliente(pool, idCliente) {
+  const pvs = (await pool.request().input('cli', sql.NVarChar(50), idCliente).query(`
+    SELECT p.ID_PREVENTA, p.CODIGO, p.NOMBRE, p.ESTADO
+    FROM dbo.PREVENTAS p INNER JOIN dbo.PREVENTA_CLIENTES pc ON pc.ID_PREVENTA = p.ID_PREVENTA
+    WHERE pc.ID_CLIENTE=@cli AND pc.ACTIVO=1 AND UPPER(p.ESTADO) NOT IN ('FINALIZADA','CERRADA')
+    ORDER BY p.FECHA_INICIO ASC`)).recordset;
+  const out = [];
+  for (const pv of pvs) {
+    const cuotas = (await cuotasDePreventa(pool, pv.ID_PREVENTA, idCliente)).filter(c => c.saldo > 0.009);
+    if (!cuotas.length) continue;
+    out.push({ idPreventa: pv.ID_PREVENTA, codigo: pv.CODIGO || '', nombre: pv.NOMBRE || '', estado: pv.ESTADO || '', cuotas, total: round2(cuotas.reduce((a, c) => a + c.saldo, 0)) });
+  }
+  return out;
+}
+
+// Deudas vigentes de un cliente: de pedidos (tabla DEUDAS) + cuotas por cobrar de PRE VENTAS.
+// Lo usan el cobro de ruta (crear ruta / visita) y el detalle del pedido. Permisos: el admin ve solo las
+// preventas con acceso; el repartidor, solo clientes de sus rutas asignadas.
+export async function deudasVigentesCliente(params) {
+  const user = await requireAuth(params);
+  const pool = await getPool();
+  const idCliente = cleanStr(params.idCliente, 50);
+  if (!idCliente) throw new Error('Selecciona un cliente.');
+  const esAdmin = String(user.rol || '').toUpperCase() === 'ADMIN';
+  let idsVisibles = null; // null = todas las preventas del cliente
+  if (esAdmin) {
+    const row = (await pool.request().input('id', sql.NVarChar(50), String(user.id || '')).query('SELECT TOP 1 ES_ADMIN_MAESTRO, PUEDE_VER_PREVENTAS FROM dbo.USUARIOS WHERE ID_USUARIO=@id')).recordset[0];
+    const maestro = row && Number(row.ES_ADMIN_MAESTRO || 0) === 1;
+    if (!maestro) {
+      if (!row || Number(row.PUEDE_VER_PREVENTAS || 0) !== 1) idsVisibles = [];
+      else idsVisibles = (await pool.request().input('u', sql.NVarChar(50), String(user.id)).query('SELECT ID_PREVENTA FROM dbo.PERMISOS_PREVENTA WHERE ID_USUARIO=@u AND PUEDE_VER=1')).recordset.map(x => String(x.ID_PREVENTA));
+    }
+  } else {
+    if (!(await clienteEsDelRepartidor(pool, user, idCliente))) throw new Error('Este cliente no está asignado a tus rutas.');
+  }
+  const pedR = await pool.request().input('cli', sql.NVarChar(50), idCliente).query(`
+    SELECT ID_DEUDA, MONTO_ORIGINAL, SALDO_PENDIENTE, FECHA_VENCIMIENTO, FECHA_ORIGEN, ID_RUTA_ORIGEN, ESTADO
+    FROM dbo.DEUDAS WHERE ID_CLIENTE=@cli AND SALDO_PENDIENTE > 0.009
+    ORDER BY FECHA_VENCIMIENTO ASC, CREADO_EN ASC`);
+  const pedidos = pedR.recordset.map(x => ({ idDeuda: x.ID_DEUDA, montoOriginal: round2(toNum(x.MONTO_ORIGINAL)), saldo: round2(toNum(x.SALDO_PENDIENTE)), fechaVencimiento: toDateStr(x.FECHA_VENCIMIENTO), fechaOrigen: toDateStr(x.FECHA_ORIGEN), idRutaOrigen: x.ID_RUTA_ORIGEN || '', estado: x.ESTADO || '' }));
+  let preventas = await cuotasVigentesCliente(pool, idCliente);
+  if (idsVisibles) preventas = preventas.filter(p => idsVisibles.includes(String(p.idPreventa)));
+  const totalPedidos = round2(pedidos.reduce((a, d) => a + d.saldo, 0));
+  const totalPreventa = round2(preventas.reduce((a, p) => a + p.total, 0));
+  return { ok: true, idCliente, pedidos, totalPedidos, preventas, totalPreventa };
 }
 
 async function verificarPin(pool, user, pin) {

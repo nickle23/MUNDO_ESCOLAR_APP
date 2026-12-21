@@ -188,6 +188,7 @@
     preventaDespachoEditar: (data) => request("preventaDespachoEditar", data),
     preventaEliminar: (data) => request("preventaEliminar", data),
     preventaClienteQuitar: (data) => request("preventaClienteQuitar", data),
+    deudasVigentesCliente: (params) => request("deudasVigentesCliente", params),
     preventaCreditoEliminar: (data) => request("preventaCreditoEliminar", data),
     adminSistemaCompleto: (data) => descargarArchivo("adminSistemaCompleto", data),
     adminListClientes: (params) => request("adminListClientes", params),

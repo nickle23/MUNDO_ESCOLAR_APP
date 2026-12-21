@@ -27,6 +27,7 @@ import { execFile, execFileSync } from 'child_process';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import { getAutoventaRuta } from './autoventa.js';
+import { usuarioPuedeVerPreventa } from './preventas.js';
 
 // Vendedor responsable de una deuda del momento: el de la fila si viene, si no el vendedor asignado al cliente
 async function resolverVendedorParaDeuda(makeReq, vendNombre, idCliente) {
@@ -48,12 +49,29 @@ async function resolverVendedorParaDeuda(makeReq, vendNombre, idCliente) {
   return { idVendedor: null, vendedor: null };
 }
 
-// Una cobranza solo puede enlazarse a una deuda pendiente del mismo cliente
+// Un cobro de ruta solo puede enlazarse a una deuda pendiente del mismo cliente
 async function validarDeudaCobro(makeReq, idDeudaCobro, idCliente) {
   if (!idDeudaCobro) return;
   const r = await makeReq().input('idDeuda', sql.NVarChar(100), idDeudaCobro).input('idCliente', sql.NVarChar(50), idCliente)
     .query('SELECT TOP 1 ID_DEUDA FROM dbo.DEUDAS WHERE ID_DEUDA=@idDeuda AND ID_CLIENTE=@idCliente AND SALDO_PENDIENTE > 0.009');
   if (!r.recordset[0]) throw new Error('La deuda indicada para cobrar no existe, no pertenece al cliente o ya está saldada. Elige otra deuda o deja "Todas las deudas del cliente".');
+}
+
+// Enlace de cobro a una cuota PRE VENTAS: se guarda en ID_DEUDA_COBRO como PV|<idPreventa>|<idCuota>
+async function resolverCobroPreventa(makeReq, pool, user, pvLink, idCliente) {
+  const idPreventa = cleanStr(pvLink?.idPreventa, 50), idCuota = cleanStr(pvLink?.idCuota, 50);
+  if (!idPreventa || !idCuota) throw new Error('Cuota PRE VENTAS inválida: elige una cuota vigente del cliente.');
+  if (!(await usuarioPuedeVerPreventa(pool, user, idPreventa))) throw new Error('No tienes acceso a esa preventa. El admin maestro debe autorizarla en PRE VENTAS.');
+  const r = await makeReq().input('idCuota', sql.NVarChar(50), idCuota).input('idPv', sql.NVarChar(50), idPreventa).input('idCli', sql.NVarChar(50), idCliente)
+    .query(`SELECT TOP 1 c.NUM_CUOTA, c.MONTO_PROGRAMADO, pv.CODIGO, pv.ESTADO, ISNULL((SELECT SUM(p.IMPORTE) FROM dbo.PAGOS_PREVENTA p WHERE p.ID_CUOTA=c.ID_CUOTA AND p.ESTADO='ACTIVO'),0) AS PAGADO
+            FROM dbo.CRONOGRAMA_PREVENTA c INNER JOIN dbo.PREVENTAS pv ON pv.ID_PREVENTA=c.ID_PREVENTA
+            WHERE c.ID_CUOTA=@idCuota AND c.ID_PREVENTA=@idPv AND c.ID_CLIENTE=@idCli`);
+  const row = r.recordset[0];
+  if (!row) throw new Error('La cuota PRE VENTAS indicada no existe o no pertenece a este cliente.');
+  if (['FINALIZADA', 'CERRADA'].includes(String(row.ESTADO || '').toUpperCase())) throw new Error(`La preventa ${row.CODIGO || ''} está ${String(row.ESTADO).toUpperCase()}: solo se puede consultar.`);
+  const saldo = round2(toNum(row.MONTO_PROGRAMADO) - toNum(row.PAGADO));
+  if (!(saldo > 0.009)) throw new Error('Esa cuota PRE VENTAS ya está saldada.');
+  return { idPreventa, idCuota, codigo: String(row.CODIGO || ''), numCuota: Number(row.NUM_CUOTA || 0), saldo, encoded: `PV|${idPreventa}|${idCuota}` };
 }
 
 function requireAdmin(user) {
@@ -314,7 +332,7 @@ export async function adminRouteDetail(params) {
       cobroDeudaEfectivo: toNum(r.COBRO_DEUDA_EFECTIVO), cobroDeudaYape: toNum(r.COBRO_DEUDA_YAPE), cobroDeudaTransferencia: toNum(r.COBRO_DEUDA_TRANSFERENCIA),
       venceDeuda: toDateStr(r.VENCE_DEUDA), idDeudaGenerada: String(r.ID_DEUDA_GENERADA || ''),
       estadoEntrega: r.ESTADO_ENTREGA, observacion: r.OBSERVACION || '', vend,
-      esSoloCobro: !!r.ES_SOLO_COBRO, idDeudaCobro: String(r.ID_DEUDA_COBRO || ''),
+      esSoloCobro: !!r.ES_SOLO_COBRO, idDeudaCobro: String(r.ID_DEUDA_COBRO || ''), detalleCobroDeuda: (() => { try { const d = JSON.parse(r.DETALLE_COBRO_DEUDA || '[]'); return Array.isArray(d) ? d : []; } catch (e) { return []; } })(),
       agregadosJson: r.AGREGADOS_JSON || null
     };
   });
@@ -896,10 +914,13 @@ export async function adminCreateRuta(params) {
     if (!clienteNombre) throw new Error(`Entrega #${i + 1}: falta cliente.`);
     if (monto < 0 || totB < 0) throw new Error(`Entrega #${i + 1} (${clienteNombre}): bultos/monto no pueden ser negativos.`);
     const dmIn = e.deudaMomento && typeof e.deudaMomento === 'object' ? e.deudaMomento : null;
+    const pvLinkIn = (e.cobroPreventa && typeof e.cobroPreventa === 'object') ? e.cobroPreventa : null;
     const montoMomento = (esSoloCobro && dmIn) ? round2(toNum(dmIn.monto)) : 0;
-    if (dmIn && !esSoloCobro) throw new Error(`Entrega #${i + 1} (${clienteNombre}): la deuda del momento solo aplica en cobranzas.`);
-    if (esSoloCobro && !cleanStr(e.idCliente, 50)) throw new Error(`Entrega #${i + 1} (${clienteNombre}): en una cobranza elige un cliente registrado de la lista.`);
+    if (dmIn && !esSoloCobro) throw new Error(`Entrega #${i + 1} (${clienteNombre}): la deuda del momento solo aplica en cobros de ruta.`);
+    if (esSoloCobro && !cleanStr(e.idCliente, 50)) throw new Error(`Entrega #${i + 1} (${clienteNombre}): en un cobro de ruta elige un cliente registrado de la lista.`);
     if (dmIn && esSoloCobro && idDeudaCobro) throw new Error(`Entrega #${i + 1} (${clienteNombre}): elige una deuda registrada o marca la deuda del momento, no ambas.`);
+    if (pvLinkIn && !esSoloCobro) throw new Error(`Entrega #${i + 1} (${clienteNombre}): la cuota PRE VENTAS solo aplica en cobros de ruta.`);
+    if (pvLinkIn && esSoloCobro && (idDeudaCobro || dmIn)) throw new Error(`Entrega #${i + 1} (${clienteNombre}): elige una deuda registrada, una cuota PRE VENTAS o la deuda del momento; no ambas.`);
     if (dmIn && esSoloCobro && !(montoMomento > 0)) throw new Error(`Entrega #${i + 1} (${clienteNombre}): ingresa el monto de la deuda recordada (mayor que cero).`);
 
     if (!idCliente) {
@@ -940,9 +961,10 @@ export async function adminCreateRuta(params) {
     }
 
     if (esSoloCobro && idDeudaCobro) await validarDeudaCobro(() => pool.request(), idDeudaCobro, idCliente);
+    const pvInfo = pvLinkIn ? await resolverCobroPreventa(() => pool.request(), pool, user, pvLinkIn, idCliente) : null;
     if (esSoloCobro && !dmIn) {
-      const soloKey = `${idCliente}|${idDeudaCobro || 'TODAS'}`;
-      if (soloKeysRuta.has(soloKey)) throw new Error(`Entrega #${i + 1} (${clienteNombre}): ya agregaste una cobranza para este cliente${idDeudaCobro ? ' y esta deuda' : ' (todas sus deudas)'} en esta ruta.`);
+      const soloKey = `${idCliente}|${pvInfo ? pvInfo.encoded : (idDeudaCobro || 'TODAS')}`;
+      if (soloKeysRuta.has(soloKey)) throw new Error(`Entrega #${i + 1} (${clienteNombre}): ya agregaste un cobro para este cliente${(idDeudaCobro || pvInfo) ? ' y esta deuda' : ' (todas sus deudas)'} en esta ruta.`);
       soloKeysRuta.add(soloKey);
     }
 
@@ -951,8 +973,8 @@ export async function adminCreateRuta(params) {
       rowNum: i + 1,
       direccion,
       zona: cleanStr(e.zona, 150),
-      clienteNombre, idCliente, totB, monto, vend, obs,
-      esSoloCobro, idDeudaCobro,
+      clienteNombre, idCliente, totB, monto, vend, obs: pvInfo ? `${obs ? obs + ' · ' : ''}Cuota PRE VENTAS ${pvInfo.codigo} #${pvInfo.numCuota}` : obs,
+      esSoloCobro, idDeudaCobro: pvInfo ? pvInfo.encoded : idDeudaCobro,
       deudaMomentoMonto: montoMomento, deudaMomentoConcepto: cleanStr(dmIn?.concepto, 300),
       agregadosJson: esSoloCobro ? null : ((ag.items.length || ag.base) ? JSON.stringify({ base: { bultos: totals.baseBultos, monto: totals.baseMonto }, items: totals.items }) : null)
     });
@@ -980,7 +1002,7 @@ export async function adminCreateRuta(params) {
       if (e.esSoloCobro && e.deudaMomentoMonto > 0) {
         const vencD = new Date(fecha + 'T12:00:00Z'); vencD.setUTCDate(vencD.getUTCDate() + 7);
         const vencISO = vencD.toISOString().slice(0, 10);
-        const obsDeudaD = 'Deuda del momento registrada al crear la cobranza en la ruta' + (e.deudaMomentoConcepto ? ': ' + e.deudaMomentoConcepto : '');
+        const obsDeudaD = 'Deuda del momento registrada al crear el cobro en la ruta' + (e.deudaMomentoConcepto ? ': ' + e.deudaMomentoConcepto : '');
         const vendDeudaD = await resolverVendedorParaDeuda(() => new sql.Request(tx), e.vend, e.idCliente);
         e.idDeudaCobro = await crearDeudaTx(tx, { idCliente: e.idCliente, clienteNombre: e.clienteNombre, monto: e.deudaMomentoMonto, vencimiento: vencISO, fechaOrigen: fecha, idRutaOrigen: idRuta, idEntregaOrigen: e.idEntrega, observacion: obsDeudaD, creadoPor: user.nombre || user.id, idVendedor: vendDeudaD.idVendedor, vendedor: vendDeudaD.vendedor });
         await registrarMovimientoTx(tx, { tipo: 'DEUDA_MANUAL', idCliente: e.idCliente, clienteNombre: e.clienteNombre, idRuta, idEntrega: e.idEntrega, idDeuda: e.idDeudaCobro, montoAplicado: e.deudaMomentoMonto, efectivo: 0, yape: 0, transferencia: 0, resultado: 'DEUDA_REGISTRADA', vencimientoNuevo: vencISO, usuario: user.nombre || user.id, observacion: obsDeudaD });
@@ -1032,7 +1054,7 @@ export async function adminCreateRuta(params) {
       await rqAv.query('INSERT INTO dbo.CARGA_AUTOVENTA (ID_CARGA,ID_RUTA,PRODUCTO,CANTIDAD,PRECIO_UNITARIO,CANTIDAD_VENDIDA) VALUES (@idCarga,@idRuta,@producto,@cantidad,@precio,0)');
     }
 
-    await registrarMovimientoTx(tx, { tipo: 'RUTA_CREADA', idCliente: null, clienteNombre: '', idRuta, idEntrega: '', idDeuda: '', montoAplicado: round2(prepared.reduce((a, e) => a + toNum(e.monto), 0)), efectivo: 0, yape: 0, transferencia: 0, resultado: 'RUTA_CREADA', vencimientoNuevo: '', usuario: user.nombre || user.id, observacion: `Ruta creada para ${conductorFinal}: ${prepared.filter(x => !x.esSoloCobro).length} pedido(s)${prepared.some(x => x.esSoloCobro) ? ` · ${prepared.filter(x => x.esSoloCobro).length} cobranza(s)` : ""}` + (avItems.filter(x => cleanStr(x?.producto, 200)).length ? ` · Autoventa: ${avItems.filter(x => cleanStr(x?.producto, 200)).length} producto(s)` : '') });
+    await registrarMovimientoTx(tx, { tipo: 'RUTA_CREADA', idCliente: null, clienteNombre: '', idRuta, idEntrega: '', idDeuda: '', montoAplicado: round2(prepared.reduce((a, e) => a + toNum(e.monto), 0)), efectivo: 0, yape: 0, transferencia: 0, resultado: 'RUTA_CREADA', vencimientoNuevo: '', usuario: user.nombre || user.id, observacion: `Ruta creada para ${conductorFinal}: ${prepared.filter(x => !x.esSoloCobro).length} pedido(s)${prepared.some(x => x.esSoloCobro) ? ` · ${prepared.filter(x => x.esSoloCobro).length} cobro(s)` : ""}` + (avItems.filter(x => cleanStr(x?.producto, 200)).length ? ` · Autoventa: ${avItems.filter(x => cleanStr(x?.producto, 200)).length} producto(s)` : '') });
 
     await tx.commit();
     return { ok: true, idRuta, totalEntregas: prepared.length, warning: rutaWarning };
@@ -1143,14 +1165,19 @@ export async function adminAddEntrega(params) {
     }
   }
 
-  if (esSoloCobro && !cleanStr(e.idCliente, 50)) throw new Error('En una cobranza elige un cliente registrado de la lista.');
+  if (esSoloCobro && !cleanStr(e.idCliente, 50)) throw new Error('En un cobro de ruta elige un cliente registrado de la lista.');
   if (esSoloCobro && idDeudaCobro) await validarDeudaCobro(() => pool.request(), idDeudaCobro, idCliente);
-  if (esSoloCobro && idDeudaCobro) {
+  const pvLinkInAdd = (e.cobroPreventa && typeof e.cobroPreventa === 'object') ? e.cobroPreventa : null;
+  if (pvLinkInAdd && !esSoloCobro) throw new Error('La cuota PRE VENTAS solo aplica en cobros de ruta.');
+  if (pvLinkInAdd && idDeudaCobro) throw new Error('Elige una deuda registrada, una cuota PRE VENTAS o la deuda del momento; no ambas.');
+  const pvInfoAdd = pvLinkInAdd ? await resolverCobroPreventa(() => pool.request(), pool, user, pvLinkInAdd, idCliente) : null;
+  const linkCobroAdd = pvInfoAdd ? pvInfoAdd.encoded : idDeudaCobro;
+  if (esSoloCobro && linkCobroAdd) {
     const hasSoloDup = (await pool.request().query("SELECT COL_LENGTH('dbo.ENTREGAS','ES_SOLO_COBRO') AS c")).recordset[0]?.c != null;
     if (hasSoloDup) {
-      const dupC = await pool.request().input('idRuta', sql.NVarChar(100), idRuta).input('idCliente', sql.NVarChar(50), idCliente).input('idDeudaCobro', sql.NVarChar(100), idDeudaCobro)
+      const dupC = await pool.request().input('idRuta', sql.NVarChar(100), idRuta).input('idCliente', sql.NVarChar(50), idCliente).input('idDeudaCobro', sql.NVarChar(100), linkCobroAdd)
         .query("SELECT TOP 1 ID_ENTREGA FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta AND ISNULL(ES_SOLO_COBRO,0)=1 AND ID_CLIENTE=@idCliente AND ISNULL(ID_DEUDA_COBRO,'')=@idDeudaCobro");
-      if (dupC.recordset[0]) throw new Error('Esta ruta ya tiene una cobranza para cobrar esa misma deuda de este cliente.');
+      if (dupC.recordset[0]) throw new Error('Esta ruta ya tiene un cobro para cobrar esa misma deuda de este cliente.');
     }
   }
 
@@ -1168,9 +1195,10 @@ export async function adminAddEntrega(params) {
   const montoMomento = dmIn ? round2(toNum(dmIn.monto)) : 0;
   let idDeudaMomento = null;
   let obsFinal = obs;
+  if (pvInfoAdd) obsFinal = (obsFinal ? obsFinal + ' · ' : '') + `Cuota PRE VENTAS ${pvInfoAdd.codigo} #${pvInfoAdd.numCuota}`;
   if (dmIn && (montoMomento > 0 || dmIn.monto !== undefined)) {
     if (!esSoloCobro) throw new Error('La deuda del momento solo aplica en pedidos solo cobro.');
-    if (idDeudaCobro) throw new Error('Elige una deuda registrada o marca la deuda del momento, no ambas.');
+    if (idDeudaCobro || pvInfoAdd) throw new Error('Elige una deuda registrada, una cuota PRE VENTAS o la deuda del momento; no ambas.');
     if (!(montoMomento > 0)) throw new Error('Ingresa el monto de la deuda recordada (mayor que cero).');
     if (!idCliente) throw new Error('Selecciona primero el cliente para registrar la deuda del momento.');
     if (!idDeudaCobro) {
@@ -1191,7 +1219,7 @@ export async function adminAddEntrega(params) {
       obsFinal = (obs ? obs + ' · ' : '') + `Deuda del momento ${idDeudaMomento} S/ ${montoMomento.toFixed(2)}`;
     }
   }
-  const idDeudaCobroFinal = idDeudaCobro || idDeudaMomento;
+  const idDeudaCobroFinal = idDeudaCobro || (pvInfoAdd ? pvInfoAdd.encoded : null) || idDeudaMomento;
   const hasZonaEnt = (await pool.request().query("SELECT COL_LENGTH('dbo.ENTREGAS','ZONA') AS c")).recordset[0]?.c != null;
   const hasSoloEnt = (await pool.request().query("SELECT COL_LENGTH('dbo.ENTREGAS','ES_SOLO_COBRO') AS c")).recordset[0]?.c != null;
   const rq = pool.request()
@@ -1219,7 +1247,7 @@ export async function adminAddEntrega(params) {
        VALUES (@idEntrega,@idRuta,@rowNum,@direccion,@cliente,@idCliente,@totB,@totMont,@montoCobrar,@vend,@obs,@agregados,@estado${valsSoloAdd})`);
   await pool.request().input('idRuta', sql.NVarChar(100), idRuta)
     .query('UPDATE dbo.INDICE_RUTAS SET TOTAL_ENTREGAS=(SELECT COUNT(*) FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta), ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA=@idRuta');
-  await logMovSuelto(pool, user, { tipo: 'PEDIDO_AGREGADO', idCliente: idCliente || null, clienteNombre: clienteNombre || '', idRuta, idEntrega, montoAplicado: round2(toNum(monto)), resultado: 'PEDIDO_AGREGADO', observacion: `Pedido agregado a ruta ${idRuta}: ${clienteNombre || ''} · ${round2(toNum(totB))} bultos · S/ ${round2(toNum(monto)).toFixed(2)}` });
+  await logMovSuelto(pool, user, { tipo: 'PEDIDO_AGREGADO', idCliente: idCliente || null, clienteNombre: clienteNombre || '', idRuta, idEntrega, montoAplicado: round2(toNum(monto)), resultado: 'PEDIDO_AGREGADO', observacion: esSoloCobro ? `Cobro agregado a ruta ${idRuta}: ${clienteNombre || ''}${idDeudaCobroFinal ? ' · ' + idDeudaCobroFinal : ' · solo cobro'}` : `Pedido agregado a ruta ${idRuta}: ${clienteNombre || ''} · ${round2(toNum(totB))} bultos · S/ ${round2(toNum(monto)).toFixed(2)}` });
   return { ok: true, idRuta, idEntrega, idDeudaCobro: idDeudaCobroFinal, deudaMomento: idDeudaMomento ? montoMomento : 0 };
 }
 

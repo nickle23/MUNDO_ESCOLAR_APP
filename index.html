@@ -608,11 +608,11 @@
             <div class="form-section-head">
               <div style="flex:1;min-width:220px">
                 <div class="form-section-title" style="margin:0">Pedidos de la ruta</div>
-                <p class="muted small" style="margin:2px 0 0">Busca clientes registrados, agrega pedidos, agrega cobranzas (visita solo para cobrar una deuda) o crea un cliente rápido.</p>
+                <p class="muted small" style="margin:2px 0 0">Busca clientes registrados, agrega pedidos, agrega cobros (visita solo para cobrar una deuda) o crea un cliente rápido.</p>
               </div>
               <div class="item-actions" style="margin-top:0">
                 <button id="btn-admin-add-entrega" class="btn btn-light" type="button">+ Agregar pedido</button>
-                <button id="btn-admin-add-cobranza" class="btn btn-light" type="button">+ Agregar cobranza</button>
+                <button id="btn-admin-add-cobranza" class="btn btn-light" type="button">+ Agregar cobro</button>
                 <button id="btn-admin-show-quick-client" class="btn btn-light" type="button">+ Cliente rápido</button>
                 <button id="btn-admin-show-quick-vend" class="btn btn-light" type="button">+ Vendedor rápido</button>
               </div>
@@ -652,7 +652,7 @@
           <div class="form-actions">
             <div class="actions-left">
               <button class="btn btn-primary" type="button" id="btn-admin-add-entrega-b">+ Agregar pedido</button>
-              <button class="btn btn-light" type="button" id="btn-admin-add-cobranza-b">+ Agregar cobranza</button>
+              <button class="btn btn-light" type="button" id="btn-admin-add-cobranza-b">+ Agregar cobro</button>
               <button class="btn btn-light" type="button" id="btn-admin-show-quick-client-b">+ Cliente rápido</button>
             </div>
             <button class="btn btn-light" type="button" id="btn-admin-clear-ruta">Limpiar</button>
@@ -756,7 +756,7 @@
 
               <div class="card" id="cobro-deuda-card">
                 <h3 id="cobro-title">Cobro de deudas anteriores</h3>
-                <p class="muted small" id="cobro-subtitle">Ingresa el pago (Efectivo/Yape/Transferencia). La app lo reparte automáticamente a las deudas más antiguas; si quieres, ajusta el monto de una deuda.</p>
+                <p class="muted small" id="cobro-subtitle">Ingresa el pago (Efectivo/Yape/Transferencia). La app lo reparte automáticamente a las deudas más antiguas; si quieres, ajusta el monto de una deuda o de una cuota PRE VENTAS.</p>
                 <div id="cobro-no-deudas" class="debt-alert ok hidden">CLIENTE NO REGISTRA DEUDAS PENDIENTES</div>
                 <div id="cobro-deuda-body">
                   <div id="cobro-deudas-list" class="muted">Sin deudas pendientes.</div>
@@ -773,6 +773,11 @@
                       <label for="cd-transferencia">Transferencia (S/)</label>
                       <input id="cd-transferencia" type="number" step="0.01" min="0" inputmode="decimal" />
                     </div>
+                  </div>
+                  <div id="cobro-pv-block" class="mt hidden">
+                    <h4 style="margin:0 0 4px">Cuotas PRE VENTAS por cobrar</h4>
+                    <p class="muted small" style="margin:0 0 6px">Cuotas vigentes del cliente en PRE VENTAS. El mismo pago de arriba se reparte aquí también (primero las deudas de pedidos, luego las cuotas más antiguas).</p>
+                    <div id="cobro-pv-detail-list" class="list"></div>
                   </div>
                   <div class="mt">
                     <label for="cd-sindeuda-monto">Cobrar monto <strong>sin deuda registrada</strong> (S/)</label>

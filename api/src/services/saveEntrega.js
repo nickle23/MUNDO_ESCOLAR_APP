@@ -2,6 +2,7 @@ import { getPool, sql } from '../db.js';
 import { requireAuth } from './auth.js';
 import { toNum, round2, norm, toDateStr, todayISO, parseAgregados, calcAgregadosTotals } from '../utils.js';
 import { aplicarAbonosDeudaTx, registrarMovimientoTx, actualizarSaldoClienteTx } from './debts.js';
+import { registrarPagoPreventaTx, auditarPreventa } from './preventas.js';
 
 // Medios con los que se puede entregar el vuelto (todos los metodos de pago del sistema + oficina).
 // REPARTIDOR_EFECTIVO es el valor legado y se conserva para leer datos antiguos.
@@ -191,12 +192,25 @@ export async function saveEntrega(payload) {
   const montoSinDeuda = esNoEntrega ? 0 : round2(toNum(sinDeudaIn.monto));
   if (montoSinDeuda < 0 || montoSinDeuda > 1000000) throw new Error('Monto de cobro sin deuda inválido.');
   const totalCobroConSinDeuda = round2(totalCobroSel + montoSinDeuda);
-  if (totalCobroConSinDeuda > 0 && !user.puedeCobrarDeudas && Number(route?.COBROS_TEMPORALES_ACTIVOS || 0) !== 1) throw new Error('No tienes autorización para cobrar deudas. Solicita autorización al administrador.');
-  if (totalCobroConSinDeuda > 0 && Math.abs(totalCobroMet - totalCobroConSinDeuda) > 0.011) throw new Error('El desglose del cobro de deudas no coincide con el total abonado.');
+  // Cobro de cuotas PRE VENTAS en la misma visita: comparte el mismo desglose (efectivo/Yape/transferencia) que las deudas de pedidos
+  const pvPagosIn = esNoEntrega ? [] : (Array.isArray(payload.cobroPreventaPagos) ? payload.cobroPreventaPagos : []).map(p => ({ idPreventa: String(p?.idPreventa || '').trim().slice(0, 50), idCuota: String(p?.idCuota || '').trim().slice(0, 50), monto: round2(toNum(p?.monto)) })).filter(p => p.idPreventa && p.idCuota && p.monto > 0);
+  const totalPv = round2(pvPagosIn.reduce((a, p) => a + p.monto, 0));
+  const totalCobroTodo = round2(totalCobroConSinDeuda + totalPv);
+  if (totalCobroTodo > 0 && !user.puedeCobrarDeudas && Number(route?.COBROS_TEMPORALES_ACTIVOS || 0) !== 1) throw new Error('No tienes autorización para cobrar deudas. Solicita autorización al administrador.');
+  if (totalCobroTodo > 0 && Math.abs(totalCobroMet - totalCobroTodo) > 0.011) throw new Error('El desglose del cobro de deudas no coincide con el total abonado (incluye cuotas PRE VENTAS).');
+  // Reparto FIFO del desglose: primero las deudas de pedidos, el resto va a las cuotas PRE VENTAS
+  const parteMetodos = (poolMet, montoPrimero) => {
+    let resto = round2(montoPrimero);
+    const toma = (disp) => { const v = round2(Math.min(Math.max(0, round2(toNum(disp))), resto)); resto = round2(resto - v); return v; };
+    const ef = toma(poolMet.efectivo), ya = toma(poolMet.yape), tr = toma(poolMet.transferencia);
+    return { primero: { efectivo: ef, yape: ya, transferencia: tr }, restoPool: { efectivo: round2(toNum(poolMet.efectivo) - ef), yape: round2(toNum(poolMet.yape) - ya), transferencia: round2(toNum(poolMet.transferencia) - tr) } };
+  };
+  const metSplit = parteMetodos({ efectivo: cobroEf, yape: cobroYa, transferencia: cobroTr }, totalCobroConSinDeuda);
+  const metRuta = metSplit.primero;
   // Lo ya cobrado en esta entrega se conserva y lo nuevo se SUMA: re-guardar nunca borra ni duplica el cobro registrado
   const prevCobro = round2(toNum(ent.COBRO_DEUDA_ANTERIOR));
   const prevCde = round2(toNum(ent.COBRO_DEUDA_EFECTIVO)), prevCdy = round2(toNum(ent.COBRO_DEUDA_YAPE)), prevCdt = round2(toNum(ent.COBRO_DEUDA_TRANSFERENCIA));
-  const cdaFinal = round2(prevCobro + totalCobroConSinDeuda);
+  const cdaFinal = round2(prevCobro + totalCobroTodo);
   const cdeFinal = round2(prevCde + cobroEf), cdyFinal = round2(prevCdy + cobroYa), cdtFinal = round2(prevCdt + cobroTr);
 
   const tx = new sql.Transaction(pool);
@@ -213,17 +227,58 @@ export async function saveEntrega(payload) {
       cobrosEfectivos.push({ idDeuda: idSinDeuda, monto: montoSinDeuda });
     }
     if (cobrosEfectivos.length && idCliente) {
-      detalleCobro = await aplicarAbonosDeudaTx(tx, idCliente, clienteNombre, cobrosEfectivos, { efectivo:cobroEf,yape:cobroYa,transferencia:cobroTr }, {
+      detalleCobro = await aplicarAbonosDeudaTx(tx, idCliente, clienteNombre, cobrosEfectivos, { efectivo: metRuta.efectivo, yape: metRuta.yape, transferencia: metRuta.transferencia }, {
         idRuta, idEntrega, usuario: user.nombre || user.id
       });
     }
+    // Cobro de cuotas PRE VENTAS en la visita: pago(s) en PAGOS_PREVENTA (uno por medio) + movimiento COBRO_DEUDA, todo en esta transacción
+    const detallePv = [];
+    const pvRestantePorCuota = new Map();
+    const pvParaAuditar = [];
+    if (pvPagosIn.length && idCliente) {
+      const porCuota = new Map();
+      for (const p of pvPagosIn) { const k = p.idPreventa + '|' + p.idCuota; porCuota.set(k, round2((porCuota.get(k) || 0) + p.monto)); }
+      let poolPv = { ...metSplit.restoPool };
+      const fechaPagoPv = toDateStr(route.FECHA) || todayISO();
+      for (const [k, montoCuota] of porCuota) {
+        const [idPvPreventa, idCuotaPv] = k.split('|');
+        const cr = await new sql.Request(tx).input('idCuota', sql.NVarChar(50), idCuotaPv).input('idPv', sql.NVarChar(50), idPvPreventa).input('idCli', sql.NVarChar(50), idCliente)
+          .query(`SELECT TOP 1 c.NUM_CUOTA, c.MONTO_PROGRAMADO, pv.CODIGO, pv.ESTADO, ISNULL((SELECT SUM(p.IMPORTE) FROM dbo.PAGOS_PREVENTA p WHERE p.ID_CUOTA=c.ID_CUOTA AND p.ESTADO='ACTIVO'),0) AS PAGADO
+                  FROM dbo.CRONOGRAMA_PREVENTA c INNER JOIN dbo.PREVENTAS pv ON pv.ID_PREVENTA=c.ID_PREVENTA
+                  WHERE c.ID_CUOTA=@idCuota AND c.ID_PREVENTA=@idPv AND c.ID_CLIENTE=@idCli`);
+        const crow = cr.recordset[0];
+        if (!crow) throw new Error('Una cuota PRE VENTAS indicada no existe o no pertenece a este cliente.');
+        if (['FINALIZADA', 'CERRADA'].includes(String(crow.ESTADO || '').toUpperCase())) throw new Error(`La preventa ${crow.CODIGO || ''} está ${String(crow.ESTADO).toUpperCase()}: solo se puede consultar.`);
+        const saldoCuota = round2(toNum(crow.MONTO_PROGRAMADO) - toNum(crow.PAGADO));
+        if (montoCuota > saldoCuota + 0.011) throw new Error(`El cobro de la cuota PRE VENTAS #${crow.NUM_CUOTA} (S/ ${montoCuota.toFixed(2)}) supera su saldo (S/ ${saldoCuota.toFixed(2)}).`);
+        let restoCuota = montoCuota;
+        const tramos = [];
+        for (const [metodo, campo] of [['EFECTIVO', 'efectivo'], ['YAPE', 'yape'], ['TRANSFERENCIA', 'transferencia']]) {
+          const disp = round2(poolPv[campo] || 0);
+          if (!(disp > 0) || restoCuota <= 0.009) continue;
+          const tramo = round2(Math.min(disp, restoCuota));
+          tramos.push({ metodo, campo, monto: tramo });
+          poolPv[campo] = round2(disp - tramo);
+          restoCuota = round2(restoCuota - tramo);
+        }
+        if (restoCuota > 0.011) throw new Error('El desglose del cobro de deudas no alcanza para cubrir la cuota PRE VENTAS.');
+        for (const t of tramos) {
+          await registrarPagoPreventaTx(tx, { idPreventa: idPvPreventa, idCuota: idCuotaPv, idCliente, monto: t.monto, metodo: t.metodo, fechaPago: fechaPagoPv, observacion: `Cobro en visita de ruta ${idRuta}${ent.ES_SOLO_COBRO ? ' (solo cobro)' : ''}`, registradoPor: user.nombre || user.id });
+          await registrarMovimientoTx(tx, { tipo: 'COBRO_DEUDA', idCliente, clienteNombre, idRuta, idEntrega, idDeuda: `PV|${idPvPreventa}|${idCuotaPv}`, montoAplicado: t.monto, efectivo: t.campo === 'efectivo' ? t.monto : 0, yape: t.campo === 'yape' ? t.monto : 0, transferencia: t.campo === 'transferencia' ? t.monto : 0, resultado: 'COBRO_CUOTA_PREVENTA', vencimientoNuevo: '', usuario: user.nombre || user.id, observacion: `Cobro cuota PRE VENTAS ${crow.CODIGO || idPvPreventa} #${crow.NUM_CUOTA} en visita de ruta ${idRuta} · ${t.metodo}` });
+        }
+        const restante = round2(saldoCuota - montoCuota);
+        pvRestantePorCuota.set(idCuotaPv, restante);
+        detallePv.push({ tipo: 'PREVENTA', idPreventa: idPvPreventa, idCuota: idCuotaPv, numCuota: Number(crow.NUM_CUOTA || 0), monto: montoCuota, saldoRestante: restante });
+        pvParaAuditar.push({ idPreventa: idPvPreventa, numCuota: Number(crow.NUM_CUOTA || 0), monto: montoCuota, restante });
+      }
+    }
     // El detalle de cobros se ACUMULA: el historial previo de la entrega nunca se pierde al re-guardar
     let detalleFinal = ent.DETALLE_COBRO_DEUDA || null;
-    if (detalleCobro.length) {
+    if (detalleCobro.length || detallePv.length) {
       let prevDet = [];
       try { prevDet = JSON.parse(ent.DETALLE_COBRO_DEUDA || '[]'); } catch (e) { prevDet = []; }
       if (!Array.isArray(prevDet)) prevDet = [];
-      detalleFinal = JSON.stringify([...prevDet, ...detalleCobro]);
+      detalleFinal = JSON.stringify([...prevDet, ...detalleCobro, ...detallePv]);
     }
 
     let idDeudaGenerada = String(ent.ID_DEUDA_GENERADA || '').trim();
@@ -276,7 +331,19 @@ export async function saveEntrega(payload) {
     if (esNoEntrega) estadoEntrega = estadoEntrada;
     else if (ent.ES_SOLO_COBRO) {
       const idEsp = String(ent.ID_DEUDA_COBRO || '').trim();
-      const saldada = detalleCobro.length > 0 && (idEsp ? detalleCobro.some(d => String(d.idDeuda) === idEsp && d.saldoRestante <= 0.009) : detalleCobro.every(d => d.saldoRestante <= 0.009));
+      let saldada = false;
+      if (idEsp.startsWith('PV|')) {
+        const idCuotaEsp = idEsp.split('|')[2] || '';
+        if (pvRestantePorCuota.has(idCuotaEsp)) saldada = pvRestantePorCuota.get(idCuotaEsp) <= 0.009;
+        else {
+          const cr2 = await new sql.Request(tx).input('idCuota', sql.NVarChar(50), idCuotaEsp)
+            .query("SELECT TOP 1 c.MONTO_PROGRAMADO, ISNULL((SELECT SUM(p.IMPORTE) FROM dbo.PAGOS_PREVENTA p WHERE p.ID_CUOTA=c.ID_CUOTA AND p.ESTADO='ACTIVO'),0) AS PAGADO FROM dbo.CRONOGRAMA_PREVENTA c WHERE c.ID_CUOTA=@idCuota");
+          const r2 = cr2.recordset[0];
+          saldada = !!r2 && round2(toNum(r2.MONTO_PROGRAMADO) - toNum(r2.PAGADO)) <= 0.009;
+        }
+      } else {
+        saldada = detalleCobro.length > 0 && (idEsp ? detalleCobro.some(d => String(d.idDeuda) === idEsp && d.saldoRestante <= 0.009) : detalleCobro.every(d => d.saldoRestante <= 0.009));
+      }
       estadoEntrega = saldada ? 'PAGADO' : 'SOLO_COBRO';
     }
     else if (generaDeuda) {
@@ -339,7 +406,11 @@ export async function saveEntrega(payload) {
 
     await tx.commit();
 
-    return { ok: true, entrega: { idEntrega, totalPagadoHoy, saldoEntregaHoy: saldoEntrega, deudaGeneradaHoy: montoDeudaNueva, venceDeuda: vencimientoNuevo, estadoEntrega, idDeudaGenerada, cobroDeudaAnterior: cdaFinal, fechaReprogramacion: fechaReprog || null, montoCobrar, ajusteMonto, ajusteTipo: ajusteTipoOut, ajusteMotivo }, reprogramacion };
+    for (const pa of pvParaAuditar) {
+      await auditarPreventa(pool, user, pa.idPreventa, 'PAGO_REGISTRADO', `Pago S/ ${pa.monto.toFixed(2)} (cobro en visita de ruta ${idRuta}) cuota #${pa.numCuota} de ${idCliente}. Saldo restante: S/ ${pa.restante.toFixed(2)}`, null, { importe: pa.monto, ruta: idRuta, idEntrega, saldoRestante: pa.restante });
+    }
+
+    return { ok: true, entrega: { idEntrega, totalPagadoHoy, saldoEntregaHoy: saldoEntrega, deudaGeneradaHoy: montoDeudaNueva, venceDeuda: vencimientoNuevo, estadoEntrega, idDeudaGenerada, cobroDeudaAnterior: cdaFinal, cobroPreventaTotal: totalPv, fechaReprogramacion: fechaReprog || null, montoCobrar, ajusteMonto, ajusteTipo: ajusteTipoOut, ajusteMotivo }, reprogramacion };
   } catch (e) {
     try { await tx.rollback(); } catch (_) { /* la transacción ya pudo haberse cerrado */ }
     throw e;
