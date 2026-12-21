@@ -50,8 +50,8 @@ function cleanStr(v, max = 200) { return String(v ?? '').trim().slice(0, max); }
 // (rellenado desde la pantalla) y se actualiza despues; nunca se guarda vacio.
 function validarDniObligatorio(v) {
   const dni = cleanStr(v, 15);
-  if (!dni) throw new Error('El DNI es obligatorio (8 dígitos). Si aún no lo tienes, usa 00000000 y actualízalo después.');
-  if (!/^\d{8}$/.test(dni)) throw new Error('El DNI debe tener exactamente 8 dígitos (si aún no lo tienes, usa 00000000).');
+  if (!dni) throw new Error('El DNI/RUC es obligatorio. Si aún no lo tienes, usa 00000000 y actualízalo después.');
+  if (!/^\d{8}$|^\d{11}$/.test(dni)) throw new Error('El DNI/RUC debe tener 8 dígitos (DNI) u 11 (RUC); si aún no lo tienes, usa 00000000.');
   return dni;
 }
 function fmtFechaISO(v) {

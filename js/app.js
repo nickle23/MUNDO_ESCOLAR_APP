@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v213";
+  const APP_VERSION = "v214";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -44,7 +44,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     if (!vendedores.length) { try { const vr = await API.adminListVendedores({ pin: state.session.pin }); vendedores = vr?.vendedores || []; state.admin.vendedores = vendedores; } catch (e) {} }
     const sel = qs("#" + selId); if (!sel) return;
     const cur = actual || sel.value || "";
-    sel.innerHTML = '<option value="">Selecciona vendedor…</option>' + vendedores.filter(v => v.activo !== false).map(v => `<option value="${esc(v.idVendedor)}">${esc(v.nombre)}${v.dni ? " · DNI " + esc(v.dni) : ""}</option>`).join("");
+    sel.innerHTML = '<option value="">Selecciona vendedor…</option>' + vendedores.filter(v => v.activo !== false).map(v => `<option value="${esc(v.idVendedor)}">${esc(v.nombre)}${v.dni ? " · DNI/RUC " + esc(v.dni) : ""}</option>`).join("");
     if (cur) sel.value = cur;
   }
 
@@ -53,7 +53,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     const el = qs("#" + id);
     let v = (el?.value || "").trim();
     if (!v && el) { v = "00000000"; el.value = v; }
-    if (!/^\d{8}$/.test(v)) throw new Error("El DNI debe tener 8 dígitos. Si aún no lo tienes, pulsa Sin DNI para usar 00000000 y actualízalo después.");
+    if (!/^\d{8}$|^\d{11}$/.test(v)) throw new Error("El DNI/RUC debe tener 8 dígitos (DNI) u 11 (RUC). Si aún no lo tienes, pulsa Sin DNI para usar 00000000 y actualízalo después.");
     return v;
   }
 
@@ -2012,7 +2012,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
   function closeModal() { hideLayer("app-modal"); }
 
   const FORM_PANES = {
-    cliente: { pane: "#form-pane-cliente", title: "Nuevo cliente", sub: "El nombre y el DNI son obligatorios. Puedes añadir teléfonos y direcciones.", focus: "#adm-c-nombre" },
+    cliente: { pane: "#form-pane-cliente", title: "Nuevo cliente", sub: "El nombre y el DNI/RUC son obligatorios. Puedes añadir teléfonos y direcciones.", focus: "#adm-c-nombre" },
     usuario: { pane: "#form-pane-usuario", title: "Nuevo usuario", sub: "Define el PIN y el rol. El nombre de hoja es el que verá el repartidor.", focus: "#adm-u-nombre" },
     vendedor: { pane: "#form-pane-vendedor", title: "Nuevo vendedor", sub: "Registra los datos del vendedor una sola vez.", focus: "#adm-v-nombre" },
     empleado: { pane: "#form-pane-empleado", title: "Nuevo empleado", sub: "Registra al empleado con su jornada y horario programado.", focus: "#adm-e-nombre" },
@@ -2884,7 +2884,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         const geoTxt = (u.sesionLatitud != null && u.sesionLongitud != null)
           ? `<div class="item-addr"><a href="https://www.google.com/maps?q=${encodeURIComponent(u.sesionLatitud + "," + u.sesionLongitud)}" target="_blank" rel="noopener">Ver ubicación</a>${u.sesionUbicacionEn ? ` · ${esc(fmtFechaLocal(u.sesionUbicacionEn))}` : ""}${u.sesionPrecisionM ? ` · ±${esc(Math.round(u.sesionPrecisionM))} m` : ""}</div>`
           : "";
-        return `<div class="item"><div class="item-head"><div><div class="item-name">${esc(u.nombre)} (${esc(u.rol)})${esYo ? " · Tú" : ""}${u.esAdminMaestro ? ' <span class="badge st-REPROGRAMADO">ADMIN MAESTRO</span>' : ""}</div><div class="item-addr">ID: ${esc(u.idUsuario)} · DNI: ${esc(u.dni || "pendiente")} · PIN: ${esc(u.pin)} · ${u.activo?"Activo":"Inactivo"} ${u.puedeCobrarDeudas?"· Cobra deudas":""}</div>${sesTxt}${geoTxt}</div><div class="item-actions">${u.esAdminMaestro && !esYo ? "" : `<button class="btn btn-light btn-small" data-edit-user="${esc(u.idUsuario)}">Editar</button>`}${u.sesionActiva && !esYo && !u.esAdminMaestro ? `<button class="btn btn-danger btn-small" data-kick-user="${esc(u.idUsuario)}">Desconectar</button>` : ""}${!esYo && !u.esAdminMaestro ? `<button class="btn btn-light btn-small" data-toggle-user="${esc(u.idUsuario)}">${u.activo ? "Desactivar" : "Activar"}</button>` : ""}${!esYo && !u.esAdminMaestro && (state.session?.usuario?.esAdminMaestro || String(u.rol || "").toUpperCase() !== "ADMIN") ? `<button class="btn btn-danger btn-small" data-del-user="${esc(u.idUsuario)}">Eliminar</button>` : ""}</div></div></div>`;
+        return `<div class="item"><div class="item-head"><div><div class="item-name">${esc(u.nombre)} (${esc(u.rol)})${esYo ? " · Tú" : ""}${u.esAdminMaestro ? ' <span class="badge st-REPROGRAMADO">ADMIN MAESTRO</span>' : ""}</div><div class="item-addr">ID: ${esc(u.idUsuario)} · DNI/RUC: ${esc(u.dni || "pendiente")} · PIN: ${esc(u.pin)} · ${u.activo?"Activo":"Inactivo"} ${u.puedeCobrarDeudas?"· Cobra deudas":""}</div>${sesTxt}${geoTxt}</div><div class="item-actions">${u.esAdminMaestro && !esYo ? "" : `<button class="btn btn-light btn-small" data-edit-user="${esc(u.idUsuario)}">Editar</button>`}${u.sesionActiva && !esYo && !u.esAdminMaestro ? `<button class="btn btn-danger btn-small" data-kick-user="${esc(u.idUsuario)}">Desconectar</button>` : ""}${!esYo && !u.esAdminMaestro ? `<button class="btn btn-light btn-small" data-toggle-user="${esc(u.idUsuario)}">${u.activo ? "Desactivar" : "Activar"}</button>` : ""}${!esYo && !u.esAdminMaestro && (state.session?.usuario?.esAdminMaestro || String(u.rol || "").toUpperCase() !== "ADMIN") ? `<button class="btn btn-danger btn-small" data-del-user="${esc(u.idUsuario)}">Eliminar</button>` : ""}</div></div></div>`;
       }).join("") || '<div class="empty card" style="margin:0">Sin usuarios.</div>';
       qsa("[data-edit-user]", box || document).forEach(b => b.addEventListener("click", () => {
         const u = users.find(x => String(x.idUsuario) === String(b.getAttribute("data-edit-user")));
@@ -3066,7 +3066,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         if (cur) sel.value = cur;
       }
       if (box) box.innerHTML = vendedores.map(v => `
-        <div class="item"><div class="item-head"><div><div class="item-name">${esc(v.nombre)}</div><div class="item-addr">ID: ${esc(v.idVendedor)} · DNI: ${esc(v.dni || "pendiente")} ${v.telefono?`· ${esc(v.telefono)}`:""} ${v.activo?"":"· INACTIVO"}</div></div><div class="item-actions"><button class="btn btn-light btn-small" data-edit-vend="${esc(v.idVendedor)}">Editar</button><button class="btn btn-danger btn-small" data-del-vend="${esc(v.idVendedor)}">Eliminar</button></div></div></div>`).join("") || '<div class="empty card" style="margin:0">Sin vendedores. Registra uno arriba.</div>';
+        <div class="item"><div class="item-head"><div><div class="item-name">${esc(v.nombre)}</div><div class="item-addr">ID: ${esc(v.idVendedor)} · DNI/RUC: ${esc(v.dni || "pendiente")} ${v.telefono?`· ${esc(v.telefono)}`:""} ${v.activo?"":"· INACTIVO"}</div></div><div class="item-actions"><button class="btn btn-light btn-small" data-edit-vend="${esc(v.idVendedor)}">Editar</button><button class="btn btn-danger btn-small" data-del-vend="${esc(v.idVendedor)}">Eliminar</button></div></div></div>`).join("") || '<div class="empty card" style="margin:0">Sin vendedores. Registra uno arriba.</div>';
       qsa("[data-del-vend]", box||document).forEach(b=>b.addEventListener("click", async ()=>{
         const id = b.getAttribute("data-del-vend");
         const v = vendedores.find(x=>String(x.idVendedor)===String(id)); if(!v) return;
@@ -3126,7 +3126,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     box.innerHTML = _asistEmpleados.map(e => `
       <div class="item">
         <div class="item-head"><div><div class="item-name">${esc(e.nombre)} ${e.activo ? "" : '<span class="muted small">(INACTIVO)</span>'}</div>
-        <div class="item-addr">ID: ${esc(e.idEmpleado)} · DNI: <strong>${esc(e.dni || "-")}</strong>${e.cargo ? ` · ${esc(e.cargo)}` : ""} · Jornada: <strong>${esc(e.jornada || "-")}</strong>${e.horasJornada ? ` · <strong>${esc(e.horasJornada)} h/día</strong>` : ""}${e.fechaIngreso ? ` · Ingreso: ${esc(fmtFechaCorta(e.fechaIngreso))}` : ""}${(e.horaEntradaProg || e.horaSalidaProg) ? ` · Programado: ${esc(e.horaEntradaProg || "--:--")} – ${esc(e.horaSalidaProg || "--:--")}` : ""}${e.direccion ? ` · ${esc(e.direccion)}` : ""}${e.telefono ? ` · Tel: ${esc(e.telefono)}` : ""}</div></div>
+        <div class="item-addr">ID: ${esc(e.idEmpleado)} · DNI/RUC: <strong>${esc(e.dni || "-")}</strong>${e.cargo ? ` · ${esc(e.cargo)}` : ""} · Jornada: <strong>${esc(e.jornada || "-")}</strong>${e.horasJornada ? ` · <strong>${esc(e.horasJornada)} h/día</strong>` : ""}${e.fechaIngreso ? ` · Ingreso: ${esc(fmtFechaCorta(e.fechaIngreso))}` : ""}${(e.horaEntradaProg || e.horaSalidaProg) ? ` · Programado: ${esc(e.horaEntradaProg || "--:--")} – ${esc(e.horaSalidaProg || "--:--")}` : ""}${e.direccion ? ` · ${esc(e.direccion)}` : ""}${e.telefono ? ` · Tel: ${esc(e.telefono)}` : ""}</div></div>
         <div class="item-actions"><button class="btn btn-light btn-small" data-edit-emp="${esc(e.idEmpleado)}">Editar</button><button class="btn btn-danger btn-small" data-del-emp="${esc(e.idEmpleado)}">Eliminar</button></div></div>
       </div>`).join("");
     qsa("[data-edit-emp]", box).forEach(b => b.addEventListener("click", () => {
@@ -3216,7 +3216,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       return `
       <div class="item asist-card" data-emp="${esc(r.idEmpleado)}" role="button" tabindex="0" style="cursor:pointer" title="Clic para registrar o editar la asistencia">
         <div class="item-head"><div><div class="item-name">${esc(r.nombre)}${r.activo === false ? ' <span class="muted small">(INACTIVO)</span>' : ""}</div>
-        <div class="item-addr">${esc(r.cargo || "")}${r.cargo ? " · " : ""}Jornada: <strong>${esc(r.jornada || "-")}</strong>${r.dni ? ` · DNI ${esc(r.dni)}` : ""}</div></div>
+        <div class="item-addr">${esc(r.cargo || "")}${r.cargo ? " · " : ""}Jornada: <strong>${esc(r.jornada || "-")}</strong>${r.dni ? ` · DNI/RUC ${esc(r.dni)}` : ""}</div></div>
         <div>${badge}</div></div>
         <div class="item-meta"><div>${resumen}</div></div>
       </div>`;
@@ -3275,7 +3275,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const fecha = qs("#asist-fecha")?.value || todayISO();
     _asistEdit = { idEmpleado: reg.idEmpleado, fecha, horaEntradaProg: reg.horaEntradaProg || "", horaSalidaProg: reg.horaSalidaProg || "", horasJornada: reg.horasJornada ?? null, idRegistro: reg.idRegistro || null };
     const t = qs("#asist-modal-title"); if (t) t.textContent = reg.nombre || "Asistencia";
-    const s = qs("#asist-modal-sub"); if (s) s.textContent = `${reg.idRegistro ? "Editar asistencia" : "Registrar asistencia"} · ${reg.cargo || ""} · Jornada ${reg.jornada || "-"}${reg.dni ? " · DNI " + reg.dni : ""}`;
+    const s = qs("#asist-modal-sub"); if (s) s.textContent = `${reg.idRegistro ? "Editar asistencia" : "Registrar asistencia"} · ${reg.cargo || ""} · Jornada ${reg.jornada || "-"}${reg.dni ? " · DNI/RUC " + reg.dni : ""}`;
     const empTitle = qs("#asist-form-empleado"); if (empTitle) empTitle.textContent = `${reg.nombre || ""}${reg.horaEntradaProg ? ` · Entrada programada ${reg.horaEntradaProg}` : ""}`;
     const ff = qs("#asist-f-fecha"); if (ff) ff.value = fecha;
     const fd = qs("#asist-f-dia"); if (fd) fd.value = diaSemanaUI(fecha);
@@ -3345,7 +3345,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     regs.forEach(r => { const c = conteosEmp[r.idEmpleado] ||= { faltas: 0, faltasJust: 0, tard: 0, tardJust: 0 }; if (r.estado === 'FALTA') r.justificada ? c.faltasJust++ : c.faltas++; if (r.estado === 'TARDANZA') r.justificada ? c.tardJust++ : c.tard++; });
     const resumenHtml = (Array.isArray(res?.resumenPorEmpleado) && res.resumenPorEmpleado.length) ? `<div class="cuadre-titulo">Resumen por empleado (base para el pago)</div><div class="admin-table-wrap" style="margin-bottom:12px"><table class="admin-table"><thead><tr><th>Empleado</th><th>Trabajadas</th><th>Esperadas</th><th>Extras</th><th>Debe</th><th>Faltas</th><th>Tardanzas</th><th>Saldo</th></tr></thead><tbody>${res.resumenPorEmpleado.map(s => { const c = conteosEmp[s.idEmpleado] || { faltas: 0, faltasJust: 0, tard: 0, tardJust: 0 }; return `<tr><td><strong>${esc(s.nombre)}</strong></td><td><strong>${fmtHoras(s.minNetos)}</strong></td><td>${fmtHoras(s.minEsperados)}</td><td><span class="text-success"><strong>${s.minExtras ? '+' + fmtHoras(s.minExtras) : '—'}</strong></span></td><td><span class="text-danger"><strong>${s.minDebe ? '−' + fmtHoras(s.minDebe) : '—'}</strong></span></td><td>${c.faltas}${c.faltasJust ? ` <span class="muted small">(${c.faltasJust} just.)</span>` : ""}</td><td>${c.tard}${c.tardJust ? ` <span class="muted small">(${c.tardJust} just.)</span>` : ""}</td><td><span class="${s.saldo > 0 ? 'text-success' : s.saldo < 0 ? 'text-danger' : ''}"><strong>${fmtSaldoHoras(s.saldo)}</strong></span>${s.incompletos ? `<div class="muted small">${s.incompletos} incompleto(s)</div>` : ""}</td></tr>`; }).join("")}</tbody></table></div>` : "";
     box.innerHTML = resumenHtml + `<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Fecha</th><th>Día</th><th>Empleado</th><th>Jornada</th><th>Estado</th><th>Ingreso</th><th>Inicio break</th><th>Fin break</th><th>Salida</th><th>Trabajadas</th><th>Esperadas</th><th>Saldo</th><th>Observación</th></tr></thead><tbody>${
-      regs.map(r => `<tr><td><strong>${esc(fmtFechaCorta(r.fecha))}</strong></td><td>${esc(r.dia || "")}</td><td><strong>${esc(r.nombre)}</strong>${r.dni ? `<div class="muted small">DNI ${esc(r.dni)}</div>` : ""}${r.cargo ? `<div class="muted small">${esc(r.cargo)}</div>` : ""}</td><td>${esc(r.jornada || "-")}</td><td>${asistEstadoBadge(r.estado, r.justificada)}${r.esFaltaGenerada ? '<div class="muted small">Sin registro</div>' : ""}${r.justificacion ? `<div class="muted small">${esc(r.justificacion)}</div>` : ""}</td><td><strong>${esc(r.horaIngreso || "—")}</strong></td><td>${esc(r.horaInicioBreak || "—")}</td><td>${esc(r.horaFinBreak || "—")}</td><td><strong>${esc(r.horaSalida || "—")}</strong></td><td><strong>${fmtHoras(r.minutosTrabajados)}</strong></td><td>${fmtHoras(r.minutosEsperados)}</td><td><span class="${r.saldoMinutos > 0 ? 'text-success' : r.saldoMinutos < 0 ? 'text-danger' : ''}"><strong>${fmtSaldoHoras(r.saldoMinutos)}</strong></span></td><td>${esc(r.observacion || "")}</td></tr>`).join("")
+      regs.map(r => `<tr><td><strong>${esc(fmtFechaCorta(r.fecha))}</strong></td><td>${esc(r.dia || "")}</td><td><strong>${esc(r.nombre)}</strong>${r.dni ? `<div class="muted small">DNI/RUC ${esc(r.dni)}</div>` : ""}${r.cargo ? `<div class="muted small">${esc(r.cargo)}</div>` : ""}</td><td>${esc(r.jornada || "-")}</td><td>${asistEstadoBadge(r.estado, r.justificada)}${r.esFaltaGenerada ? '<div class="muted small">Sin registro</div>' : ""}${r.justificacion ? `<div class="muted small">${esc(r.justificacion)}</div>` : ""}</td><td><strong>${esc(r.horaIngreso || "—")}</strong></td><td>${esc(r.horaInicioBreak || "—")}</td><td>${esc(r.horaFinBreak || "—")}</td><td><strong>${esc(r.horaSalida || "—")}</strong></td><td><strong>${fmtHoras(r.minutosTrabajados)}</strong></td><td>${fmtHoras(r.minutosEsperados)}</td><td><span class="${r.saldoMinutos > 0 ? 'text-success' : r.saldoMinutos < 0 ? 'text-danger' : ''}"><strong>${fmtSaldoHoras(r.saldoMinutos)}</strong></span></td><td>${esc(r.observacion || "")}</td></tr>`).join("")
     }</tbody></table></div>`;
   }
 
@@ -3579,7 +3579,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         if (r.justificacion) obsParts.push(`<div><strong>Justificación:</strong> ${esc(r.justificacion)}</div>`);
         if (r.minutosTrabajados == null && r.idRegistro) obsParts.push('<div><strong>Registro incompleto</strong> (falta ingreso o salida)</div>');
         const brkTxt = r.minutosBreak != null ? ` <span class="sm">(${fmtHoras(r.minutosBreak)})</span>` : '';
-        return `<tr><td><strong>${esc(fmtFechaCorta(r.fecha))}</strong></td><td>${esc(r.dia || "")}</td><td><strong>${esc(r.nombre)}</strong>${r.dni ? `<div class="sm">DNI ${esc(r.dni)}</div>` : ""}${r.cargo ? `<div class="sm">${esc(r.cargo)}</div>` : ""}</td><td>${esc(r.jornada || "-")}${r.horasJornada ? `<div class="sm">${esc(r.horasJornada)} h/día</div>` : ""}</td><td class="c"><strong>${esc(r.estado || "")}${r.justificada ? " (justificada)" : ""}</strong></td><td class="c"><strong>${esc(r.horaIngreso || "—")}</strong></td><td class="c">${esc(r.horaInicioBreak || "—")}${brkTxt}</td><td class="c">${esc(r.horaFinBreak || "—")}</td><td class="c"><strong>${esc(r.horaSalida || "—")}</strong></td><td class="c"><strong>${fmtHoras(r.minutosTrabajados)}</strong></td><td class="c">${fmtHoras(r.minutosEsperados)}</td><td class="c"><strong>${fmtSaldoHoras(r.saldoMinutos)}</strong></td><td>${obsParts.join("")}</td></tr>`;
+        return `<tr><td><strong>${esc(fmtFechaCorta(r.fecha))}</strong></td><td>${esc(r.dia || "")}</td><td><strong>${esc(r.nombre)}</strong>${r.dni ? `<div class="sm">DNI/RUC ${esc(r.dni)}</div>` : ""}${r.cargo ? `<div class="sm">${esc(r.cargo)}</div>` : ""}</td><td>${esc(r.jornada || "-")}${r.horasJornada ? `<div class="sm">${esc(r.horasJornada)} h/día</div>` : ""}</td><td class="c"><strong>${esc(r.estado || "")}${r.justificada ? " (justificada)" : ""}</strong></td><td class="c"><strong>${esc(r.horaIngreso || "—")}</strong></td><td class="c">${esc(r.horaInicioBreak || "—")}${brkTxt}</td><td class="c">${esc(r.horaFinBreak || "—")}</td><td class="c"><strong>${esc(r.horaSalida || "—")}</strong></td><td class="c"><strong>${fmtHoras(r.minutosTrabajados)}</strong></td><td class="c">${fmtHoras(r.minutosEsperados)}</td><td class="c"><strong>${fmtSaldoHoras(r.saldoMinutos)}</strong></td><td>${obsParts.join("")}</td></tr>`;
       }).join("");
       const totNetas = regs.reduce((a, r) => a + (r.minutosTrabajados || 0), 0);
       const totEsp = regs.reduce((a, r) => a + (r.minutosEsperados || 0), 0);
@@ -3645,7 +3645,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       if (!q) adminClientesCache = clientes;
       clientes.forEach(c => { const i = adminClientesCache.findIndex(x=>String(x.idCliente)===String(c.idCliente)); if (i>=0) adminClientesCache[i]=c; else adminClientesCache.push(c); });
             if (box) box.innerHTML = clientes.map(c => `
-        <div class="item"><div class="item-head"><div><div class="item-name">${esc(c.nombre)} ${c.activo?"":'<span class="muted small">(INACTIVO)</span>'}</div><div class="item-addr">ID: ${esc(c.idCliente)} · DNI: ${esc(c.dni || "pendiente")}${c.zona ? `· ${esc(c.zona)}` : ""}${c.direccion ? `· ${esc(c.direccion)}` : ""}</div>${c.telefono?`<div class="muted small">Tel: ${esc(c.telefono)}</div>`:""}</div><div class="item-actions"><button class="btn btn-light" data-cuenta="${esc(c.idCliente)}">Estado de cuenta</button><button class="btn btn-light" data-edit-cli="${esc(c.idCliente)}">Editar</button><button class="btn btn-primary" data-use-cli="${esc(c.idCliente)}">Usar en ruta</button><button class="btn btn-danger btn-small" data-del-cli="${esc(c.idCliente)}">Eliminar</button></div></div></div>`).join("") || '<div class="empty card" style="margin:0">Sin clientes.</div>';
+        <div class="item"><div class="item-head"><div><div class="item-name">${esc(c.nombre)} ${c.activo?"":'<span class="muted small">(INACTIVO)</span>'}</div><div class="item-addr">ID: ${esc(c.idCliente)} · DNI/RUC: ${esc(c.dni || "pendiente")}${c.zona ? `· ${esc(c.zona)}` : ""}${c.direccion ? `· ${esc(c.direccion)}` : ""}</div>${c.telefono?`<div class="muted small">Tel: ${esc(c.telefono)}</div>`:""}</div><div class="item-actions"><button class="btn btn-light" data-cuenta="${esc(c.idCliente)}">Estado de cuenta</button><button class="btn btn-light" data-edit-cli="${esc(c.idCliente)}">Editar</button><button class="btn btn-primary" data-use-cli="${esc(c.idCliente)}">Usar en ruta</button><button class="btn btn-danger btn-small" data-del-cli="${esc(c.idCliente)}">Eliminar</button></div></div></div>`).join("") || '<div class="empty card" style="margin:0">Sin clientes.</div>';
       qsa("[data-edit-cli]", box || document).forEach(b => b.addEventListener("click", () => {
         const c = (clientes.find(x => String(x.idCliente) === String(b.getAttribute("data-edit-cli"))) || getAdminClienteById(b.getAttribute("data-edit-cli")));
         if (!c) return;
@@ -4749,10 +4749,9 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   function pvCerrarSeccionModal() {
     hideLayer("pv-sec-modal");
     if (!state.pv.id) return;
-    // Al cerrar el detalle de un cliente se vuelve a la relación (o al resumen) sin modales repetidos
-    const s = state.pv.seccion;
-    if (["creditos", "cronogramas", "cobranzas", "despachos", "estados"].includes(s)) { state.pv.filtroCli = ""; state.pv.filtroCliNom = ""; pvSeccion("clientes"); }
-    else if (s === "reportes" || s === "configuracion") pvSeccion("resumen");
+    // Nunca queda el modal vacío: si estábamos dentro de un cliente se vuelve a la relación; si no, al resumen
+    if (state.pv.filtroCli) { state.pv.filtroCli = ""; state.pv.filtroCliNom = ""; pvSeccion("clientes"); return; }
+    pvSeccion("resumen");
   }
   function pvCerrarWsModal() { hideLayer("pv-sec-modal"); hideLayer("pv-ws-modal"); }
   function pvIrASeccion(sec, idCliente, nombre) {
@@ -4763,6 +4762,8 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   }
   // Dentro de Clientes: elegido el cliente, aqui se elige QUE ver de el (cuenta, creditos, cuotas, cobros, despachos)
   function pvAbrirSubSeccion(sec) {
+    // Se recuerda la sub-seccion abierta: al guardar se refresca ESTA y no una anterior
+    state.pv.seccion = sec;
     qsa(".pv-sec").forEach(el => el.classList.toggle("hidden", el.id !== `pv-sec-${sec}`));
     qsa("#pv-nav [data-pv-sec]").forEach(b => b.classList.toggle("active", b.getAttribute("data-pv-sec") === "clientes"));
     const m = qs("#pv-sec-modal"); if (!m) return;
@@ -4774,6 +4775,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   }
   // Accesos que no son opcion principal (reportes/configuracion) se abren desde Resumen en su modal
   function pvAbrirExtra(sec) {
+    state.pv.seccion = sec;
     qsa(".pv-sec").forEach(el => el.classList.toggle("hidden", el.id !== `pv-sec-${sec}`));
     const m = qs("#pv-sec-modal"); if (!m) return;
     const t = qs("#pv-sec-modal-title"); if (t) t.textContent = PV_SECCIONES[sec] || sec;
@@ -4902,7 +4904,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       </div>
       <div class="card mt" style="margin-bottom:0"><h3>Control por cliente</h3>
         ${pvTabla(["Cliente", "Línea", "Aprobado", "Programado", "Cobrado", "Despachado", "Saldo", "Vencidas", "Semáforo"],
-        (d.controlPorCliente || []).map(c => [`<strong>${esc(c.nombre)}</strong>${c.activo === false ? ' <span class="badge st-RECHAZADO">INACTIVO</span>' : ""}<div class="muted small">${esc(c.idCliente)}${c.dni ? " · DNI " + esc(c.dni) : ""}</div>`, money(c.lineaCredito), money(c.aprobado), money(c.programado), money(c.pagado), money(c.despachado), money(c.saldo), c.vencidas ? `<span class="text-danger"><strong>${c.vencidas}</strong></span>` : "0", pvSemaforo(c)]),
+        (d.controlPorCliente || []).map(c => [`<strong>${esc(c.nombre)}</strong>${c.activo === false ? ' <span class="badge st-RECHAZADO">INACTIVO</span>' : ""}<div class="muted small">${esc(c.idCliente)}${c.dni ? " · DNI/RUC " + esc(c.dni) : ""}</div>`, money(c.lineaCredito), money(c.aprobado), money(c.programado), money(c.pagado), money(c.despachado), money(c.saldo), c.vencidas ? `<span class="text-danger"><strong>${c.vencidas}</strong></span>` : "0", pvSemaforo(c)]),
         ["", "r", "r", "r", "r", "r", "r", "r", ""])}
         <div class="muted small mt">Semáforo: <span class="badge st-RECHAZADO">Vencidas</span> cuotas pasadas sin pagar · <span class="badge st-PARCIAL">Programa excede</span> cronograma mayor al crédito aprobado · <span class="badge st-PENDIENTE">Por despachar</span> crédito aprobado sin despachar · <span class="badge st-PAGADO">Al día</span></div>
       </div>
@@ -4920,8 +4922,8 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const box = qs("#pv-sec-clientes"); if (!box) return;
     box.innerHTML = `
       <div class="detail-head"><h3 style="margin:0">Clientes de la preventa</h3><div class="item-actions" style="margin-top:0">${pvPuedeEscribir() ? `<button class="btn btn-primary" id="pv-add-cliente" type="button">+ Agregar cliente</button>` : ""}</div></div>
-      ${pvFiltro("clientes", "Buscar por nombre, DNI, ID, vendedor…")}
-      ${pvTabla(["Cliente", "DNI", "Contacto", "Vendedor", "Línea", "Solicitado", "Aprobado", "Abonado", "Saldo", "Acciones"],
+      ${pvFiltro("clientes", "Buscar por nombre, DNI/RUC, ID, vendedor…")}
+      ${pvTabla(["Cliente", "DNI/RUC", "Contacto", "Vendedor", "Línea", "Solicitado", "Aprobado", "Abonado", "Saldo", "Acciones"],
       lista.map(c => [`<strong>${esc(c.nombre)}</strong><div class="muted small">${esc(c.idCliente)}${c.activo ? "" : " · INACTIVO"}</div>`, esc(c.dni || "—"), `${esc(c.telefono || "—")}<div class="muted small">${esc(c.direccion || "")}</div>`, esc(c.vendedor || "—"), money(c.lineaCredito), money(c.solicitado), money(c.aprobado), money(c.pagado), money(c.saldo),
         `<div class="pv-acciones-fila">
           <button class="btn btn-primary btn-small" data-pv-ir="estados" data-cli="${esc(c.idCliente)}" data-cli-nom="${esc(c.nombre)}" type="button">Abrir</button>
@@ -4946,7 +4948,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   }
   async function pvClientesSelect(selId = "") {
     if (!_pvClientesCache) { const r = await API.adminListClientes({ pin: state.session.pin }); _pvClientesCache = (r?.clientes || []).filter(c => c.activo !== false); }
-    return `<select id="pv-f-cliente"><option value="">Selecciona un cliente…</option>${_pvClientesCache.map(c => `<option value="${esc(c.idCliente)}"${String(selId) === String(c.idCliente) ? " selected" : ""}>${esc(c.nombre)} (${esc(c.idCliente)})${c.dni ? " · DNI " + esc(c.dni) : ""}</option>`).join("")}</select>`;
+    return `<select id="pv-f-cliente"><option value="">Selecciona un cliente…</option>${_pvClientesCache.map(c => `<option value="${esc(c.idCliente)}"${String(selId) === String(c.idCliente) ? " selected" : ""}>${esc(c.nombre)} (${esc(c.idCliente)})${c.dni ? " · DNI/RUC " + esc(c.dni) : ""}</option>`).join("")}</select>`;
   }
   async function pvFormClienteAgregar() {
     const vres = await API.adminListVendedores({ pin: state.session.pin });
@@ -4955,7 +4957,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         <button class="btn btn-light btn-small mt" id="pv-cli-nuevo" type="button">+ Registrar cliente nuevo</button></div>
       <div><label>Línea de crédito (S/)</label><input id="pv-f-linea" type="number" step="0.01" min="0" inputmode="decimal" value="0"></div>
       <div class="span-full"><label>Vendedor responsable</label>
-        <div class="dni-field"><select id="pv-f-vend"><option value="">Sin vendedor</option>${vendedores.map(v => `<option value="${esc(v.nombre)}">${esc(v.nombre)}${v.dni ? " · DNI " + esc(v.dni) : ""}</option>`).join("")}</select><button class="btn btn-light btn-small" id="pv-vend-nuevo" type="button">+ Registrar vendedor</button></div>
+        <div class="dni-field"><select id="pv-f-vend"><option value="">Sin vendedor</option>${vendedores.map(v => `<option value="${esc(v.nombre)}">${esc(v.nombre)}${v.dni ? " · DNI/RUC " + esc(v.dni) : ""}</option>`).join("")}</select><button class="btn btn-light btn-small" id="pv-vend-nuevo" type="button">+ Registrar vendedor</button></div>
       </div>`;
     pvAbrirForm("cliente-add", "Agregar cliente a la preventa", "Elige uno registrado o regístralo con su botón; el vendedor también.", html, async () => {
       const res = await API.preventaClienteAgregar({ pin: state.session.pin, idPreventa: state.pv.id, idCliente: qs("#pv-f-cliente")?.value || "", lineaCredito: qs("#pv-f-linea")?.value || 0, vendedor: qs("#pv-f-vend")?.value || "" });
@@ -5340,7 +5342,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       const q = String(state.pv.busq?.estados || "").toLowerCase();
       const lista = (clientes || []).filter(c => !q || `${c.nombre} ${c.idCliente} ${c.dni}`.toLowerCase().includes(q));
       box.innerHTML = pvRelacion("estados", "Buscar cliente…", ["Cliente", "Línea", "Aprobado", "Cobrado", "Saldo", ""],
-        lista.map(c => [`<strong>${esc(c.nombre)}</strong>${c.activo === false ? ' <span class="badge st-RECHAZADO">INACTIVO</span>' : ""}<div class="muted small">${esc(c.idCliente)}${c.dni ? " · DNI " + esc(c.dni) : ""}</div>`, money(c.lineaCredito), money(c.aprobado), money(c.pagado), money(c.saldo),
+        lista.map(c => [`<strong>${esc(c.nombre)}</strong>${c.activo === false ? ' <span class="badge st-RECHAZADO">INACTIVO</span>' : ""}<div class="muted small">${esc(c.idCliente)}${c.dni ? " · DNI/RUC " + esc(c.dni) : ""}</div>`, money(c.lineaCredito), money(c.aprobado), money(c.pagado), money(c.saldo),
           `<button class="btn btn-primary btn-small" data-pv-ir="estados" data-cli="${esc(c.idCliente)}" data-cli-nom="${esc(c.nombre)}" type="button">Abrir</button>`]), ["", "r", "r", "r", "r", ""]);
       return;
     }
@@ -5359,7 +5361,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const t = r.totales || {};
     box.innerHTML = `
       <div class="card">
-        <div class="detail-head"><div><h3 style="margin:0">${esc(r.cliente.nombre)}</h3><p class="muted small" style="margin:2px 0 0">${esc(r.preventa.nombre)} · ${esc(r.preventa.codigo)} · DNI ${esc(r.cliente.dni || "—")} · ${esc(r.cliente.telefono || "")} · ${esc(r.cliente.direccion || "")}</p></div>
+        <div class="detail-head"><div><h3 style="margin:0">${esc(r.cliente.nombre)}</h3><p class="muted small" style="margin:2px 0 0">${esc(r.preventa.nombre)} · ${esc(r.preventa.codigo)} · DNI/RUC ${esc(r.cliente.dni || "—")} · ${esc(r.cliente.telefono || "")} · ${esc(r.cliente.direccion || "")}</p></div>
         <div class="item-actions" style="margin-top:0"><button class="btn btn-light" id="pv-ec-imprimir" type="button">Imprimir / PDF</button><button class="btn btn-light" id="pv-ec-excel" type="button">Excel (CSV)</button><button class="btn btn-primary" id="pv-ec-ficha" type="button">Ficha de compromiso</button></div></div>
         <div class="pv-metrics">
           <div><span class="label">Solicitado</span><strong>${money(t.solicitado)}</strong></div>
@@ -5400,7 +5402,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     pvImprimir(`Estado de cuenta · ${r.cliente.nombre}`, cuerpo);
   }
   function pvExcelEstadoCuenta(r) {
-    const filas = [["ESTADO DE CUENTA - PRE VENTAS", r.preventa.nombre, r.preventa.codigo], ["Cliente", r.cliente.nombre, r.cliente.idCliente, "DNI", r.cliente.dni || ""], []];
+    const filas = [["ESTADO DE CUENTA - PRE VENTAS", r.preventa.nombre, r.preventa.codigo], ["Cliente", r.cliente.nombre, r.cliente.idCliente, "DNI/RUC", r.cliente.dni || ""], []];
     filas.push(["RESUMEN"], ["Solicitado", r.totales.solicitado], ["Aprobado", r.totales.aprobado], ["Programado", r.totales.programado], ["Por programar", r.totales.porProgramar], ["Cobrado", r.totales.cobrado], ["Saldo", r.totales.saldo], ["Saldo de cuotas", r.totales.porCobrar], ["Despachado", r.totales.despachado], ["Por despachar", r.totales.saldoDespacho], ["A favor", r.totales.saldoAFavor], []);
     filas.push(["CREDITOS POR MARCA"], ["Marca", "N pedido", "Solicitado", "Aprobado", "Despachado", "Estado"], ...r.creditos.map(c => [c.marca, c.numPedido, c.solicitado, c.aprobado, c.despachado, c.estado]), []);
     filas.push(["CRONOGRAMA"], ["#", "Vence", "Programado", "Abonado", "Saldo", "Estado"], ...r.cuotas.map(c => [c.numCuota, c.fechaVencimiento, c.montoProgramado, c.pagado, c.saldo, c.estado]), []);
@@ -5410,7 +5412,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   }
   function pvFichaCompromiso(r) {
     const cuerpo = `<div class="hdr"><div><h1>DISTRIBUIDORA MUNDO ESCOLAR S.A.C.</h1><div class="sub">COMPROMISO DE PAGO · PREVENTA</div></div><div class="sub">${esc(r.preventa.nombre)}<br>${esc(r.preventa.codigo)}</div></div>
-      <table><tbody><tr><th>Cliente</th><td>${esc(r.cliente.nombre)}</td><th>DNI</th><td>${esc(r.cliente.dni || "—")}</td></tr><tr><th>Teléfono</th><td>${esc(r.cliente.telefono || "—")}</td><th>Dirección</th><td>${esc(r.cliente.direccion || "—")}</td></tr><tr><th>Preventa</th><td>${esc(r.preventa.nombre)}</td><th>Vigencia</th><td>${esc(pvD(r.preventa.fechaInicio))} al ${esc(pvD(r.preventa.fechaFin))}</td></tr><tr><th>Vendedor</th><td>${esc(r.cliente.vendedor || "—")}</td><th>Línea de crédito</th><td>S/ ${num(r.cliente.lineaCredito).toFixed(2)}</td></tr></tbody></table>
+      <table><tbody><tr><th>Cliente</th><td>${esc(r.cliente.nombre)}</td><th>DNI/RUC</th><td>${esc(r.cliente.dni || "—")}</td></tr><tr><th>Teléfono</th><td>${esc(r.cliente.telefono || "—")}</td><th>Dirección</th><td>${esc(r.cliente.direccion || "—")}</td></tr><tr><th>Preventa</th><td>${esc(r.preventa.nombre)}</td><th>Vigencia</th><td>${esc(pvD(r.preventa.fechaInicio))} al ${esc(pvD(r.preventa.fechaFin))}</td></tr><tr><th>Vendedor</th><td>${esc(r.cliente.vendedor || "—")}</td><th>Línea de crédito</th><td>S/ ${num(r.cliente.lineaCredito).toFixed(2)}</td></tr></tbody></table>
       <h2>Créditos por marca</h2>${pvTablaImpresion(["Marca", "Solicitado", "Aprobado"], r.creditos.map(c => [c.marca, "S/ " + c.solicitado.toFixed(2), "S/ " + c.aprobado.toFixed(2)]), ["", "r", "r"])}
       <h2>Cronograma de pago</h2>${pvTablaImpresion(["#", "Vencimiento", "Monto", "Abonado", "Saldo"], r.cuotas.map(c => [c.numCuota, pvD(c.fechaVencimiento), "S/ " + c.montoProgramado.toFixed(2), "S/ " + c.pagado.toFixed(2), "S/ " + c.saldo.toFixed(2)]), ["", "", "r", "r", "r"])}
       <div><strong>Total aprobado:</strong> S/ ${num(r.totales.aprobado).toFixed(2)} · <strong>Total cobrado:</strong> S/ ${num(r.totales.cobrado).toFixed(2)} · <strong>Saldo pendiente:</strong> S/ ${num(r.totales.saldo).toFixed(2)}</div>
@@ -5454,9 +5456,9 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       for (const q of cuotas) { const x = porCli[q.idCliente]; if (!x) continue; x.programado += q.montoProgramado; x.porCobrar += Math.max(0, q.saldo); if (q.vencida) x.vencidas++; }
       return { titulo: "Conciliación por cliente (aprobado → programado → cobrado)", headers: ["Cliente", "Aprobado", "Programado", "Por programar", "Cobrado", "Saldo", "Saldo cuotas", "Vencidas"], aligns: ["", "r", "r", "r", "r", "r", "r", "r"], rows: Object.values(porCli).map(x => [x.nombre, money(x.aprobado), money(x.programado), money(Math.max(0, x.aprobado - x.programado)), money(x.pagado), money(x.saldo), money(x.porCobrar), String(x.vencidas)]) };
     }
-    if (tipo === "clientes") return { titulo: PV_REPORTES.clientes, headers: ["Cliente", "DNI", "Vendedor", "Línea", "Solicitado", "Aprobado", "Abonado", "Saldo"], aligns: ["", "", "", "r", "r", "r", "r", "r"], rows: clientes.map(c => [c.nombre, c.dni || "—", c.vendedor || "—", money(c.lineaCredito), money(c.solicitado), money(c.aprobado), money(c.pagado), money(c.saldo)]) };
+    if (tipo === "clientes") return { titulo: PV_REPORTES.clientes, headers: ["Cliente", "DNI/RUC", "Vendedor", "Línea", "Solicitado", "Aprobado", "Abonado", "Saldo"], aligns: ["", "", "", "r", "r", "r", "r", "r"], rows: clientes.map(c => [c.nombre, c.dni || "—", c.vendedor || "—", money(c.lineaCredito), money(c.solicitado), money(c.aprobado), money(c.pagado), money(c.saldo)]) };
     if (tipo === "creditos" || tipo === "solapr") return { titulo: PV_REPORTES[tipo], headers: ["Cliente", "Marca", "N° pedido", "Solicitado", "Aprobado", "Diferencia", "Estado"], aligns: ["", "", "", "r", "r", "r", ""], rows: creditos.map(c => [c.clienteNombre, c.marca, c.numPedido || "—", money(c.montoSolicitado), money(c.montoAprobado), money(c.diferencia), c.estado]) };
-    if (tipo === "lineas") return { titulo: PV_REPORTES.lineas, headers: ["Cliente", "DNI", "Línea de crédito"], aligns: ["", "", "r"], rows: clientes.map(c => [c.nombre, c.dni || "—", money(c.lineaCredito)]) };
+    if (tipo === "lineas") return { titulo: PV_REPORTES.lineas, headers: ["Cliente", "DNI/RUC", "Línea de crédito"], aligns: ["", "", "r"], rows: clientes.map(c => [c.nombre, c.dni || "—", money(c.lineaCredito)]) };
     if (tipo === "cronogramas") return { titulo: PV_REPORTES.cronogramas, headers: ["Cliente", "#", "Vence", "Programado", "Abonado", "Saldo", "Estado"], aligns: ["", "", "", "r", "r", "r", ""], rows: cuotas.map(c => [c.clienteNombre, String(c.numCuota), pvD(c.fechaVencimiento), money(c.montoProgramado), money(c.pagado), money(c.saldo), c.estado]) };
     if (tipo === "pendientes") return { titulo: PV_REPORTES.pendientes, headers: ["Cliente", "#", "Vence", "Programado", "Abonado", "Saldo", "Estado"], aligns: ["", "", "", "r", "r", "r", ""], rows: cuotas.filter(c => !["PAGADO", "SOBREPAGO"].includes(c.estado)).map(c => [c.clienteNombre, String(c.numCuota), pvD(c.fechaVencimiento), money(c.montoProgramado), money(c.pagado), money(c.saldo), c.estado]) };
     if (tipo === "vencidas") return { titulo: PV_REPORTES.vencidas, headers: ["Cliente", "#", "Vence", "Saldo", "Estado"], aligns: ["", "", "", "r", ""], rows: cuotas.filter(c => c.vencida).map(c => [c.clienteNombre, String(c.numCuota), pvD(c.fechaVencimiento), money(c.saldo), c.estado]) };

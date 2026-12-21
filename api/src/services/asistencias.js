@@ -151,8 +151,8 @@ export async function asistenciasGuardarEmpleado(params) {
   const nombre = cleanStr(emp.nombre, 200);
   if (!nombre) throw new Error('El nombre del empleado es obligatorio.');
   const dni = cleanStr(emp.dni, 15);
-  if (!dni) throw new Error('El DNI del empleado es obligatorio.');
-  if (!/^\d{8}$/.test(dni)) throw new Error('El DNI debe tener exactamente 8 dígitos.');
+  if (!dni) throw new Error('El DNI/RUC del empleado es obligatorio.');
+  if (!/^\d{8}$|^\d{11}$/.test(dni)) throw new Error('El DNI/RUC debe tener 8 dígitos (DNI) u 11 (RUC).');
   const direccion = cleanStr(emp.direccion, 300);
   if (!direccion) throw new Error('La dirección del empleado es obligatoria.');
   const cargo = cleanStr(emp.cargo, 150);
