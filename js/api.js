@@ -128,6 +128,7 @@
     adminListRutas: (params) => request("adminListRutas", params),
     adminRouteDetail: (params) => request("adminRouteDetail", params),
     adminDeudas: (params) => request("adminDeudas", params),
+    adminDeleteDeuda: (params) => request("adminDeleteDeuda", params),
     adminMovimientos: (params) => request("adminMovimientos", params),
     adminListUsuarios: (params) => request("adminListUsuarios", params),
     adminSaveUsuario: (data) => request("adminSaveUsuario", data),

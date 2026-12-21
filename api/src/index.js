@@ -9,7 +9,7 @@ import { getRouteToday, listRoutes, listRouteDates, getRouteById } from './servi
 import { saveEntrega, finalizarRuta } from './services/saveEntrega.js';
 import { getClientDebts, listDeudores, cobrarDeudas, registrarDeudaManual, clienteEstadoCuenta, clienteEstadoCuentaCSV } from './services/debts.js';
 import { adminSaveCargaAutoventa, registrarVentaAutoventa, anularVentaAutoventa, buscarClientes } from './services/autoventa.js';
-import { adminDashboard, adminListRutas, adminRouteDetail, adminDeudas, adminMovimientos, adminListUsuarios, adminSaveUsuario, adminKickUsuario, adminListClientes, adminSaveCliente, adminDeleteCliente, adminDeleteRuta, adminReopenRuta, adminCreateRuta, adminUpdateRuta, adminAddEntrega, adminDeleteEntrega, adminReorderEntregas, adminFinalizarRuta, adminListVendedores, adminSaveVendedor, adminBackup, adminRestore, adminPresencia, adminBackupListar, adminBackupCrear, adminBackupArchivo, adminMovimientosCSV, adminResetSistema, adminSistemaCompleto, adminDeleteMovimiento, adminDeleteMovimientosRango, adminCajaDetalle, adminDeleteUsuario, adminDeleteVendedor, adminActivarCobrosRuta, requireSeccion } from './services/admin.js';
+import { adminDashboard, adminListRutas, adminRouteDetail, adminDeudas, adminMovimientos, adminListUsuarios, adminSaveUsuario, adminKickUsuario, adminListClientes, adminSaveCliente, adminDeleteCliente, adminDeleteRuta, adminReopenRuta, adminCreateRuta, adminUpdateRuta, adminAddEntrega, adminDeleteEntrega, adminReorderEntregas, adminFinalizarRuta, adminListVendedores, adminSaveVendedor, adminBackup, adminRestore, adminPresencia, adminBackupListar, adminBackupCrear, adminBackupArchivo, adminMovimientosCSV, adminResetSistema, adminSistemaCompleto, adminDeleteMovimiento, adminDeleteMovimientosRango, adminCajaDetalle, adminDeleteUsuario, adminDeleteVendedor, adminActivarCobrosRuta, adminDeleteDeuda, requireSeccion } from './services/admin.js';
 import { asistenciasEmpleados, asistenciasGuardarEmpleado, asistenciasEliminarEmpleado, asistenciasDia, asistenciasGuardarDia, asistenciasReporte, asistenciasFeriados, asistenciasGuardarFeriado, asistenciasEliminarFeriado, asistenciasEliminarRegistros } from './services/asistencias.js';
 import { eventosCalendario } from './services/calendario.js';
 import { preventasListar, preventaGuardar, preventaCerrar, preventaReabrir, preventaDetalle, preventaClientes, preventaClienteAgregar, preventaClienteGuardar, preventaCreditos, preventaCreditoGuardar, preventaCreditoAnular, preventaCronograma, preventaCuotaGuardar, preventaCuotaEliminar, preventaPagos, preventaPagoRegistrar, preventaPagoAnular, preventaDespachos, preventaDespachoRegistrar, preventaDespachoAnular, preventaEstadoCuenta, preventaReporteGeneral, preventaPermisos, preventaPermisoGuardar, preventaAuditoria, preventaEliminar, preventaClienteQuitar, preventaCreditoEliminar, preventaClienteCrearAgregar, preventaDespachoEditar, preventaClienteResumen, deudasVigentesCliente } from './services/preventas.js';
@@ -18,7 +18,7 @@ dotenv.config();
 if (!process.env.TZ) process.env.TZ = 'America/Lima';
 
 // Debe coincidir con APP_VERSION en js/app.js y con CACHE en sw.js (subir los tres juntos en cada release)
-const APP_VERSION = 'v224';
+const APP_VERSION = 'v225';
 
 const app = express();
 app.disable('x-powered-by');
@@ -113,6 +113,7 @@ async function dispatch(action, params) {
     case 'adminListRutas': return await adminListRutas(params);
     case 'adminRouteDetail': return await adminRouteDetail(params);
     case 'adminDeudas': return await adminDeudas(params);
+    case 'adminDeleteDeuda': return await adminDeleteDeuda(params);
     case 'adminMovimientos': return await adminMovimientos(params);
     case 'adminListUsuarios': return await adminListUsuarios(params);
     case 'adminSaveUsuario': return await adminSaveUsuario(params);
@@ -197,7 +198,7 @@ const SECCION_DE_ACCION = {
   adminSaveUsuario: 'usuarios', adminKickUsuario: 'usuarios', adminDeleteUsuario: 'usuarios',
   adminSaveVendedor: 'vendedores', adminDeleteVendedor: 'vendedores',
   adminSaveCliente: 'clientes', adminDeleteCliente: 'clientes',
-  adminDeudas: 'deudas', adminMovimientos: 'deudas', adminMovimientosDescargar: 'deudas', adminDeleteMovimiento: 'deudas', adminDeleteMovimientosRango: 'deudas',
+  adminDeudas: 'deudas', adminDeleteDeuda: 'deudas', adminMovimientos: 'deudas', adminMovimientosDescargar: 'deudas', adminDeleteMovimiento: 'deudas', adminDeleteMovimientosRango: 'deudas',
 };
 
 app.all('/api', async (req, res) => {

@@ -21,7 +21,7 @@
     </div>
     <span id="user-greeting" class="user-greeting hidden" title=""></span>
     <div class="top-actions">
-      <button id="btn-theme" class="theme-toggle" title="Modo oscuro" aria-label="Modo oscuro">☾</button>
+      <button id="btn-theme" class="theme-toggle" title="Modo oscuro" aria-label="Modo oscuro"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" focusable="false"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg></button>
       <button id="btn-admin" class="btn btn-light hidden" title="Administración">Admin</button>
       <button id="btn-deudores" class="btn btn-light hidden" title="Deudores">Deudores</button>
       <button id="btn-refresh" class="btn btn-light hidden" title="Actualizar">Actualizar</button>
@@ -488,6 +488,7 @@
               <div><label for="adm-u-id">ID (opcional)</label><input id="adm-u-id" placeholder="Automático" /></div>
               <div class="span2"><label for="adm-u-notas">Notas</label><input id="adm-u-notas" placeholder="Opcional" /></div>
               <div class="span-full"><label class="check check-field"><input id="adm-u-pcd" type="checkbox" /> <span>Puede cobrar deudas anteriores</span></label></div>
+              <div class="span-full"><label class="check check-field"><input id="adm-u-ped" type="checkbox" /> <span>Puede eliminar deudas registradas por error (solo deudas sin abonos ni pedido vinculado; siempre con su PIN)</span></label></div>
               <div class="span-full"><label class="check check-field"><input id="adm-u-pva" type="checkbox" checked /> <span>Puede visualizar rutas antiguas</span></label></div>
               <div class="span-full"><label class="check check-field"><input id="adm-u-pvf" type="checkbox" checked /> <span>Puede visualizar rutas futuras</span></label></div>
               <div class="span-full"><label class="check check-field"><input id="adm-u-pvd" type="checkbox" checked /> <span>Puede ver deudas</span></label></div>

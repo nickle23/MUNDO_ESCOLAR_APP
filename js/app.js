@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v224";
+  const APP_VERSION = "v225";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -3046,6 +3046,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         qs("#adm-u-pin").value=u.pin||""; qs("#adm-u-rol").value=u.rol||"REPARTIDOR"; qs("#adm-u-activo").value=u.activo?"1":"0";
         const uc=qs("#adm-u-cumple"); if(uc) uc.value=u.fechaCumpleanos||"";
         qs("#adm-u-pcd").checked=!!u.puedeCobrarDeudas; qs("#adm-u-notas").value=u.notas||"";
+        const pedEl=qs("#adm-u-ped"); if(pedEl) pedEl.checked=!!u.puedeEliminarDeudas;
         const pvaEl=qs("#adm-u-pva"); if(pvaEl) pvaEl.checked=u.puedeVerRutasAntiguas!==false;
         const pvfEl=qs("#adm-u-pvf"); if(pvfEl) pvfEl.checked=u.puedeVerRutasFuturas!==false;
         const pvdEl=qs("#adm-u-pvd"); if(pvdEl) pvdEl.checked=u.puedeVerDeudas!==false;
@@ -3128,6 +3129,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const rol=qs("#adm-u-rol"); if(rol) rol.value="REPARTIDOR";
     const act=qs("#adm-u-activo"); if(act) act.value="1";
     const pcd=qs("#adm-u-pcd"); if(pcd) pcd.checked=false;
+    const ped=qs("#adm-u-ped"); if(ped) ped.checked=false;
     const pas=qs("#adm-u-pas"); if(pas) pas.checked=false;
     const pvp=qs("#adm-u-pvp"); if(pvp) pvp.checked=false;
     qsa("[data-sec-perm]").forEach(chk => { chk.checked = true; });
@@ -3160,6 +3162,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         telefonos,
         telefono: telefonos[0]?.numero||"",
         puedeCobrarDeudas: !!qs("#adm-u-pcd").checked,
+        puedeEliminarDeudas: !!qs("#adm-u-ped")?.checked,
         puedeVerRutasAntiguas: !!qs("#adm-u-pva")?.checked,
         puedeVerRutasFuturas: !!qs("#adm-u-pvf")?.checked,
         puedeVerDeudas: !!qs("#adm-u-pvd")?.checked,
@@ -4409,6 +4412,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
           <div class="item-actions">
             <button class="btn btn-light" data-cuenta="${esc(d.idCliente)}">Ver deudas</button>
             ${state.puedeCobrarDeudas ? `<button class="btn btn-primary" data-admin-cobrar-deuda="${esc(d.idCliente)}">Cobrar / Abonar</button>` : `<span class="muted small">Para cobrar aquí, activa "Puede cobrar deudas" en tu usuario admin.</span>`}
+            ${(state.session?.usuario?.esAdminMaestro || state.session?.usuario?.puedeEliminarDeudas) ? `<button class="btn btn-danger btn-small" data-del-deuda="${esc(d.idDeuda)}" data-cli-deuda="${esc(d.clienteNombre||d.idCliente)}" data-monto-deuda="${esc(d.montoOriginal)}">Eliminar</button>` : ""}
           </div>
         </div>`).join("");
       qsa("[data-admin-cobrar-deuda]", box).forEach(btn => btn.addEventListener("click", async () => {
@@ -4418,6 +4422,26 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         const d = clienteDeudas[0]; if (!d) return;
         state.deudores = [{ idCliente: d.idCliente, clienteNombre: d.clienteNombre || d.idCliente, direccion: d.direccion || d.zona || "", vendedor: d.vendedorNombre || "", saldoTotal: clienteDeudas.reduce((a,x)=>a+num(x.saldoPendiente),0), deudas: clienteDeudas.map(x=>({ idDeuda:x.idDeuda, fechaOrigen:x.fechaOrigen, fechaVencimiento:x.fechaVencimiento, saldoPendiente:x.saldoPendiente, montoOriginal:x.montoOriginal, idRutaOrigen:x.idRutaOrigen, vendedorNombre:x.vendedorNombre||'' })) }];
         await openDeudor(idCliente, "admin");
+      }));
+      qsa("[data-del-deuda]", box).forEach(btn => btn.addEventListener("click", async () => {
+        const idDeuda = btn.getAttribute("data-del-deuda");
+        const cliNom = btn.getAttribute("data-cli-deuda") || "";
+        const montoD = num(btn.getAttribute("data-monto-deuda"));
+        const pin = await openPinConfirm({
+          title: "Eliminar deuda",
+          text: `Se eliminará la deuda ${idDeuda} de ${cliNom} por S/ ${montoD.toFixed(2)}.\n\nSolo se permite si NO tiene abonos ni pedido vinculado (para no perder historial); el borrado queda con constancia en Movimientos. Esta acción no se puede deshacer.`,
+          okLabel: "Sí, eliminar deuda"
+        });
+        if (!pin) return;
+        try {
+          showLoading(true);
+          const res = await API.adminDeleteDeuda({ pin: state.session.pin, idDeuda, confirmPin: pin });
+          if (!res || !res.ok) throw new Error(res?.error || "No se pudo eliminar la deuda.");
+          toast("Deuda eliminada");
+          _dvCache = {};
+          await Promise.all([loadAdminDeudas({ silent: true }), loadAdminMovimientos({ silent: true })]);
+        } catch (err) { toast(err.message || String(err), 5500); }
+        finally { showLoading(false); }
       }));
       aplicarFiltroListas("#adm-deudas-q", "#admin-deudas");
     } catch (e) { if (box) box.innerHTML = `<span class="msg err">${esc(e.message||String(e))}</span>`; }
@@ -4437,8 +4461,8 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       if (notaMov) notaMov.textContent = res.desde ? `Mostrando ${movs.length} movimiento(s) del ${fmtFechaCorta(res.desde)} al ${fmtFechaCorta(res.hasta)} (hora de Perú). El buscador filtra dentro de este rango y el Excel descarga exactamente este rango.` : `Mostrando los ${movs.length} movimientos más recientes.`;
       if (!box) return;
       if (!movs.length) { box.innerHTML = `<div class="empty card" style="margin:0">Sin movimientos en el rango elegido (${esc(fmtFechaCorta(dMov))} al ${esc(fmtFechaCorta(hMov))}).</div>`; return; }
-      const tipoLbl = (t) => ({ PAGO_ENTREGA: 'Pago de pedido', COBRO_DEUDA: 'Abono de deuda', DEUDA_MANUAL: 'Deuda registrada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', CARGA_AUTOVENTA: 'Carga de autoventa', AUTOVENTA: 'Venta de autoventa', USUARIO_GUARDADO: 'Usuario guardado', USUARIO_DESCONECTADO: 'Usuario desconectado', CLIENTE_GUARDADO: 'Cliente guardado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_GUARDADO: 'Vendedor guardado', SISTEMA_REINICIADO: 'Sistema reiniciado', SESION: 'Sesión', ENTREGA_GUARDADA: 'Pedido guardado', ENTREGA_ESTADO: 'Estado del pedido', RUTA_ORDEN: 'Orden de ruta', RESPALDO_CREADO: 'Respaldo creado', RESPALDO_DESCARGADO: 'Respaldo descargado', RESPALDO_RESTAURADO: 'Respaldo restaurado', DESCARGA: 'Descarga', MOVIMIENTO_ELIMINADO: 'Registro eliminado', SEGURIDAD: 'Seguridad', USUARIO_ELIMINADO: 'Usuario eliminado', VENDEDOR_ELIMINADO: 'Vendedor eliminado', COBROS_TEMPORALES: 'Cobros temporales de ruta', ASISTENCIA_DIA: 'Registro diario de asistencia', EMPLEADO_ASISTENCIA: 'Empleado de asistencia', ASISTENCIA_ELIMINADA: 'Registros de asistencia eliminados', FERIADO_ASISTENCIA: 'Feriado' }[String(t || '').toUpperCase()] || String(t || 'Movimiento'));
-      const resLbl = (r) => ({ PAGO_COMPLETO: 'Pago completo', PAGO_PARCIAL_GENERA_DEUDA: 'Pago parcial (genera deuda)', CANCELA_DEUDA: 'Deuda cancelada', ABONO_DEUDA: 'Abono a deuda', DEUDA_REGISTRADA: 'Deuda registrada', VENTA_AUTOVENTA: 'Venta registrada', VENTA_ANULADA: 'Venta anulada', CARGA_GUARDADA: 'Carga guardada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', USUARIO_CREADO: 'Usuario creado', USUARIO_ACTUALIZADO: 'Usuario actualizado', DESCONEXION_FORZADA: 'Desconexión forzada', CLIENTE_CREADO: 'Cliente creado', CLIENTE_ACTUALIZADO: 'Cliente actualizado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_CREADO: 'Vendedor creado', VENDEDOR_ACTUALIZADO: 'Vendedor actualizado', SESION_INICIADA: 'Sesión iniciada', SESION_CERRADA: 'Sesión cerrada', ORDEN_GUARDADO: 'Orden guardado', RESPALDO_CREADO: 'Respaldo creado', RESPALDO_RESTAURADO: 'Respaldo restaurado', SISTEMA_COMPLETO: 'Sistema completo', EXCEL_MOVIMIENTOS: 'Excel de movimientos', EXCEL_ESTADO_CUENTA: 'Excel de estado de cuenta', CAPTURA_PANTALLA: 'Intento de captura de pantalla', MENU_CONTEXTO: 'Menú contextual bloqueado', MOVIMIENTO_ELIMINADO: 'Registro eliminado', ELIMINACION_MASIVA: 'Eliminación masiva', SEGURIDAD: 'Seguridad', USUARIO_ELIMINADO: 'Usuario eliminado', VENDEDOR_ELIMINADO: 'Vendedor eliminado', COBROS_TEMPORALES: 'Cobros temporales de ruta', ASISTENCIA_GUARDADA: 'Asistencia guardada', EMPLEADO_CREADO: 'Empleado registrado', EMPLEADO_ACTUALIZADO: 'Empleado actualizado', EMPLEADO_ELIMINADO: 'Empleado eliminado', REGISTROS_ELIMINADOS: 'Registros eliminados', FERIADO_GUARDADO: 'Feriado guardado', FERIADO_ELIMINADO: 'Feriado eliminado' }[String(r || '').toUpperCase()] || String(r || '-'));
+      const tipoLbl = (t) => ({ PAGO_ENTREGA: 'Pago de pedido', COBRO_DEUDA: 'Abono de deuda', DEUDA_MANUAL: 'Deuda registrada', DEUDA_ELIMINADA: 'Deuda eliminada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', CARGA_AUTOVENTA: 'Carga de autoventa', AUTOVENTA: 'Venta de autoventa', USUARIO_GUARDADO: 'Usuario guardado', USUARIO_DESCONECTADO: 'Usuario desconectado', CLIENTE_GUARDADO: 'Cliente guardado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_GUARDADO: 'Vendedor guardado', SISTEMA_REINICIADO: 'Sistema reiniciado', SESION: 'Sesión', ENTREGA_GUARDADA: 'Pedido guardado', ENTREGA_ESTADO: 'Estado del pedido', RUTA_ORDEN: 'Orden de ruta', RESPALDO_CREADO: 'Respaldo creado', RESPALDO_DESCARGADO: 'Respaldo descargado', RESPALDO_RESTAURADO: 'Respaldo restaurado', DESCARGA: 'Descarga', MOVIMIENTO_ELIMINADO: 'Registro eliminado', SEGURIDAD: 'Seguridad', USUARIO_ELIMINADO: 'Usuario eliminado', VENDEDOR_ELIMINADO: 'Vendedor eliminado', COBROS_TEMPORALES: 'Cobros temporales de ruta', ASISTENCIA_DIA: 'Registro diario de asistencia', EMPLEADO_ASISTENCIA: 'Empleado de asistencia', ASISTENCIA_ELIMINADA: 'Registros de asistencia eliminados', FERIADO_ASISTENCIA: 'Feriado' }[String(t || '').toUpperCase()] || String(t || 'Movimiento'));
+      const resLbl = (r) => ({ PAGO_COMPLETO: 'Pago completo', PAGO_PARCIAL_GENERA_DEUDA: 'Pago parcial (genera deuda)', CANCELA_DEUDA: 'Deuda cancelada', ABONO_DEUDA: 'Abono a deuda', DEUDA_REGISTRADA: 'Deuda registrada', DEUDA_ELIMINADA: 'Deuda eliminada', VENTA_AUTOVENTA: 'Venta registrada', VENTA_ANULADA: 'Venta anulada', CARGA_GUARDADA: 'Carga guardada', RUTA_CREADA: 'Ruta creada', RUTA_EDITADA: 'Ruta editada', RUTA_FINALIZADA: 'Ruta finalizada', RUTA_REABRIDA: 'Ruta reabierta', RUTA_ELIMINADA: 'Ruta eliminada', PEDIDO_AGREGADO: 'Pedido agregado', PEDIDO_ELIMINADO: 'Pedido eliminado', USUARIO_CREADO: 'Usuario creado', USUARIO_ACTUALIZADO: 'Usuario actualizado', DESCONEXION_FORZADA: 'Desconexión forzada', CLIENTE_CREADO: 'Cliente creado', CLIENTE_ACTUALIZADO: 'Cliente actualizado', CLIENTE_ELIMINADO: 'Cliente eliminado', VENDEDOR_CREADO: 'Vendedor creado', VENDEDOR_ACTUALIZADO: 'Vendedor actualizado', SESION_INICIADA: 'Sesión iniciada', SESION_CERRADA: 'Sesión cerrada', ORDEN_GUARDADO: 'Orden guardado', RESPALDO_CREADO: 'Respaldo creado', RESPALDO_RESTAURADO: 'Respaldo restaurado', SISTEMA_COMPLETO: 'Sistema completo', EXCEL_MOVIMIENTOS: 'Excel de movimientos', EXCEL_ESTADO_CUENTA: 'Excel de estado de cuenta', CAPTURA_PANTALLA: 'Intento de captura de pantalla', MENU_CONTEXTO: 'Menú contextual bloqueado', MOVIMIENTO_ELIMINADO: 'Registro eliminado', ELIMINACION_MASIVA: 'Eliminación masiva', SEGURIDAD: 'Seguridad', USUARIO_ELIMINADO: 'Usuario eliminado', VENDEDOR_ELIMINADO: 'Vendedor eliminado', COBROS_TEMPORALES: 'Cobros temporales de ruta', ASISTENCIA_GUARDADA: 'Asistencia guardada', EMPLEADO_CREADO: 'Empleado registrado', EMPLEADO_ACTUALIZADO: 'Empleado actualizado', EMPLEADO_ELIMINADO: 'Empleado eliminado', REGISTROS_ELIMINADOS: 'Registros eliminados', FERIADO_GUARDADO: 'Feriado guardado', FERIADO_ELIMINADO: 'Feriado eliminado' }[String(r || '').toUpperCase()] || String(r || '-'));
       const esM = !!state.session?.usuario?.esAdminMaestro;
       qsa(".maestro-only").forEach(b => b.classList.toggle("hidden", !esM));
       box.innerHTML = movs.map(m => `
@@ -4470,7 +4494,13 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const dark = theme === "dark";
     document.body.classList.toggle("dark", dark);
     const btn = qs("#btn-theme");
-    if (btn) { btn.textContent = dark ? "☀" : "☾"; btn.title = dark ? "Modo claro" : "Modo oscuro"; btn.setAttribute("aria-label", btn.title); }
+    if (btn) {
+      // Iconos SVG (los glifos de luna/sol no se ven igual en todos los dispositivos)
+      btn.innerHTML = dark
+        ? '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>'
+        : '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" focusable="false"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>';
+      btn.title = dark ? "Modo claro" : "Modo oscuro"; btn.setAttribute("aria-label", btn.title);
+    }
     try { localStorage.setItem("me_theme", dark ? "dark" : "light"); } catch {}
   }
   function initTheme() {

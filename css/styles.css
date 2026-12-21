@@ -400,6 +400,8 @@ body.dark .modal-head { background: var(--card); border-bottom-color: var(--bord
   .grid3 { grid-template-columns: 1fr; }
   .filters { grid-template-columns: 1fr; }
   .item-head { flex-direction: column; align-items: stretch; }
+  /* En columna, el flex-basis del bloque de texto (240px) se aplicaria como ALTO y dejaria un hueco enorme: aqui manda el contenido */
+  .item-head > :first-child { flex: 0 0 auto; }
   .item-actions { justify-content: stretch; }
   .item-actions .btn { flex: 1 1 auto; }
   .history-item { flex-direction: column; align-items: stretch; }
@@ -600,10 +602,10 @@ body.dark .st-SOLO_COBRO { background: #4a3f22; color: #ffe3a3; border-color: #a
   #view-admin #admin-sec-deudas > .card { margin-bottom: 12px; }
 }
 @media (max-width: 760px) {
-  /* Pestanas en una sola linea con desplazamiento horizontal propio: los textos nunca se parten a la mitad */
-  .admin-nav { display: flex; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; scrollbar-width: none; padding-bottom: 2px; }
-  .admin-nav::-webkit-scrollbar { display: none; }
-  .admin-nav-btn, .route-nav-btn { flex: 0 0 auto; white-space: nowrap; overflow-wrap: normal; word-break: keep-all; text-align: center; padding: 9px 7px; font-size: 11.5px; min-width: 0; line-height: 1.25; }
+  /* Pestanas en cuadricula: simetricas, completas y tocables; nunca se corta un texto a la mitad */
+  .admin-nav { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 6px; overflow: visible; padding-bottom: 2px; border-bottom: none; }
+  .admin-nav-btn, .route-nav-btn { flex: none; white-space: normal; overflow-wrap: break-word; word-break: normal; text-align: center; padding: 9px 8px; font-size: 12px; min-width: 0; line-height: 1.25; min-height: 40px; border: 1px solid var(--border-strong); border-radius: 8px; margin-bottom: 0; }
+  .admin-nav-btn.active, .route-nav-btn.active { border-bottom: 1px solid var(--border-strong); }
 }
 @media (max-width: 640px) {
   main { padding: 10px; }

@@ -13,7 +13,7 @@ async function verifyPin(params = {}) {
       .input('pin', sql.NVarChar(50), pin)
       .query(`
         SELECT TOP 1 ID_USUARIO, NOMBRE, CONDUCTOR_HOJA, ROL, PUEDE_COBRAR_DEUDAS, ACTIVO,
-               PUEDE_VER_RUTAS_ANTIGUAS, PUEDE_VER_RUTAS_FUTURAS, PUEDE_VER_DEUDAS, ES_ADMIN_MAESTRO, PUEDE_VER_ASISTENCIAS, PUEDE_VER_PREVENTAS,
+               PUEDE_VER_RUTAS_ANTIGUAS, PUEDE_VER_RUTAS_FUTURAS, PUEDE_VER_DEUDAS, ES_ADMIN_MAESTRO, PUEDE_VER_ASISTENCIAS, PUEDE_VER_PREVENTAS, PUEDE_ELIMINAR_DEUDAS,
                (SELECT COUNT(*) FROM dbo.USUARIOS WHERE PIN = @pin AND ACTIVO = 1) AS NCONPIN
         FROM dbo.USUARIOS
         WHERE PIN = @pin AND ACTIVO = 1
@@ -51,6 +51,7 @@ async function verifyPin(params = {}) {
     puedeVerDeudas: row.PUEDE_VER_DEUDAS == null ? true : !!row.PUEDE_VER_DEUDAS,
     puedeVerAsistencias: row.PUEDE_VER_ASISTENCIAS == null ? false : !!row.PUEDE_VER_ASISTENCIAS,
     puedeVerPreventas: row.PUEDE_VER_PREVENTAS == null ? false : !!row.PUEDE_VER_PREVENTAS,
+    puedeEliminarDeudas: row.PUEDE_ELIMINAR_DEUDAS == null ? false : !!row.PUEDE_ELIMINAR_DEUDAS,
     esAdminMaestro: !!row.ES_ADMIN_MAESTRO,
   };
 }
