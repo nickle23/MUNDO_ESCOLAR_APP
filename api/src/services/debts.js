@@ -8,7 +8,7 @@ function fmtISO(v) {
   return isNaN(d) ? String(v) : d.toISOString();
 }
 
-export async function crearDeudaTx(tx, { idCliente, clienteNombre, monto, vencimiento, fechaOrigen, idRutaOrigen, idEntregaOrigen, observacion, creadoPor }) {
+export async function crearDeudaTx(tx, { idCliente, clienteNombre, monto, vencimiento, fechaOrigen, idRutaOrigen, idEntregaOrigen, observacion, creadoPor, idVendedor, vendedor }) {
   const id = 'DEU_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7).toUpperCase();
   const r = new sql.Request(tx);
   r.input('id', sql.NVarChar(100), id)
@@ -20,10 +20,12 @@ export async function crearDeudaTx(tx, { idCliente, clienteNombre, monto, vencim
    .input('monto', sql.Decimal(12,2), monto)
    .input('venc', sql.Date, vencimiento ? new Date(vencimiento) : null)
    .input('obs', sql.NVarChar(sql.MAX), observacion || null)
-   .input('creadoPor', sql.NVarChar(150), creadoPor || null);
+   .input('creadoPor', sql.NVarChar(150), creadoPor || null)
+   .input('idVend', sql.NVarChar(50), idVendedor || null)
+   .input('vend', sql.NVarChar(200), vendedor || null);
   // CREADO_EN/ACTUALIZADO_EN en UTC real: son instantes que se muestran en pantalla (estado de cuenta) y la BD del VPS esta en hora de Europa
-  await r.query(`INSERT INTO dbo.DEUDAS (ID_DEUDA,ID_CLIENTE,CLIENTE_NOMBRE,FECHA_ORIGEN,ID_RUTA_ORIGEN,ID_ENTREGA_ORIGEN,MONTO_ORIGINAL,SALDO_PENDIENTE,FECHA_VENCIMIENTO,ESTADO,OBSERVACION,CREADO_POR,CREADO_EN,ACTUALIZADO_EN)
-    VALUES (@id,@idCliente,@clienteNombre,@fechaOrigen,@idRuta,@idEntrega,@monto,@monto,@venc,'PENDIENTE',@obs,@creadoPor,SYSUTCDATETIME(),SYSUTCDATETIME())`);
+  await r.query(`INSERT INTO dbo.DEUDAS (ID_DEUDA,ID_CLIENTE,CLIENTE_NOMBRE,FECHA_ORIGEN,ID_RUTA_ORIGEN,ID_ENTREGA_ORIGEN,MONTO_ORIGINAL,SALDO_PENDIENTE,FECHA_VENCIMIENTO,ESTADO,OBSERVACION,CREADO_POR,CREADO_EN,ACTUALIZADO_EN,ID_VENDEDOR,VENDEDOR)
+    VALUES (@id,@idCliente,@clienteNombre,@fechaOrigen,@idRuta,@idEntrega,@monto,@monto,@venc,'PENDIENTE',@obs,@creadoPor,SYSUTCDATETIME(),SYSUTCDATETIME(),@idVend,@vend)`);
   return id;
 }
 
@@ -50,9 +52,11 @@ export async function getDebtsForClients(pool, ids) {
   // Vendedor responsable del pedido de origen (ENTREGAS.VEND); si no hay, el vendedor asignado al cliente
   const hasVendEnt = (await pool.request().query("SELECT COL_LENGTH('dbo.ENTREGAS','VEND') AS c")).recordset[0]?.c != null;
   const hasVendCli = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','ID_VENDEDOR') AS c")).recordset[0]?.c != null;
+  const hasVendDeuda = (await pool.request().query("SELECT COL_LENGTH('dbo.DEUDAS','VENDEDOR') AS c")).recordset[0]?.c != null;
   const q = await req.query(`
     SELECT d.ID_DEUDA, d.ID_CLIENTE, d.CLIENTE_NOMBRE, d.FECHA_ORIGEN, d.ID_RUTA_ORIGEN, d.ID_ENTREGA_ORIGEN,
            d.MONTO_ORIGINAL, d.SALDO_PENDIENTE, d.FECHA_VENCIMIENTO, d.ESTADO, d.OBSERVACION,
+           ${hasVendDeuda ? 'd.VENDEDOR AS VENDEDOR_DEUDA' : "'' AS VENDEDOR_DEUDA"},
            ${hasVendEnt ? 'eo.VEND AS VENDEDOR_ENTREGA' : "'' AS VENDEDOR_ENTREGA"},
            ${hasVendCli ? 'vc.NOMBRE AS VENDEDOR_CLIENTE' : "'' AS VENDEDOR_CLIENTE"}
     FROM dbo.DEUDAS d
@@ -72,7 +76,7 @@ export async function getDebtsForClients(pool, ids) {
       fechaOrigen: toDateStr(r.FECHA_ORIGEN), idRutaOrigen: r.ID_RUTA_ORIGEN || '', idEntregaOrigen: r.ID_ENTREGA_ORIGEN || '',
       montoOriginal: round2(toNum(r.MONTO_ORIGINAL)), saldoPendiente: saldo,
       fechaVencimiento: toDateStr(r.FECHA_VENCIMIENTO), estado, observacion: r.OBSERVACION || '',
-      vendedorNombre: String(r.VENDEDOR_ENTREGA || '').trim() || String(r.VENDEDOR_CLIENTE || '').trim() || ''
+      vendedorNombre: String(r.VENDEDOR_DEUDA || '').trim() || String(r.VENDEDOR_ENTREGA || '').trim() || String(r.VENDEDOR_CLIENTE || '').trim() || ''
     };
     result[idCliente].items.push(item);
     if (estado !== 'ANULADA' && saldo > 0) result[idCliente].saldoTotal = round2(result[idCliente].saldoTotal + saldo);
@@ -164,14 +168,23 @@ export async function registrarDeudaManual(params) {
   const obsBase = String(params.observacion || '').trim().slice(0, 500);
   const observacion = 'Deuda anterior registrada manualmente' + (obsBase ? ': ' + obsBase : '');
   const idRutaOrigen = String(params.idRutaOrigen || '').trim();
+  // Vendedor responsable de la deuda: queda guardado CON la deuda (ligado a su fecha de origen),
+  // no solo con el cliente, para que un cambio posterior del vendedor no altere el historial.
+  const idVendedor = String(params.idVendedor || '').trim().slice(0, 50);
+  let vendedorNombre = String(params.vendedor || params.vendedorNombre || '').trim().slice(0, 200);
+  if (idVendedor) {
+    const vr = await pool.request().input('id', sql.NVarChar(50), idVendedor).query('SELECT TOP 1 NOMBRE FROM dbo.VENDEDORES WHERE ID_VENDEDOR=@id');
+    if (!vr.recordset[0]) throw new Error('El vendedor responsable indicado no existe.');
+    vendedorNombre = String(vr.recordset[0].NOMBRE || vendedorNombre);
+  }
   const tx = new sql.Transaction(pool);
   await tx.begin();
   try {
-    const idDeuda = await crearDeudaTx(tx, { idCliente, clienteNombre: cli.NOMBRE || '', monto, vencimiento, fechaOrigen, idRutaOrigen: idRutaOrigen || null, observacion, creadoPor: user.nombre || user.id });
-    await registrarMovimientoTx(tx, { tipo: 'DEUDA_MANUAL', idCliente, clienteNombre: cli.NOMBRE || '', idRuta: idRutaOrigen, idEntrega: '', idDeuda, montoAplicado: monto, efectivo: 0, yape: 0, transferencia: 0, resultado: 'DEUDA_REGISTRADA', vencimientoNuevo: vencimiento, usuario: user.nombre || user.id, observacion });
+    const idDeuda = await crearDeudaTx(tx, { idCliente, clienteNombre: cli.NOMBRE || '', monto, vencimiento, fechaOrigen, idRutaOrigen: idRutaOrigen || null, observacion, creadoPor: user.nombre || user.id, idVendedor: idVendedor || null, vendedor: vendedorNombre || null });
+    await registrarMovimientoTx(tx, { tipo: 'DEUDA_MANUAL', idCliente, clienteNombre: cli.NOMBRE || '', idRuta: idRutaOrigen, idEntrega: '', idDeuda, montoAplicado: monto, efectivo: 0, yape: 0, transferencia: 0, resultado: 'DEUDA_REGISTRADA', vencimientoNuevo: vencimiento, usuario: user.nombre || user.id, observacion: observacion + (vendedorNombre ? ` · Vendedor responsable: ${vendedorNombre}` : '') });
     await actualizarSaldoClienteTx(tx, idCliente);
     await tx.commit();
-    return { ok: true, idDeuda, idCliente, monto, saldoPendiente: monto };
+    return { ok: true, idDeuda, idCliente, monto, saldoPendiente: monto, vendedor: vendedorNombre || '' };
   } catch (e) {
     try { await tx.rollback(); } catch (_) {}
     throw e;
@@ -192,13 +205,14 @@ export async function clienteEstadoCuenta(params) {
   const cr = await pool.request().input('id', sql.NVarChar(50), idCliente).query(`SELECT TOP 1 c.ID_CLIENTE, c.NOMBRE, c.DIRECCION, ${hasZonaCli ? 'c.ZONA' : "''"} AS ZONA, c.TELEFONO, c.SALDO_PENDIENTE ${hasVendCli ? ', v.NOMBRE AS VENDEDOR_NOMBRE' : ", '' AS VENDEDOR_NOMBRE"} FROM dbo.CLIENTES c ${hasVendCli ? 'LEFT JOIN dbo.VENDEDORES v ON v.ID_VENDEDOR = c.ID_VENDEDOR' : ''} WHERE c.ID_CLIENTE=@id`);
   const cli = cr.recordset[0];
   if (!cli) throw new Error('Cliente no encontrado.');
-  const dr = await pool.request().input('id', sql.NVarChar(50), idCliente).query(`SELECT ID_DEUDA, CREADO_EN, ID_RUTA_ORIGEN, ID_ENTREGA_ORIGEN, MONTO_ORIGINAL, FECHA_VENCIMIENTO, ESTADO, OBSERVACION, CREADO_POR FROM dbo.DEUDAS WHERE ID_CLIENTE=@id ORDER BY CREADO_EN ASC, ID_DEUDA ASC`);
+  const hasVendD = (await pool.request().query("SELECT COL_LENGTH('dbo.DEUDAS','VENDEDOR') AS c")).recordset[0]?.c != null;
+  const dr = await pool.request().input('id', sql.NVarChar(50), idCliente).query(`SELECT ID_DEUDA, CREADO_EN, ID_RUTA_ORIGEN, ID_ENTREGA_ORIGEN, MONTO_ORIGINAL, FECHA_VENCIMIENTO, ESTADO, OBSERVACION, CREADO_POR${hasVendD ? ', VENDEDOR' : ", '' AS VENDEDOR"} FROM dbo.DEUDAS WHERE ID_CLIENTE=@id ORDER BY CREADO_EN ASC, ID_DEUDA ASC`);
   const mr = await pool.request().input('id', sql.NVarChar(50), idCliente).query(`SELECT ID_MOVIMIENTO, FECHA_HORA, TIPO, ID_RUTA, ID_ENTREGA, ID_DEUDA, MONTO_APLICADO, EFECTIVO, YAPE, TRANSFERENCIA, RESULTADO, USUARIO, OBSERVACION FROM dbo.MOVIMIENTOS WHERE ID_CLIENTE=@id${user.esAdminMaestro ? '' : ` AND TIPO NOT IN ('MOVIMIENTO_ELIMINADO','SISTEMA_REINICIADO','RESPALDO_CREADO','RESPALDO_DESCARGADO','RESPALDO_RESTAURADO','SEGURIDAD','DESCARGA')`} ORDER BY FECHA_HORA DESC, ID_MOVIMIENTO DESC`);
   const movimientos = mr.recordset.map(m => ({ idMovimiento: m.ID_MOVIMIENTO, fechaHora: fmtISO(m.FECHA_HORA), tipo: m.TIPO || '', idRuta: m.ID_RUTA || '', idEntrega: m.ID_ENTREGA || '', idDeuda: m.ID_DEUDA || '', montoAplicado: round2(toNum(m.MONTO_APLICADO)), efectivo: round2(toNum(m.EFECTIVO)), yape: round2(toNum(m.YAPE)), transferencia: round2(toNum(m.TRANSFERENCIA)), resultado: m.RESULTADO || '', usuario: m.USUARIO || '', observacion: m.OBSERVACION || '' }));
   const eventos = [];
   for (const d of dr.recordset) {
     if (String(d.ESTADO || '').toUpperCase() === 'ANULADA') continue;
-    eventos.push({ tipo: 'DEUDA', fechaHora: fmtISO(d.CREADO_EN), idDeuda: d.ID_DEUDA, idRuta: d.ID_RUTA_ORIGEN || '', idEntrega: d.ID_ENTREGA_ORIGEN || '', monto: round2(toNum(d.MONTO_ORIGINAL)), efectivo: 0, yape: 0, transferencia: 0, usuario: d.CREADO_POR || 'Sistema', observacion: d.OBSERVACION || '', vencimiento: toDateStr(d.FECHA_VENCIMIENTO) });
+    eventos.push({ tipo: 'DEUDA', fechaHora: fmtISO(d.CREADO_EN), idDeuda: d.ID_DEUDA, idRuta: d.ID_RUTA_ORIGEN || '', idEntrega: d.ID_ENTREGA_ORIGEN || '', monto: round2(toNum(d.MONTO_ORIGINAL)), efectivo: 0, yape: 0, transferencia: 0, usuario: d.CREADO_POR || 'Sistema', observacion: d.OBSERVACION || '', vencimiento: toDateStr(d.FECHA_VENCIMIENTO), vendedor: d.VENDEDOR || '' });
   }
   for (const m of movimientos) {
     if (String(m.tipo || '').toUpperCase() !== 'COBRO_DEUDA') continue;
@@ -261,7 +275,7 @@ export async function clienteEstadoCuentaCSV(params) {
   fila(['', '', '', '', '', '', '', '', '', '']);
   fila(['N°', 'Fecha y hora', 'Concepto', 'Deuda', 'Ruta', 'Detalle', 'Monto (S/)', 'Saldo (S/)', 'Usuario', 'Observación']);
   (data.eventos || []).forEach((e, i) => {
-    const detalle = e.tipo === 'ABONO' ? `Ef ${dinero(e.efectivo)} · Ya ${dinero(e.yape)} · Tr ${dinero(e.transferencia)}` : (e.vencimiento ? `Vence: ${fmtDMY(e.vencimiento)}` : '-');
+    const detalle = e.tipo === 'ABONO' ? `Ef ${dinero(e.efectivo)} · Ya ${dinero(e.yape)} · Tr ${dinero(e.transferencia)}` : ((e.vencimiento ? `Vence: ${fmtDMY(e.vencimiento)}` : '-') + (e.vendedor ? ` · Vend: ${e.vendedor}` : ''));
     fila([i + 1, fmtFechaHoraLimaV(e.fechaHora), e.tipo === 'DEUDA' ? 'Deuda generada' : 'Abono de deuda', e.idDeuda || '', e.idRuta || '', detalle, dinero(e.monto), dinero(e.saldoResultante), e.usuario || '', e.observacion || '']);
   });
   fila(['', '', 'TOTALES DEL PERIODO', '', '', '', '', '', '', '']);

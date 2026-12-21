@@ -856,6 +856,10 @@
         <div class="grid2">
           <div><label>Cliente *</label><div class="ar-search-wrap"><input id="dm-cliente" placeholder="Escribe el nombre del cliente…" autocomplete="off"><div id="dm-suggestions" class="ar-suggestions hidden"></div></div></div>
           <div><label>ID Cliente</label><input id="dm-idcliente" readonly placeholder="Se asigna al elegir"></div>
+          <div><label for="dm-vendedor">Vendedor responsable *</label>
+            <div class="dni-field"><select id="dm-vendedor"><option value="">Selecciona vendedor…</option></select><button class="btn btn-light btn-small" id="dm-vend-nuevo" type="button">+ Registrar vendedor</button></div>
+            <p class="muted small" style="margin:4px 0 0">Se guarda con la deuda, según su fecha de origen.</p>
+          </div>
           <div id="dm-nuevo-wrap" class="hidden" style="grid-column:1/-1">
             <button class="btn btn-light btn-small" id="dm-nuevo-toggle" type="button">+ Registrar cliente nuevo</button>
           </div>

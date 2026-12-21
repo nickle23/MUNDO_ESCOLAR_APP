@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v212";
+  const APP_VERSION = "v213";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -36,6 +36,16 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     const el = qs("#" + id); const b = qs(`[data-ver-pin="${id}"]`);
     if (el) el.type = "password";
     if (b) { b.setAttribute("aria-pressed", "false"); b.setAttribute("aria-label", "Mostrar PIN"); b.title = "Mostrar PIN"; }
+  }
+
+  // Llena cualquier <select> de vendedores con los activos del padrón (y permite dejar uno elegido)
+  async function llenarSelectVendedores(selId, actual = "") {
+    let vendedores = state.admin?.vendedores || [];
+    if (!vendedores.length) { try { const vr = await API.adminListVendedores({ pin: state.session.pin }); vendedores = vr?.vendedores || []; state.admin.vendedores = vendedores; } catch (e) {} }
+    const sel = qs("#" + selId); if (!sel) return;
+    const cur = actual || sel.value || "";
+    sel.innerHTML = '<option value="">Selecciona vendedor…</option>' + vendedores.filter(v => v.activo !== false).map(v => `<option value="${esc(v.idVendedor)}">${esc(v.nombre)}${v.dni ? " · DNI " + esc(v.dni) : ""}</option>`).join("");
+    if (cur) sel.value = cur;
   }
 
   // DNI obligatorio en todo registro: si el campo esta vacio se rellena solo con 00000000 (se actualiza cuando se obtenga)
@@ -927,7 +937,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
           <span class="badge st-CREDITO">${money(d.saldoTotal)}</span>
         </div>
         <div class="item-meta"><div><span class="label">Deudas:</span> <strong>${(d.deudas||[]).length}</strong></div>${d.vendedorNombre ? `<div><span class="label">Vendedor:</span> <strong>${esc(d.vendedorNombre)}</strong></div>` : ""}</div>
-        <div class="item-actions"><button class="btn ${can ? "btn-primary":"btn-light"}" data-deudor="${esc(d.idCliente)}">${can ? "Cobrar" : "Ver"}</button><button class="btn btn-light" data-cuenta="${esc(d.idCliente)}">Historial</button>${can ? `<button class="btn btn-light" data-deuda-manual="${esc(d.idCliente)}">+ Deuda anterior</button>` : ""}</div>
+        <div class="item-actions"><button class="btn ${can ? "btn-primary":"btn-light"}" data-deudor="${esc(d.idCliente)}">${can ? "Cobrar" : "Ver"}</button><button class="btn btn-light" data-cuenta="${esc(d.idCliente)}">Ver deudas</button>${can ? `<button class="btn btn-light" data-deuda-manual="${esc(d.idCliente)}">+ Deuda anterior</button>` : ""}</div>
       </div>`).join("");
     qsa("[data-deudor]").forEach(btn => btn.addEventListener("click", () => openDeudor(btn.getAttribute("data-deudor"))));
   }
@@ -4087,7 +4097,10 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         <div class="item">
           <div class="item-head"><div><div class="item-name">${esc(d.clienteNombre||d.idCliente)}</div><div class="item-addr">${esc(d.direccion||d.zona||"-")}${d.vendedorNombre?` · Vendedor: ${esc(d.vendedorNombre)}`:""} · Vence: ${esc(fmtFechaCorta(d.fechaVencimiento) || "-")}</div></div><span class="badge st-CREDITO">${money(d.saldoPendiente)}</span></div>
           <div class="item-meta"><div><span class="label">ID Cliente:</span> <strong>${esc(d.idCliente||"-")}</strong></div><div><span class="label">Original:</span> <strong>${money(d.montoOriginal)}</strong></div><div><span class="label">Ruta origen:</span> <strong>${esc(d.idRutaOrigen||"-")}</strong></div></div>
-          ${state.puedeCobrarDeudas ? `<div class="item-actions"><button class="btn btn-primary" data-admin-cobrar-deuda="${esc(d.idCliente)}">Cobrar / Abonar</button></div>` : `<div class="muted small mt">Para cobrar aquí, activa "Puede cobrar deudas" en tu usuario admin.</div>`}
+          <div class="item-actions">
+            <button class="btn btn-light" data-cuenta="${esc(d.idCliente)}">Ver deudas</button>
+            ${state.puedeCobrarDeudas ? `<button class="btn btn-primary" data-admin-cobrar-deuda="${esc(d.idCliente)}">Cobrar / Abonar</button>` : `<span class="muted small">Para cobrar aquí, activa "Puede cobrar deudas" en tu usuario admin.</span>`}
+          </div>
         </div>`).join("");
       qsa("[data-admin-cobrar-deuda]", box).forEach(btn => btn.addEventListener("click", async () => {
         if (!state.puedeCobrarDeudas) { toast("No tienes autorización para cobrar deudas.", 3000); return; }
@@ -5522,7 +5535,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         const evRows = (res.eventos || []).map(e => `
           <div class="item" style="margin:0 0 8px"><div class="item-head"><div>
             <div class="item-name">${e.tipo === 'DEUDA' ? 'Deuda generada' : 'Abono de deuda'} <span class="muted small">· ${esc(e.idDeuda || '')}${e.idRuta ? ` · ${esc(e.idRuta)}` : ''}</span></div>
-            <div class="item-addr">${esc(fmtFechaLocal(e.fechaHora, true))} · Usuario: <strong>${esc(e.usuario || '-')}</strong>${e.tipo === 'ABONO' ? ` · Ef ${money(e.efectivo || 0)} · Ya ${money(e.yape || 0)} · Tr ${money(e.transferencia || 0)}` : ''}${e.vencimiento ? ` · Vence: ${esc(fmtFechaCorta(e.vencimiento))}` : ''}</div>
+            <div class="item-addr">${esc(fmtFechaLocal(e.fechaHora, true))} · Usuario: <strong>${esc(e.usuario || '-')}</strong>${e.tipo === 'ABONO' ? ` · Ef ${money(e.efectivo || 0)} · Ya ${money(e.yape || 0)} · Tr ${money(e.transferencia || 0)}` : ''}${e.vencimiento ? ` · Vence: ${esc(fmtFechaCorta(e.vencimiento))}` : ''}${e.tipo === 'DEUDA' && e.vendedor ? ` · Vendedor: <strong>${esc(e.vendedor)}</strong>` : ''}</div>
             ${e.observacion ? `<div class="muted small obs-strong"><strong>${esc(e.observacion)}</strong></div>` : ''}
           </div><div style="text-align:right"><div><strong class="${e.monto >= 0 ? 'text-danger' : 'text-success'}">${e.monto >= 0 ? '+' : '−'} ${money(Math.abs(e.monto))}</strong></div><div class="muted small">Saldo: <strong>${money(e.saldoResultante || 0)}</strong></div></div></div></div>`).join("") || `<div class="muted">Sin movimientos de deuda registrados.</div>`;
         const movRows = (res.movimientos || []).slice(0, 30).map(m => `<div class="item" style="margin:0 0 8px"><div class="item-head"><div><div class="item-name">${esc(m.tipo || '-')} <span class="muted small">· ${esc(m.resultado || '')}</span></div><div class="item-addr">${esc(fmtFechaLocal(m.fechaHora, true))} · Usuario: <strong>${esc(m.usuario || '-')}</strong> · ${money(m.montoAplicado || 0)}${m.idDeuda ? ` · ${esc(m.idDeuda)}` : ''}${m.idRuta ? ` · ${esc(m.idRuta)}` : ''}</div></div></div></div>`).join("");
@@ -5552,7 +5565,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       <td class="c">${i + 1}</td>
       <td class="c">${esc(fmtFechaLocal(e.fechaHora, true) || "-")}</td>
       <td><strong>${e.tipo === 'DEUDA' ? 'Deuda generada' : 'Abono de deuda'}</strong><div class="sm">${esc(e.idDeuda || "-")}${e.idRuta ? ` · ${esc(e.idRuta)}` : ""}</div></td>
-      <td>${e.tipo === 'ABONO' ? `Ef ${money(e.efectivo || 0)} · Ya ${money(e.yape || 0)} · Tr ${money(e.transferencia || 0)}` : (e.vencimiento ? `Vence: ${esc(fmtFechaCorta(e.vencimiento))}` : "-")}</td>
+      <td>${e.tipo === 'ABONO' ? `Ef ${money(e.efectivo || 0)} · Ya ${money(e.yape || 0)} · Tr ${money(e.transferencia || 0)}` : ((e.vencimiento ? `Vence: ${esc(fmtFechaCorta(e.vencimiento))}` : "-") + (e.vendedor ? ` · Vend: ${esc(e.vendedor)}` : ""))}</td>
       <td class="r"><strong>${e.monto >= 0 ? '+' : '−'} ${money(Math.abs(e.monto))}</strong></td>
       <td class="r"><strong>${money(e.saldoResultante || 0)}</strong></td>
       <td>${esc(e.usuario || "-")}</td>
@@ -5610,12 +5623,17 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const wrapN = qs("#dm-nuevo-wrap"); if (wrapN) wrapN.classList.toggle("hidden", !state.isAdmin || !!_dmClienteId);
     qs("#dm-nuevo")?.classList.add("hidden");
     ["dm-nc-nombre", "dm-nc-dni", "dm-nc-tel", "dm-nc-dir", "dm-nc-zona"].forEach(id => { const el = qs("#" + id); if (el) el.value = ""; });
+    // Vendedor responsable: se guarda con la deuda (según su fecha de origen) y se preselecciona el del cliente
+    await llenarSelectVendedores("dm-vendedor");
     if (_dmClienteId) {
       let nombre = opts.clienteNombre || "";
       if (!nombre) { const c = getAdminClienteById(_dmClienteId); if (c) nombre = c.nombre || ""; }
       if (!nombre) nombre = (state.deudores || []).find(x => String(x.idCliente) === _dmClienteId)?.clienteNombre || "";
       if (inp) { inp.value = nombre; inp.readOnly = true; }
       if (hid) hid.value = _dmClienteId;
+      const cSel = getAdminClienteById(_dmClienteId);
+      const sv = qs("#dm-vendedor");
+      if (cSel?.idVendedor && sv && !sv.value) sv.value = cSel.idVendedor;
     } else {
       if (inp) { inp.value = ""; inp.readOnly = false; }
       if (hid) hid.value = "";
@@ -6244,6 +6262,8 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
             _dmClienteId = c.idCliente || "";
             dmInp.value = c.nombre || "";
             const hid2 = qs("#dm-idcliente"); if (hid2) hid2.value = _dmClienteId;
+            // Preselecciona el vendedor responsable del cliente elegido (se puede cambiar)
+            const sV = qs("#dm-vendedor"); if (c.idVendedor && sV) sV.value = c.idVendedor;
             dmSug.classList.add("hidden"); dmSug.innerHTML = "";
             qs("#dm-monto")?.focus({ preventScroll: true });
           }));
@@ -6256,6 +6276,8 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
               _dmClienteId = r.idCliente;
               const hN = qs("#dm-idcliente"); if (hN) hN.value = _dmClienteId;
               const iN = qs("#dm-cliente"); if (iN) iN.value = r.nombre || nom;
+              const cN = getAdminClienteById(r.idCliente); const sV = qs("#dm-vendedor");
+              if (cN?.idVendedor && sV && !sV.value) sV.value = cN.idVendedor;
               qs("#dm-monto")?.focus({ preventScroll: true });
             }
           }));
@@ -6269,8 +6291,14 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         _dmClienteId = r.idCliente;
         const hN = qs("#dm-idcliente"); if (hN) hN.value = _dmClienteId;
         const iN = qs("#dm-cliente"); if (iN) iN.value = r.nombre || "";
+        const cN = getAdminClienteById(r.idCliente); const sV = qs("#dm-vendedor");
+        if (cN?.idVendedor && sV && !sV.value) sV.value = cN.idVendedor;
         qs("#dm-monto")?.focus({ preventScroll: true });
       }
+    });
+    qs("#dm-vend-nuevo")?.addEventListener("click", async () => {
+      const r = await altaRapida("vendedor");
+      if (r && r.idVendedor) await llenarSelectVendedores("dm-vendedor", r.idVendedor);
     });
     qs("#dm-save")?.addEventListener("click", async () => {
       const msgDm = qs("#dm-msg");
@@ -6282,12 +6310,14 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         if (found) { _dmClienteId = found.idCliente; const hid3 = qs("#dm-idcliente"); if (hid3) hid3.value = _dmClienteId; }
       }
       if (!_dmClienteId) { if (msgDm) { msgDm.textContent = "Selecciona un cliente de la lista o regístralo con el botón de cliente nuevo."; msgDm.className = "msg err"; } return; }
+      const idVend = qs("#dm-vendedor")?.value || "";
+      if (!idVend) { if (msgDm) { msgDm.textContent = "Selecciona el vendedor responsable de la deuda."; msgDm.className = "msg err"; } return; }
       if (!(montoDm > 0)) { if (msgDm) { msgDm.textContent = "Ingresa el monto de la deuda mayor que cero."; msgDm.className = "msg err"; } return; }
       try {
         showLoading(true);
-        const res = await API.registrarDeudaManual({ pin: state.session.pin, idCliente: _dmClienteId, monto: montoDm, fechaOrigen: qs("#dm-fecha-origen")?.value || "", vencimiento: qs("#dm-fecha-vence")?.value || "", observacion: qs("#dm-obs")?.value || "", idRutaOrigen: state.route?.idRuta || "" });
+        const res = await API.registrarDeudaManual({ pin: state.session.pin, idCliente: _dmClienteId, idVendedor: idVend, monto: montoDm, fechaOrigen: qs("#dm-fecha-origen")?.value || "", vencimiento: qs("#dm-fecha-vence")?.value || "", observacion: qs("#dm-obs")?.value || "", idRutaOrigen: state.route?.idRuta || "" });
         if (!res || !res.ok) throw new Error(res?.error || "No se pudo registrar la deuda.");
-        toast("Deuda registrada: " + money(montoDm));
+        toast("Deuda registrada: " + money(montoDm) + (res.vendedor ? ` · Vendedor: ${res.vendedor}` : ""));
         closeDeudaModal();
         if (state.isAdmin) { await loadAdminDeudas({ silent: true }); loadAdminDashboard({ silent: true }); }
         else await loadDeudores();

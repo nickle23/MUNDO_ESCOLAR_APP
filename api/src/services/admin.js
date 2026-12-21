@@ -284,12 +284,17 @@ export async function adminDeudas(params) {
   const hasVend = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','ID_VENDEDOR') AS c")).recordset[0]?.c != null;
   const hasVendEnt = (await pool.request().query("SELECT COL_LENGTH('dbo.ENTREGAS','VEND') AS c")).recordset[0]?.c != null;
   const hasZonaCli = (await pool.request().query("SELECT COL_LENGTH('dbo.CLIENTES','ZONA') AS c")).recordset[0]?.c != null;
-  // Vendedor que importa: el responsable del pedido de origen (ENTREGAS.VEND); respaldo: vendedor del cliente
-  const vendOrder = hasVendEnt && hasVend ? "COALESCE(NULLIF(eo.VEND,''), v.NOMBRE, 'ZZZ')" : hasVendEnt ? "COALESCE(NULLIF(eo.VEND,''), 'ZZZ')" : hasVend ? "ISNULL(v.NOMBRE,'ZZZ')" : "'ZZZ'";
+  const hasVendDeuda = (await pool.request().query("SELECT COL_LENGTH('dbo.DEUDAS','VENDEDOR') AS c")).recordset[0]?.c != null;
+  // Vendedor que importa: el responsable guardado en la DEUDA (al registrarla, segun su fecha);
+  // respaldo: responsable del pedido de origen (ENTREGAS.VEND); luego el vendedor del cliente.
+  const vendOrder = hasVendDeuda
+    ? `COALESCE(NULLIF(d.VENDEDOR,''), ${hasVendEnt ? "NULLIF(eo.VEND,'')" : 'NULL'}, ${hasVend ? 'v.NOMBRE' : 'NULL'}, 'ZZZ')`
+    : hasVendEnt && hasVend ? "COALESCE(NULLIF(eo.VEND,''), v.NOMBRE, 'ZZZ')" : hasVendEnt ? "COALESCE(NULLIF(eo.VEND,''), 'ZZZ')" : hasVend ? "ISNULL(v.NOMBRE,'ZZZ')" : "'ZZZ'";
   const q = await pool.request().query(`
     SELECT d.ID_DEUDA, d.ID_CLIENTE, d.CLIENTE_NOMBRE, d.FECHA_ORIGEN, d.MONTO_ORIGINAL, d.SALDO_PENDIENTE,
            d.FECHA_VENCIMIENTO, d.ESTADO, d.ID_RUTA_ORIGEN, d.ID_ENTREGA_ORIGEN, d.OBSERVACION,
            c.DIRECCION AS CLIENTE_DIRECCION, ${hasZonaCli ? 'c.ZONA' : 'NULL'} AS CLIENTE_ZONA, c.TELEFONO AS CLIENTE_TELEFONO,
+           ${hasVendDeuda ? 'd.VENDEDOR AS VENDEDOR_DEUDA' : "'' AS VENDEDOR_DEUDA"},
            ${hasVendEnt ? 'eo.VEND AS VENDEDOR_ENTREGA' : "'' AS VENDEDOR_ENTREGA"}
            ${hasVend ? ", c.ID_VENDEDOR, v.NOMBRE AS VENDEDOR_NOMBRE" : ", NULL AS ID_VENDEDOR, NULL AS VENDEDOR_NOMBRE"}
     FROM dbo.DEUDAS d
@@ -305,7 +310,7 @@ export async function adminDeudas(params) {
     fechaVencimiento: toDateStr(r.FECHA_VENCIMIENTO), estado: r.ESTADO, idRutaOrigen: r.ID_RUTA_ORIGEN,
     idEntregaOrigen: r.ID_ENTREGA_ORIGEN, observacion: r.OBSERVACION || '',
     direccion: r.CLIENTE_DIRECCION || '', zona: r.CLIENTE_ZONA || '', telefono: r.CLIENTE_TELEFONO || '',
-    idVendedor: r.ID_VENDEDOR || '', vendedorNombre: String(r.VENDEDOR_ENTREGA || '').trim() || r.VENDEDOR_NOMBRE || ''
+    idVendedor: r.ID_VENDEDOR || '', vendedorNombre: String(r.VENDEDOR_DEUDA || '').trim() || String(r.VENDEDOR_ENTREGA || '').trim() || r.VENDEDOR_NOMBRE || ''
   })) };
 }
 
