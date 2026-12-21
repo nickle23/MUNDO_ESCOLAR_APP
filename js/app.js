@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v204";
+  const APP_VERSION = "v205";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -603,7 +603,9 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       }
     }
 
-    setText("route-conductor", r ? (r.conductor || state.session.usuario.nombre || "-") : (state.session.usuario.nombre || "-"));
+    // La sesión puede haberse cerrado mientras la ruta estaba cargando: nunca debe romper el render
+    const nombreSesion = state.session?.usuario?.nombre || "-";
+    setText("route-conductor", r ? (r.conductor || nombreSesion) : nombreSesion);
     setText("route-fecha", fmtFechaCorta(r ? (r.fecha || state.routeDate || todayISO()) : (state.routeDate || todayISO())));
     setText("route-hoja", r ? `${r.hoja || ""} (${r.idRuta || ""})` : (state.sinPermisoRuta === "ANTIGUAS" ? "No tienes permiso para ver rutas antiguas. Contacta a oficina." : state.sinPermisoRuta === "FUTURAS" ? "No tienes permiso para ver rutas futuras. Contacta a oficina." : "No tienes una ruta asignada para esta fecha. Si crees que es un error, contacta a oficina."));
 
@@ -4942,11 +4944,24 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       <div><label>Fecha de pedido</label><input id="pv-f-fped" type="date" value="${esc(c?.fechaPedido || "")}"></div>
       <div><label>Fecha de entrega</label><input id="pv-f-fent" type="date" value="${esc(c?.fechaEntrega || "")}"></div>
       <div><label>Estado</label><select id="pv-f-estado">${["REGISTRADO", "APROBADO", "ENTREGADO"].map(e => `<option value="${e}"${String(c?.estado || "REGISTRADO").toUpperCase() === e ? " selected" : ""}>${e}</option>`).join("")}</select></div>
-      <div class="span-full"><label>Observación</label><input id="pv-f-obs" value="${esc(c?.observacion || "")}"></div>`;
+      <div class="span-full"><label>Observación</label><input id="pv-f-obs" value="${esc(c?.observacion || "")}"></div>
+      <div id="pv-cred-hint" class="pv-hint-live span-full"></div>`;
+    // Si el cliente hace un NUEVO pedido: el crédito se SUMA a su total aprobado y el cronograma sugiere la siguiente cuota
+    const hintCredito = async (idCliente) => {
+      const box = qs("#pv-cred-hint"); if (!box) return;
+      if (!idCliente) { box.textContent = "Elige el cliente para ver su crédito actual y lo que falta programar."; return; }
+      try {
+        const r = await API.preventaClienteResumen({ pin: state.session.pin, idPreventa: state.pv.id, idCliente });
+        if (!r || !r.ok) throw new Error(r?.error || "No se pudo leer el resumen del cliente.");
+        box.innerHTML = `Crédito actual del cliente: aprobado ${money(r.aprobado)} · programado ${money(r.programado)} · cobrado ${money(r.pagado)} · <strong>por programar ${money(r.porProgramar)}</strong>${r.porProgramar > 0.009 ? ` → al guardar, registra la cuota <strong>#${r.nextCuota}</strong> en Cronogramas` : ""}<br><span class="muted">Un nuevo pedido se SUMA al aprobado del mismo cliente; cada marca/orden es una fila de crédito.</span>`;
+      } catch (e) { box.textContent = e.message || String(e); }
+    };
     pvAbrirForm("credito", esEd ? "Editar crédito" : "Nuevo crédito por marca", "Un cliente puede tener varias marcas; cada crédito lleva su monto solicitado y aprobado.", html, async () => {
       const res = await API.preventaCreditoGuardar({ pin: state.session.pin, idPreventa: state.pv.id, idCredito: c?.idCredito || "", idPvc: esEd ? c.idPvc : (qs("#pv-f-pvc")?.value || ""), marca: qs("#pv-f-marca")?.value || "", numPedido: qs("#pv-f-numped")?.value || "", montoSolicitado: qs("#pv-f-sol")?.value || 0, montoAprobado: qs("#pv-f-apr")?.value || 0, fechaPedido: qs("#pv-f-fped")?.value || "", fechaEntrega: qs("#pv-f-fent")?.value || "", estado: qs("#pv-f-estado")?.value || "REGISTRADO", observacion: qs("#pv-f-obs")?.value || "" });
       if (!res || !res.ok) throw new Error(res?.error || "No se pudo guardar el crédito.");
     });
+    qs("#pv-f-pvc")?.addEventListener("change", (ev) => { const sel = clis.find(x => String(x.idPvc) === String(ev.target.value)); hintCredito(sel?.idCliente || ""); });
+    hintCredito(esEd ? c.idCliente : "");
   }
   async function pvAnularCredito(idCredito) {
     const motivo = window.prompt("Motivo de la anulación del crédito:");
