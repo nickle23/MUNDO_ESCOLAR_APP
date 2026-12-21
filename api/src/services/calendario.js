@@ -35,6 +35,24 @@ export async function eventosCalendario(params = {}) {
     for (const f of rF.recordset) eventos.push({ fecha: toDateStr(f.FECHA), tipo: 'FERIADO', titulo: `Feriado: ${f.NOMBRE || ''}`, detalle: 'Día no laborable', accion: esAdmin ? 'feriado' : '' });
   } catch (e) {}
 
+  // Asistencias ya registradas: solo para quien puede ver la sección (el maestro siempre)
+  if (esAdmin) {
+    try {
+      const uA = (await pool.request().input('id', sql.NVarChar(50), String(user.id)).query('SELECT TOP 1 ES_ADMIN_MAESTRO, PUEDE_VER_ASISTENCIAS FROM dbo.USUARIOS WHERE ID_USUARIO=@id')).recordset[0];
+      const puedeAsis = Number(uA?.ES_ADMIN_MAESTRO || 0) === 1 || Number(uA?.PUEDE_VER_ASISTENCIAS || 0) === 1;
+      if (puedeAsis) {
+        const rA = await pool.request().input('d', sql.Date, desde).input('h', sql.Date, hasta).query(`
+          SELECT CONVERT(date, FECHA) AS FECHA, COUNT(*) AS N,
+                 SUM(CASE WHEN UPPER(ISNULL(ESTADO,''))='PRESENTE' THEN 1 ELSE 0 END) AS PRESENTES,
+                 SUM(CASE WHEN UPPER(ISNULL(ESTADO,''))='TARDANZA' THEN 1 ELSE 0 END) AS TARDANZAS,
+                 SUM(CASE WHEN UPPER(ISNULL(ESTADO,''))='FALTA' THEN 1 ELSE 0 END) AS FALTAS
+          FROM dbo.REGISTROS_ASISTENCIA WHERE FECHA>=@d AND FECHA<=@h
+          GROUP BY CONVERT(date, FECHA) ORDER BY CONVERT(date, FECHA)`);
+        for (const a of rA.recordset) eventos.push({ fecha: toDateStr(a.FECHA), tipo: 'ASISTENCIA', titulo: `Asistencias registradas: ${a.N}`, detalle: `Presentes ${a.PRESENTES || 0} · Tardanzas ${a.TARDANZAS || 0}${Number(a.FALTAS || 0) ? ` · Faltas ${a.FALTAS}` : ''}`, accion: 'asistencia' });
+      }
+    } catch (e) {}
+  }
+
   // Preventas (inicio/fin) y cuotas por vencer: solo con acceso al modulo
   if (esAdmin) {
     let maestro = false, general = false;

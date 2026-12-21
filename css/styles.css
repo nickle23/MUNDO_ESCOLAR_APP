@@ -961,3 +961,54 @@ input[type="password"]::-webkit-credentials-auto-fill-button, input[type="passwo
 .dni-field input, .dni-field select { flex: 1 1 auto; min-width: 0; }
 .dni-field .btn { flex: 0 0 auto; white-space: nowrap; }
 @media (max-width: 640px) { .dni-field .btn { min-height: 42px; } }
+
+/* ===== Sistema visual moderno (Fiori/Horizon): jerarquia clara, botones siempre visibles ===== */
+:root {
+  --radius: 8px;
+  --radius-lg: 12px;
+  --border: #d5dbe1;
+  --border-strong: #b6c1cb;
+  --shadow: 0 1px 2px rgba(16,24,40,.06), 0 1px 3px rgba(16,24,40,.04);
+  --shadow-md: 0 6px 18px rgba(16,24,40,.12);
+}
+body.dark { --border: #43484e; --border-strong: #6a7076; --shadow: 0 1px 2px rgba(0,0,0,.35); --shadow-md: 0 6px 18px rgba(0,0,0,.45); }
+
+.card { border-radius: var(--radius-lg); border: 1px solid var(--border); box-shadow: var(--shadow); }
+
+/* Botones: cada tipo con su color, ninguno se funde con el fondo */
+.btn, .btn-light, .btn-back {
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--card);
+  color: var(--text-strong);
+  box-shadow: 0 1px 2px rgba(16,24,40,.06);
+}
+.btn:hover:not(:disabled), .btn-light:hover:not(:disabled) { background: var(--primary-soft); border-color: var(--primary); color: var(--primary-dark); }
+.btn-primary { background: var(--primary); border-color: var(--primary-dark); color: #fff; box-shadow: 0 2px 6px rgba(10,110,209,.28); }
+.btn-primary:hover:not(:disabled) { background: var(--primary-dark); border-color: var(--primary-dark); color: #fff; }
+.btn-danger { background: var(--danger-soft); color: var(--danger); border-color: #d99b9b; }
+.btn-danger:hover:not(:disabled) { background: #f7dcdc; border-color: var(--danger); color: var(--danger); }
+.btn-back { background: #f1f4f7; border-color: var(--border); box-shadow: none; }
+.btn-back:hover { background: var(--primary-soft); border-color: var(--primary); color: var(--primary-dark); }
+body.dark .btn-back { background: #343a40; }
+body.dark .btn-primary { color: #0c1b2a; }
+body.dark .btn-danger { background: #3d2525; border-color: #7a4a4a; }
+.btn:focus-visible, .btn-light:focus-visible, .btn-primary:focus-visible, .btn-danger:focus-visible, .btn-back:focus-visible, .admin-nav-btn:focus-visible, .route-nav-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+/* Campos y superficies */
+input:not([type=checkbox]):not([type=radio]), select, textarea { border-radius: 8px; }
+input:not([type=checkbox]):not([type=radio]):focus, select:focus, textarea:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--focus); outline: none; }
+.badge { border-radius: 999px; padding: 2px 9px; font-weight: 600; }
+.admin-table { border-radius: 10px; overflow: hidden; }
+.admin-table thead th { background: #f2f5f8; }
+body.dark .admin-table thead th { background: #23272b; }
+.admin-table tbody tr:hover { background: rgba(10,110,209,.045); }
+
+/* Tarjetas de deuda por cliente: toda la tarjeta entra al detalle */
+.deuda-cli-card { transition: border-color .12s ease, box-shadow .12s ease; }
+.deuda-cli-card:hover { border-color: var(--primary); box-shadow: var(--shadow-md); }
+
+/* Lista de deudas/cuotas a cobrar dentro de una fila de ruta */
+.ar-cobro-item { display: flex; gap: 8px; align-items: flex-start; padding: 3px 2px; }
+.ar-cobro-item input { margin-top: 3px; flex: 0 0 auto; }
+.ar-cobros-list { max-height: 260px; overflow: auto; padding-right: 2px; }

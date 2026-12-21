@@ -206,13 +206,13 @@ export async function clienteEstadoCuenta(params) {
   const cli = cr.recordset[0];
   if (!cli) throw new Error('Cliente no encontrado.');
   const hasVendD = (await pool.request().query("SELECT COL_LENGTH('dbo.DEUDAS','VENDEDOR') AS c")).recordset[0]?.c != null;
-  const dr = await pool.request().input('id', sql.NVarChar(50), idCliente).query(`SELECT ID_DEUDA, CREADO_EN, ID_RUTA_ORIGEN, ID_ENTREGA_ORIGEN, MONTO_ORIGINAL, FECHA_VENCIMIENTO, ESTADO, OBSERVACION, CREADO_POR${hasVendD ? ', VENDEDOR' : ", '' AS VENDEDOR"} FROM dbo.DEUDAS WHERE ID_CLIENTE=@id ORDER BY CREADO_EN ASC, ID_DEUDA ASC`);
+  const dr = await pool.request().input('id', sql.NVarChar(50), idCliente).query(`SELECT ID_DEUDA, CREADO_EN, ID_RUTA_ORIGEN, ID_ENTREGA_ORIGEN, MONTO_ORIGINAL, SALDO_PENDIENTE, FECHA_VENCIMIENTO, ESTADO, OBSERVACION, CREADO_POR${hasVendD ? ', VENDEDOR' : ", '' AS VENDEDOR"} FROM dbo.DEUDAS WHERE ID_CLIENTE=@id ORDER BY CREADO_EN ASC, ID_DEUDA ASC`);
   const mr = await pool.request().input('id', sql.NVarChar(50), idCliente).query(`SELECT ID_MOVIMIENTO, FECHA_HORA, TIPO, ID_RUTA, ID_ENTREGA, ID_DEUDA, MONTO_APLICADO, EFECTIVO, YAPE, TRANSFERENCIA, RESULTADO, USUARIO, OBSERVACION FROM dbo.MOVIMIENTOS WHERE ID_CLIENTE=@id${user.esAdminMaestro ? '' : ` AND TIPO NOT IN ('MOVIMIENTO_ELIMINADO','SISTEMA_REINICIADO','RESPALDO_CREADO','RESPALDO_DESCARGADO','RESPALDO_RESTAURADO','SEGURIDAD','DESCARGA')`} ORDER BY FECHA_HORA DESC, ID_MOVIMIENTO DESC`);
   const movimientos = mr.recordset.map(m => ({ idMovimiento: m.ID_MOVIMIENTO, fechaHora: fmtISO(m.FECHA_HORA), tipo: m.TIPO || '', idRuta: m.ID_RUTA || '', idEntrega: m.ID_ENTREGA || '', idDeuda: m.ID_DEUDA || '', montoAplicado: round2(toNum(m.MONTO_APLICADO)), efectivo: round2(toNum(m.EFECTIVO)), yape: round2(toNum(m.YAPE)), transferencia: round2(toNum(m.TRANSFERENCIA)), resultado: m.RESULTADO || '', usuario: m.USUARIO || '', observacion: m.OBSERVACION || '' }));
   const eventos = [];
   for (const d of dr.recordset) {
     if (String(d.ESTADO || '').toUpperCase() === 'ANULADA') continue;
-    eventos.push({ tipo: 'DEUDA', fechaHora: fmtISO(d.CREADO_EN), idDeuda: d.ID_DEUDA, idRuta: d.ID_RUTA_ORIGEN || '', idEntrega: d.ID_ENTREGA_ORIGEN || '', monto: round2(toNum(d.MONTO_ORIGINAL)), efectivo: 0, yape: 0, transferencia: 0, usuario: d.CREADO_POR || 'Sistema', observacion: d.OBSERVACION || '', vencimiento: toDateStr(d.FECHA_VENCIMIENTO), vendedor: d.VENDEDOR || '' });
+    eventos.push({ tipo: 'DEUDA', fechaHora: fmtISO(d.CREADO_EN), idDeuda: d.ID_DEUDA, idRuta: d.ID_RUTA_ORIGEN || '', idEntrega: d.ID_ENTREGA_ORIGEN || '', monto: round2(toNum(d.MONTO_ORIGINAL)), efectivo: 0, yape: 0, transferencia: 0, usuario: d.CREADO_POR || 'Sistema', observacion: d.OBSERVACION || '', vencimiento: toDateStr(d.FECHA_VENCIMIENTO), vendedor: d.VENDEDOR || '', saldoActual: round2(toNum(d.SALDO_PENDIENTE)), montoOriginal: round2(toNum(d.MONTO_ORIGINAL)), estadoDeuda: d.ESTADO || '' });
   }
   for (const m of movimientos) {
     if (String(m.tipo || '').toUpperCase() !== 'COBRO_DEUDA') continue;
