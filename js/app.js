@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v218";
+  const APP_VERSION = "v219";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -1833,6 +1833,20 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     return v;
   }
 
+  // Muestra solo las pestañas permitidas al usuario (el maestro ve todo)
+  function aplicarSeccionesVisibles() {
+    const esM = !!state.session?.usuario?.esAdminMaestro;
+    const u = state.session?.usuario || {};
+    qsa('.admin-nav-btn[data-admin-sec]').forEach(b => {
+      const s = b.getAttribute('data-admin-sec');
+      let ok;
+      if (s === 'asistencias') ok = esM || !!u.puedeVerAsistencias;
+      else if (s === 'nuevo') ok = esM || !!u.puedeVerPreventas;
+      else ok = esM || (u.secciones || {})[s] !== false;
+      b.classList.toggle('hidden', !ok);
+    });
+  }
+
   function setAdminSection(sec) {
     const allowed = ["dashboard","rutas","clientes","usuarios","deudas","vendedores","asistencias","nuevo"];
     state.admin.section = allowed.includes(sec) ? sec : "dashboard";
@@ -1843,6 +1857,11 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
 
   async function loadAdminSection(sec, opts = {}) {
     if (!state.session || !state.isAdmin) return;
+    // Seccion no permitida: no se entra (el maestro siempre puede)
+    if (sec && !['asistencias', 'nuevo', 'dashboard'].includes(sec) && !state.session?.usuario?.esAdminMaestro) {
+      const perms = state.session?.usuario?.secciones || {};
+      if (perms[sec] === false) { if (!opts.silent) toast("No tienes permiso para esa sección.", 3500); sec = 'dashboard'; }
+    }
     if (sec) setAdminSection(sec);
     const current = state.admin.section;
     const msg = qs("#admin-msg");
@@ -2855,10 +2874,15 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     if (!state.session || !state.isAdmin) return;
     setView("admin");
     qs("#subtitle").textContent = "Administración";
-    const bkCard = qs("#admin-backup-card"); if (bkCard) bkCard.classList.toggle("hidden", !state.session?.usuario?.esAdminMaestro);
+    aplicarSeccionesVisibles();
+    // Si no tiene la seccion Resumen, aterriza en la primera que si tenga
     const esMNav = !!state.session?.usuario?.esAdminMaestro;
-    const navAsist = qs("#nav-asistencias"); if (navAsist) navAsist.classList.toggle("hidden", !(esMNav || !!state.session?.usuario?.puedeVerAsistencias));
-    const navNuevo = qs("#nav-nuevo"); if (navNuevo) navNuevo.classList.toggle("hidden", !(esMNav || !!state.session?.usuario?.puedeVerPreventas));
+    const secsNav = state.session?.usuario?.secciones || {};
+    if (!esMNav && secsNav.dashboard === false) {
+      const primera = ['rutas', 'usuarios', 'vendedores', 'clientes', 'deudas'].find(s => secsNav[s] !== false);
+      if (primera) return loadAdminSection(primera);
+    }
+    const bkCard = qs("#admin-backup-card"); if (bkCard) bkCard.classList.toggle("hidden", !state.session?.usuario?.esAdminMaestro);
     setAdminSection(state.admin.section || "dashboard");
     await loadAdminSection(state.admin.section || "dashboard");
   }
@@ -2899,6 +2923,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         const pvdEl=qs("#adm-u-pvd"); if(pvdEl) pvdEl.checked=u.puedeVerDeudas!==false;
         const pasEl=qs("#adm-u-pas"); if(pasEl) pasEl.checked=!!u.puedeVerAsistencias;
         const pvpEl=qs("#adm-u-pvp"); if(pvpEl) pvpEl.checked=!!u.puedeVerPreventas;
+        qsa("[data-sec-perm]").forEach(chk => { const k = chk.getAttribute("data-sec-perm"); chk.checked = u.secciones ? (u.secciones[k] !== false) : true; });
         ensurePhoneRows("adm-u-tels", Array.isArray(u.telefonos)&&u.telefonos.length?u.telefonos:(u.telefono?[{tipo:"movil",numero:u.telefono}]:[]));
         ensureAddressRows("adm-u-dirs", Array.isArray(u.direcciones)&&u.direcciones.length?u.direcciones:(u.direccion?[{tipo:"casa",direccion:u.direccion}]:[]));
         openFormModal("usuario", { title: "Editar usuario", subtitle: `${u.nombre || u.idUsuario} · ID ${u.idUsuario}` });
@@ -2964,6 +2989,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const pcd=qs("#adm-u-pcd"); if(pcd) pcd.checked=false;
     const pas=qs("#adm-u-pas"); if(pas) pas.checked=false;
     const pvp=qs("#adm-u-pvp"); if(pvp) pvp.checked=false;
+    qsa("[data-sec-perm]").forEach(chk => { chk.checked = true; });
     ["adm-u-pva","adm-u-pvf","adm-u-pvd"].forEach(id=>{ const el=qs("#"+id); if(el) el.checked=true; });
     ensurePhoneRows("adm-u-tels",[]); ensureAddressRows("adm-u-dirs",[]);
   }
@@ -2997,6 +3023,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         puedeVerDeudas: !!qs("#adm-u-pvd")?.checked,
         puedeVerAsistencias: !!qs("#adm-u-pas")?.checked,
         puedeVerPreventas: !!qs("#adm-u-pvp")?.checked,
+        secciones: Object.fromEntries(qsa("[data-sec-perm]").map(chk => [chk.getAttribute("data-sec-perm"), chk.checked])),
         notas: qs("#adm-u-notas").value.trim()
       });
       if (!res || !res.ok) throw new Error(res?.error || "No se pudo guardar usuario.");
@@ -3009,6 +3036,8 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         }
         if (nombreNuevo) state.session.usuario.nombre = nombreNuevo;
         state.session.usuario.rol = rolNuevo;
+        state.session.usuario.secciones = Object.fromEntries(qsa("[data-sec-perm]").map(chk => [chk.getAttribute("data-sec-perm"), chk.checked]));
+        aplicarSeccionesVisibles();
         state.isAdmin = String(rolNuevo).toUpperCase() === "ADMIN";
         saveSession();
         actualizarSaludo();
@@ -3140,7 +3169,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       const hjEl = qs("#adm-e-hj"); if (hjEl) hjEl.value = e.horasJornada ?? "";
       const fingEl = qs("#adm-e-fing"); if (fingEl) fingEl.value = e.fechaIngreso || "";
       qs("#adm-e-telefono").value = e.telefono || ""; qs("#adm-e-activo").value = e.activo ? "1" : "0"; qs("#adm-e-notas").value = e.notas || "";
-      hideLayer("empleados-modal");
+      // La lista de empleados se mantiene abierta detrás: solo se cierra el formulario al guardar
       openFormModal("empleado", { title: "Editar empleado", subtitle: `${e.nombre || e.idEmpleado} · ID ${e.idEmpleado}` });
     }));
     qsa("[data-del-emp]", box).forEach(b => b.addEventListener("click", async () => {
@@ -3533,7 +3562,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const j = qs("#adm-e-jornada"); if (j) j.value = "Completa";
     const act = qs("#adm-e-activo"); if (act) act.value = "1";
   }
-  function openNewEmpleadoForm() { hideLayer("empleados-modal"); resetEmpleadoForm(); openFormModal("empleado"); }
+  function openNewEmpleadoForm() { resetEmpleadoForm(); openFormModal("empleado"); }
 
   async function saveAdminEmpleado() {
     const msg = qs("#form-modal-msg"); if (msg) { msg.textContent = "Guardando..."; msg.className = "msg muted"; }

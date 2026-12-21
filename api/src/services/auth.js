@@ -31,7 +31,16 @@ async function verifyPin(params = {}) {
   const row = r.recordset[0];
   if (!row) throw new Error('PIN inválido o usuario inactivo.');
   if (Number(row.NCONPIN || 0) > 1) throw new Error('Este PIN está asignado a más de un usuario. Contacta al administrador para corregirlo.');
+  // Permisos por seccion del panel: sin fila guardada la seccion queda permitida (compatibilidad)
+  const SECCIONES_PANEL = ['dashboard', 'rutas', 'usuarios', 'vendedores', 'clientes', 'deudas'];
+  const secciones = {};
+  for (const s of SECCIONES_PANEL) secciones[s] = true;
+  try {
+    const ps = await pool.request().input('id', sql.NVarChar(50), String(row.ID_USUARIO)).query('SELECT SECCION, PERMITIDO FROM dbo.PERMISOS_USUARIO WHERE ID_USUARIO=@id');
+    for (const x of ps.recordset) { if (SECCIONES_PANEL.includes(String(x.SECCION))) secciones[String(x.SECCION)] = Number(x.PERMITIDO) === 1; }
+  } catch (e) {}
   return {
+    secciones,
     id: String(row.ID_USUARIO),
     nombre: String(row.NOMBRE || ''),
     conductorHoja: String(row.CONDUCTOR_HOJA || ''),

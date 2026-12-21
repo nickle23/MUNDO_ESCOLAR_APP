@@ -9,7 +9,7 @@ import { getRouteToday, listRoutes, listRouteDates, getRouteById } from './servi
 import { saveEntrega, finalizarRuta } from './services/saveEntrega.js';
 import { getClientDebts, listDeudores, cobrarDeudas, registrarDeudaManual, clienteEstadoCuenta, clienteEstadoCuentaCSV } from './services/debts.js';
 import { adminSaveCargaAutoventa, registrarVentaAutoventa, anularVentaAutoventa, buscarClientes } from './services/autoventa.js';
-import { adminDashboard, adminListRutas, adminRouteDetail, adminDeudas, adminMovimientos, adminListUsuarios, adminSaveUsuario, adminKickUsuario, adminListClientes, adminSaveCliente, adminDeleteCliente, adminDeleteRuta, adminReopenRuta, adminCreateRuta, adminUpdateRuta, adminAddEntrega, adminDeleteEntrega, adminReorderEntregas, adminFinalizarRuta, adminListVendedores, adminSaveVendedor, adminBackup, adminRestore, adminPresencia, adminBackupListar, adminBackupCrear, adminBackupArchivo, adminMovimientosCSV, adminResetSistema, adminSistemaCompleto, adminDeleteMovimiento, adminDeleteMovimientosRango, adminCajaDetalle, adminDeleteUsuario, adminDeleteVendedor, adminActivarCobrosRuta } from './services/admin.js';
+import { adminDashboard, adminListRutas, adminRouteDetail, adminDeudas, adminMovimientos, adminListUsuarios, adminSaveUsuario, adminKickUsuario, adminListClientes, adminSaveCliente, adminDeleteCliente, adminDeleteRuta, adminReopenRuta, adminCreateRuta, adminUpdateRuta, adminAddEntrega, adminDeleteEntrega, adminReorderEntregas, adminFinalizarRuta, adminListVendedores, adminSaveVendedor, adminBackup, adminRestore, adminPresencia, adminBackupListar, adminBackupCrear, adminBackupArchivo, adminMovimientosCSV, adminResetSistema, adminSistemaCompleto, adminDeleteMovimiento, adminDeleteMovimientosRango, adminCajaDetalle, adminDeleteUsuario, adminDeleteVendedor, adminActivarCobrosRuta, requireSeccion } from './services/admin.js';
 import { asistenciasEmpleados, asistenciasGuardarEmpleado, asistenciasEliminarEmpleado, asistenciasDia, asistenciasGuardarDia, asistenciasReporte, asistenciasFeriados, asistenciasGuardarFeriado, asistenciasEliminarFeriado, asistenciasEliminarRegistros } from './services/asistencias.js';
 import { eventosCalendario } from './services/calendario.js';
 import { preventasListar, preventaGuardar, preventaCerrar, preventaReabrir, preventaDetalle, preventaClientes, preventaClienteAgregar, preventaClienteGuardar, preventaCreditos, preventaCreditoGuardar, preventaCreditoAnular, preventaCronograma, preventaCuotaGuardar, preventaCuotaEliminar, preventaPagos, preventaPagoRegistrar, preventaPagoAnular, preventaDespachos, preventaDespachoRegistrar, preventaDespachoAnular, preventaEstadoCuenta, preventaReporteGeneral, preventaPermisos, preventaPermisoGuardar, preventaAuditoria, preventaEliminar, preventaClienteQuitar, preventaCreditoEliminar, preventaClienteCrearAgregar, preventaDespachoEditar, preventaClienteResumen } from './services/preventas.js';
@@ -18,7 +18,7 @@ dotenv.config();
 if (!process.env.TZ) process.env.TZ = 'America/Lima';
 
 // Debe coincidir con APP_VERSION en js/app.js y con CACHE en sw.js (subir los tres juntos en cada release)
-const APP_VERSION = 'v218';
+const APP_VERSION = 'v219';
 
 const app = express();
 app.disable('x-powered-by');
@@ -189,6 +189,16 @@ async function dispatch(action, params) {
   }
 }
 
+// Cada acción del panel exige el permiso de su sección (control total por usuario; el maestro siempre entra)
+const SECCION_DE_ACCION = {
+  adminDashboard: 'dashboard', adminCajaDetalle: 'dashboard', adminPresencia: 'dashboard', adminBackup: 'dashboard', adminBackupListar: 'dashboard', adminBackupCrear: 'dashboard', adminBackupArchivo: 'dashboard', adminBackupDescargar: 'dashboard', adminRestore: 'dashboard', adminResetSistema: 'dashboard', adminSistemaCompleto: 'dashboard',
+  adminListRutas: 'rutas', adminRouteDetail: 'rutas', adminCreateRuta: 'rutas', adminUpdateRuta: 'rutas', adminAddEntrega: 'rutas', adminDeleteEntrega: 'rutas', adminReorderEntregas: 'rutas', adminFinalizarRuta: 'rutas', adminReopenRuta: 'rutas', adminDeleteRuta: 'rutas', adminActivarCobrosRuta: 'rutas',
+  adminSaveUsuario: 'usuarios', adminKickUsuario: 'usuarios', adminDeleteUsuario: 'usuarios',
+  adminSaveVendedor: 'vendedores', adminDeleteVendedor: 'vendedores',
+  adminSaveCliente: 'clientes', adminDeleteCliente: 'clientes',
+  adminDeudas: 'deudas', adminMovimientos: 'deudas', adminMovimientosDescargar: 'deudas', adminDeleteMovimiento: 'deudas', adminDeleteMovimientosRango: 'deudas',
+};
+
 app.all('/api', async (req, res) => {
   const ip = clientIp(req);
   let params = {};
@@ -209,6 +219,8 @@ app.all('/api', async (req, res) => {
         return res.status(429).json(fail(`Demasiados intentos fallidos con este PIN. Intenta de nuevo en ${mins} minuto(s).`));
       }
     }
+    const secAccion = SECCION_DE_ACCION[action];
+    if (secAccion) await requireSeccion(params, secAccion);
     if (action === 'adminSistemaCompleto') {
       const f = await adminSistemaCompleto(params);
       return res.download(f.ruta, f.nombre, () => { try { fs.unlinkSync(f.ruta); } catch (e) {} });
