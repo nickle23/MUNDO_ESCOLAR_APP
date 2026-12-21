@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v216";
+  const APP_VERSION = "v217";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -5281,9 +5281,18 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     box.innerHTML = `${pvDetalleHead("despachos", "Despachos por crédito")}
       ${pvFiltro("despachos", "Buscar marca o estado…")}
       ${pvPuedeEscribir() ? `<div class="item-actions" style="margin:0 0 8px"><button class="btn btn-primary" id="pv-add-desp" type="button">+ Nuevo despacho</button></div>` : ""}
-      ${pvTabla(["N°", "Fecha", "Marca", "Monto", "Estado", "Acciones"],
-      lista.map(d => [String(d.numero), pvD(d.fecha), esc(d.marca), money(d.monto), d.estado === "ANULADO" ? `<span class="badge st-RECHAZADO">ANULADO</span><div class="muted small">${esc(d.motivoAnulacion || "")}</div>` : `<span class="badge st-PAGADO">ACTIVO</span>`, pvPuedeEscribir() && d.estado === "ACTIVO" ? `<div class="pv-acciones-fila"><button class="btn btn-light btn-small" data-pv-edit-desp="${esc(d.idDespacho)}" type="button">Editar</button><button class="btn btn-danger btn-small" data-pv-anul-desp="${esc(d.idDespacho)}" type="button">Anular</button></div>` : ""]),
-      ["", "", "", "r", "", ""])}
+      ${(() => {
+        // Agrupado por despacho (fecha): el mismo día comparte número aunque haya varias marcas
+        const grupos = [];
+        for (const d of lista) { let g = grupos.find(x => Number(x.numero) === Number(d.numero)); if (!g) { g = { numero: d.numero, fecha: d.fecha, rows: [] }; grupos.push(g); } g.rows.push(d); }
+        grupos.sort((a, b) => Number(b.numero) - Number(a.numero));
+        const filas = grupos.map(g => {
+          const act = g.rows.filter(x => x.estado === "ACTIVO").reduce((a, x) => a + x.monto, 0);
+          return `<tr class="pv-desp-grupo"><td colspan="5"><strong>Despacho #${g.numero}</strong> · ${esc(pvD(g.fecha))} · ${g.rows.length} registro(s) · <strong>${money(act)}</strong></td></tr>` +
+            g.rows.map(d => `<tr><td>${esc(d.marca)}<div class="muted small">${esc(d.clienteNombre)}</div></td><td>${esc(d.clienteNombre)}</td><td class="r">${money(d.monto)}</td><td>${d.estado === "ANULADO" ? `<span class="badge st-RECHAZADO">ANULADO</span><div class="muted small">${esc(d.motivoAnulacion || "")}</div>` : `<span class="badge st-PAGADO">ACTIVO</span>`}</td><td>${pvPuedeEscribir() && d.estado === "ACTIVO" ? `<div class="pv-acciones-fila"><button class="btn btn-light btn-small" data-pv-edit-desp="${esc(d.idDespacho)}" type="button">Editar</button><button class="btn btn-danger btn-small" data-pv-anul-desp="${esc(d.idDespacho)}" type="button">Anular</button></div>` : ""}</td></tr>`).join("");
+        }).join("");
+        return `<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Marca / Cliente</th><th>Cliente</th><th class="r">Monto</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>${filas || '<tr><td colspan="5" class="c">Sin registros.</td></tr>'}</tbody></table></div>`;
+      })()}
       <div class="muted small mt"><strong>Total despachado vigente del cliente:</strong> ${money(tot)} · los despachos no afectan la deuda cobrada</div>`;
     qs("#pv-add-desp")?.addEventListener("click", () => pvFormDespacho());
     qsa("[data-pv-anul-desp]", box).forEach(b => b.addEventListener("click", () => pvAnularDespacho(b.getAttribute("data-pv-anul-desp"))));
@@ -5309,6 +5318,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       <div><label>Fecha *</label><input id="pv-f-fecha" type="date" value="${todayISO()}"></div>
       <div><label>Monto (S/) *</label><input id="pv-f-monto" type="number" step="0.01" min="0.01" inputmode="decimal"></div>
       <div class="span-full"><label>Observación</label><input id="pv-f-obs" placeholder="Ej: guía 001-235, 3 cajas"></div>
+      <div id="pv-desp-grupo-hint" class="pv-hint-live span-full"></div>
       <div id="pv-desp-hint" class="pv-hint-live span-full"></div>`;
     pvAbrirForm("despacho", "Nuevo despacho", "El despacho es mercadería entregada: no se confunde con la deuda cobrada.", html, async () => {
       const res = await API.preventaDespachoRegistrar({ pin: state.session.pin, idPreventa: state.pv.id, idCredito: qs("#pv-f-credito")?.value || "", fecha: qs("#pv-f-fecha")?.value || "", monto: qs("#pv-f-monto")?.value || 0, observacion: qs("#pv-f-obs")?.value || "" });
@@ -5328,6 +5338,17 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     qs("#pv-f-credito")?.addEventListener("change", hintDesp);
     qs("#pv-f-monto")?.addEventListener("input", hintDesp);
     hintDesp();
+    // Muestra a qué despacho (número por fecha) se sumará este registro
+    const hintGrupo = () => {
+      const f = qs("#pv-f-fecha")?.value || "";
+      const box = qs("#pv-desp-grupo-hint"); if (!box) return;
+      const des = state.pv.raw?.despachos || [];
+      const g = des.find(d => d.fecha === f);
+      const maxN = des.reduce((a, d) => Math.max(a, Number(d.numero || 0)), 0);
+      box.innerHTML = !f ? "" : (g ? `Ese día ya tiene el <strong>Despacho #${g.numero}</strong>: este registro se agrupará con él.` : `Será un despacho nuevo: <strong>#${maxN + 1}</strong> del ${esc(pvD(f))}.`);
+    };
+    qs("#pv-f-fecha")?.addEventListener("change", hintGrupo);
+    hintGrupo();
   }
   async function pvAnularDespacho(idDespacho) {
     const motivo = window.prompt("Motivo de la anulación del despacho:");

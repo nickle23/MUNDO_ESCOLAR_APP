@@ -923,6 +923,7 @@ body.dark .admin-table tbody tr:nth-child(even):not(:hover) td { background: rgb
 .pv-chip-filtro { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0 8px; font-size: 12px; }
 .pv-hint-live { margin-top: 6px; font-size: 12px; font-weight: 600; color: var(--text-strong); }
 .pv-acciones-fila { display: flex; gap: 4px; flex-wrap: wrap; }
+.pv-desp-grupo td { background: var(--bg-subtle); font-size: 12px; color: var(--text-strong); }
 .pv-acciones-fila .btn { white-space: nowrap; }
 .pv-cal-acciones { margin-top: 8px; }
 @media (max-width: 640px) { .pv-filtro-card { max-width: none; } .pv-cal-grid .cal-day { min-height: 36px; } }

@@ -586,11 +586,14 @@ export async function preventaDespachoRegistrar(params) {
   if (round2(despachado + monto) > round2(toNum(cr.MONTO_APROBADO) + 0.011)) throw new Error(`Ya se despachó S/ ${despachado.toFixed(2)}; el saldo pendiente de despacho es S/ ${round2(toNum(cr.MONTO_APROBADO) - despachado).toFixed(2)}.`);
   const fecha = fechaValida(params.fecha, 'fecha de despacho') || todayISO();
   const obs = cleanStr(params.observacion, 500);
-  const num = Number((await pool.request().input('pv', sql.NVarChar(50), idPreventa).query('SELECT ISNULL(MAX(NUMERO_CORRELATIVO),0)+1 AS n FROM dbo.DESPACHOS_PREVENTA WHERE ID_PREVENTA=@pv')).recordset[0]?.n || 1);
+  // Un despacho es por FECHA: si ese día ya hubo despachos, se agrupa con el mismo número
+  const numDia = Number((await pool.request().input('pv', sql.NVarChar(50), idPreventa).input('f', sql.Date, fecha).query('SELECT TOP 1 NUMERO_CORRELATIVO AS n FROM dbo.DESPACHOS_PREVENTA WHERE ID_PREVENTA=@pv AND FECHA_DESPACHO=@f ORDER BY NUMERO_CORRELATIVO')).recordset[0]?.n || 0);
+  const num = numDia || Number((await pool.request().input('pv', sql.NVarChar(50), idPreventa).query('SELECT ISNULL(MAX(NUMERO_CORRELATIVO),0)+1 AS n FROM dbo.DESPACHOS_PREVENTA WHERE ID_PREVENTA=@pv')).recordset[0]?.n || 1);
   const id = nid('DES');
   await pool.request().input('id', sql.NVarChar(50), id).input('pv', sql.NVarChar(50), idPreventa).input('cr', sql.NVarChar(50), idCredito).input('cli', sql.NVarChar(50), cr.ID_CLIENTE)
     .input('num', sql.Int, num).input('f', sql.Date, fecha).input('m', sql.Decimal(18, 2), monto).input('obs', sql.NVarChar(500), obs || null).input('usr', sql.NVarChar(150), user.nombre || user.id)
     .query('INSERT INTO dbo.DESPACHOS_PREVENTA (ID_DESPACHO,ID_PREVENTA,ID_CREDITO,ID_CLIENTE,NUMERO_CORRELATIVO,FECHA_DESPACHO,MONTO,OBSERVACION,REGISTRADO_POR) VALUES (@id,@pv,@cr,@cli,@num,@f,@m,@obs,@usr)');
+  await renumerarDespachos(pool, idPreventa);
   await auditar(pool, user, idPreventa, 'DESPACHO_REGISTRADO', `Despacho #${num} S/ ${monto.toFixed(2)} · ${cr.MARCA} · ${cr.ID_CLIENTE}`, null, { monto, fecha, numero: num });
   return { ok: true, idDespacho: id, numero: num, saldoDespacho: round2(toNum(cr.MONTO_APROBADO) - despachado - monto) };
 }
@@ -612,8 +615,18 @@ export async function preventaDespachoEditar(params) {
   if (round2(otros + monto) > round2(aprobado + 0.011)) throw new Error(`Los despachos superarían el monto aprobado del crédito (S/ ${aprobado.toFixed(2)}). Otros despachos: S/ ${otros.toFixed(2)}.`);
   await pool.request().input('id', sql.NVarChar(50), idDespacho).input('m', sql.Decimal(18, 2), monto).input('f', sql.Date, fecha).input('obs', sql.NVarChar(500), obs || null)
     .query('UPDATE dbo.DESPACHOS_PREVENTA SET MONTO=@m, FECHA_DESPACHO=@f, OBSERVACION=@obs WHERE ID_DESPACHO=@id');
-  await auditar(pool, user, idPreventa, 'DESPACHO_EDITADO', `Despacho #${ex.NUMERO_CORRELATIVO} (${cr.MARCA || ''}) editado`, { monto: toNum(ex.MONTO), fecha: toDateStr(ex.FECHA_DESPACHO), observacion: ex.OBSERVACION }, { monto, fecha, observacion: obs });
+  await renumerarDespachos(pool, idPreventa);
+  await auditar(pool, user, idPreventa, 'DESPACHO_EDITADO', `Despacho del ${toDateStr(ex.FECHA_DESPACHO)} (${cr.MARCA || ''}) editado`, { monto: toNum(ex.MONTO), fecha: toDateStr(ex.FECHA_DESPACHO), observacion: ex.OBSERVACION }, { monto, fecha, observacion: obs });
   return { ok: true };
+}
+
+// Numera los despachos por FECHA dentro de la preventa: mismo día = mismo número (1er despacho, 2do despacho...)
+async function renumerarDespachos(pool, idPreventa) {
+  await pool.request().input('pv', sql.NVarChar(50), idPreventa).query(`
+    ;WITH g AS (SELECT ID_DESPACHO, DENSE_RANK() OVER (ORDER BY FECHA_DESPACHO ASC) AS rn FROM dbo.DESPACHOS_PREVENTA WHERE ID_PREVENTA=@pv)
+    UPDATE d SET d.NUMERO_CORRELATIVO = g.rn
+    FROM dbo.DESPACHOS_PREVENTA d INNER JOIN g ON g.ID_DESPACHO = d.ID_DESPACHO
+    WHERE d.ID_PREVENTA = @pv`);
 }
 
 export async function preventaDespachoAnular(params) {
