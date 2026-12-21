@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v215";
+  const APP_VERSION = "v216";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -4385,6 +4385,14 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const a = document.createElement("a"); a.href = url; a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
   }
+  // Espacio de firmas al final de cada reporte impreso (un buen espacio para firmar a mano)
+  function firmasImpresion(l1 = "Firma del cliente", l2 = "Firma del responsable") {
+    return `<div style="display:flex;gap:48pt;margin-top:64pt;page-break-inside:avoid">
+      <div style="flex:1;border-top:.9pt solid #444;padding-top:5pt;text-align:center;font-size:9pt">${esc(l1)}</div>
+      <div style="flex:1;border-top:.9pt solid #444;padding-top:5pt;text-align:center;font-size:9pt">${esc(l2)}</div>
+    </div>`;
+  }
+
   function pvImprimir(titulo, cuerpo) {
     const w = window.open("", "_blank");
     if (!w) { toast("Permite ventanas emergentes para imprimir.", 4000); return; }
@@ -5528,7 +5536,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   }
   function pvImprimirReporte() {
     const rep = state.pv.repActual; if (!rep) { toast("Genera primero el reporte.", 3000); return; }
-    pvImprimir(rep.titulo, `<div class="hdr"><div><h1>DISTRIBUIDORA MUNDO ESCOLAR S.A.C.</h1><div class="sub">${esc(rep.titulo)}</div></div><div class="sub">${esc(rep.preventa?.nombre || "")}<br>${esc(rep.preventa?.codigo || "")}</div></div>${pvFichaClienteImpresion(rep.cliente, rep.preventa)}${pvTablaImpresion(rep.headers, rep.rows, rep.aligns)}`);
+    pvImprimir(rep.titulo, `<div class="hdr"><div><h1>DISTRIBUIDORA MUNDO ESCOLAR S.A.C.</h1><div class="sub">${esc(rep.titulo)}</div></div><div class="sub">${esc(rep.preventa?.nombre || "")}<br>${esc(rep.preventa?.codigo || "")}</div></div>${pvFichaClienteImpresion(rep.cliente, rep.preventa)}${pvTablaImpresion(rep.headers, rep.rows, rep.aligns)}${firmasImpresion()}`);
   }
   function pvExcelReporte() {
     const rep = state.pv.repActual; if (!rep) { toast("Genera primero el reporte.", 3000); return; }
@@ -5745,6 +5753,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       <h1>DISTRIBUIDORA MUNDO ESCOLAR S.A.C.</h1><h2 style="margin-top:2pt">Reporte de deudores</h2><h2>Clientes con saldo pendiente, vendedor asignado y detalle de deuda</h2>
       <div class="meta"><div><strong>Fecha:</strong> ${esc(fmtFechaCorta(todayISO()))}</div><div><strong>Registros:</strong> ${list.length}</div><div><strong>Saldo total: S/ ${total.toFixed(2)}</strong></div></div>
       <table><colgroup><col style="width:4%"><col style="width:26%"><col style="width:12%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:9%"><col style="width:9%"></colgroup><thead><tr><th class="c">#</th><th>Cliente / Dirección</th><th>Vendedor</th><th class="c">Origen</th><th class="c">Vence</th><th class="r">Original</th><th class="r">Saldo</th><th>Ruta</th><th>Obs. cobro</th></tr></thead><tbody>${rows}</tbody></table>
+      ${firmasImpresion()}
       </body></html>`;
     const w = window.open("", "_blank");
     if (!w) { toast("Permite ventanas emergentes para imprimir el reporte.", 4000); return; }
@@ -5789,7 +5798,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       <div class="totals"><div>Efectivo: S/ ${num(cob.efectivo).toFixed(2)}</div><div>Yape: S/ ${num(cob.yape).toFixed(2)}</div><div>Transferencia: S/ ${num(cob.transferencia).toFixed(2)}</div></div>
       <div class="sm" style="margin-top:4pt">Nota: la caja del día incluye cobros de deudas de días anteriores registrados hoy, por eso puede diferir del total por rutas de la fecha. El monto de pedidos es el valor vendido de la fecha (cobrado o por cobrar).</div>
       <div class="foot"><div><strong>Generado:</strong> ${esc(fmtFechaLocal(new Date().toISOString(), true))}</div></div>
-      <div class="sign">Firma responsable</div>
+      ${firmasImpresion()}
       </body></html>`;
     const w = window.open("", "_blank");
     if (!w) { toast("Permite ventanas emergentes para imprimir el cierre.", 4000); return; }
@@ -5887,7 +5896,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       <div class="totals"><div><strong>Total ruta: S/ ${totalMonto.toFixed(2)}</strong></div><div><strong>Efectivo: S/ ${totalEf.toFixed(2)}</strong></div><div><strong>Yape: S/ ${totalYa.toFixed(2)}</strong></div><div><strong>Transferencia: S/ ${totalTr.toFixed(2)}</strong></div><div><strong>Total pagado pedidos: S/ ${totalPag.toFixed(2)}</strong></div><div><strong>TOTAL GENERAL A RENDIR: S/ ${totalGeneralPrint.toFixed(2)}</strong></div></div><div class="sm" style="margin-top:2pt">Incluye: pedidos S/ ${totalPag.toFixed(2)}${totalCobro ? ` · cobro de deudas S/ ${totalCobro.toFixed(2)}` : ""}${avTotalPrint ? ` · autoventa S/ ${avTotalPrint.toFixed(2)}` : ""}</div>${cuadrePrint}
       ${(() => { const av = r.autoventa || state.autoventa || {}; const cg = Array.isArray(av.carga) ? av.carga : []; if (!cg.length) return ""; const rowsAv = cg.map((it, i) => `<tr><td class="c">${i + 1}</td><td><strong>${esc(it.producto)}</strong></td><td class="c">${esc(it.cantidad)}</td><td class="r">S/ ${Number(it.precioUnitario || 0).toFixed(2)}</td><td class="c tot-cell"><strong>${esc(it.cantidadVendida)}</strong></td><td class="c tot-cell"><strong>${esc(it.quedan)}</strong></td><td class="r tot-cell"><strong>S/ ${(Number(it.precioUnitario || 0) * Number(it.cantidadVendida || 0)).toFixed(2)}</strong></td></tr>`).join(""); return `<h2 style="margin-top:14pt"><strong>AUTOVENTA — Productos a bordo para vender en ruta</strong></h2><table><colgroup><col style="width:5%"><col style="width:34%"><col style="width:12%"><col style="width:14%"><col style="width:11%"><col style="width:11%"><col style="width:13%"></colgroup><thead><tr><th class="c">#</th><th>Producto</th><th class="c">Llevados</th><th class="r">Precio unit.</th><th class="c">Vendidos</th><th class="c">Quedan</th><th class="r">Total vendido</th></tr></thead><tbody>${rowsAv}</tbody></table><div class="totals"><div><strong>Autoventa vendida: S/ ${Number(av.totales?.totalVendido || 0).toFixed(2)} (incluido en el TOTAL GENERAL A RENDIR)</strong></div><div><strong>Efectivo: S/ ${Number(av.totales?.efectivo || 0).toFixed(2)}</strong></div><div><strong>Yape: S/ ${Number(av.totales?.yape || 0).toFixed(2)}</strong></div><div><strong>Transferencia: S/ ${Number(av.totales?.transferencia || 0).toFixed(2)}</strong></div></div>`; })()}
       <div class="foot"><div><strong>Entregas:</strong> ${ents.length}</div><div><strong>Generado:</strong> ${esc(fmtFechaLocal(new Date().toISOString(), true))}</div></div>
-      <div class="sign">Firma responsable</div>
+      ${firmasImpresion()}
       </body></html>`;
     const w = window.open("", "_blank");
     if (!w) { toast("Permite ventanas emergentes para imprimir la ruta.", 4000); return; }
