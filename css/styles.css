@@ -868,6 +868,11 @@ body:has(#view-login:not(.hidden)) #view-login .card { border-top: 3px solid var
 /* En monitores muy anchos el contenido no se estira sin fin: queda centrado y legible */
 @media (min-width: 1680px) { main { max-width: 1680px; } }
 
+/* En pantallas chicas el subtitulo del modal se lee completo (se envuelve, nunca se corta con "...") */
+@media (max-width: 760px) {
+  .modal-subtitle { white-space: normal; overflow: visible; text-overflow: clip; }
+}
+
 /* ===== PRE VENTAS: indicadores, graficos de barras y tarjetas ===== */
 .pv-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-top: 10px; }
 .pv-metrics > div { border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; background: var(--card); min-width: 0; }
