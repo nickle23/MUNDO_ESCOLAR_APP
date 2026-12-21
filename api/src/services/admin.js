@@ -88,11 +88,17 @@ export async function requireSeccion(params, sec) {
   if (user.esAdminMaestro) return user;
   const seccion = String(sec || '');
   if (!SECCIONES_PANEL.includes(seccion)) return user;
+  // La lectura del panel operativo (dashboard) también la necesita la sección Rutas: quien gestiona rutas
+  // no debe quedar con la pantalla vacía por no tener Resumen. El resto de secciones exigen la suya.
+  const alternativas = seccion === 'dashboard' ? ['dashboard', 'rutas'] : [seccion];
   const pool = await getPool();
-  const r = await pool.request().input('id', sql.NVarChar(50), String(user.id || '')).input('sec', sql.NVarChar(30), seccion)
-    .query('SELECT TOP 1 PERMITIDO FROM dbo.PERMISOS_USUARIO WHERE ID_USUARIO=@id AND SECCION=@sec');
-  const row = r.recordset[0];
-  if (row && Number(row.PERMITIDO) === 0) throw new Error('No tienes permiso para entrar a esta sección. El admin maestro puede activártela en Usuarios.');
+  const reqPerm = pool.request().input('id', sql.NVarChar(50), String(user.id || ''));
+  alternativas.forEach((s, i) => reqPerm.input('sec' + i, sql.NVarChar(30), s));
+  const r = await reqPerm.query(`SELECT SECCION, PERMITIDO FROM dbo.PERMISOS_USUARIO WHERE ID_USUARIO=@id AND SECCION IN (${alternativas.map((_, i) => '@sec' + i).join(',')})`);
+  const mapa = new Map(r.recordset.map(x => [String(x.SECCION), Number(x.PERMITIDO)]));
+  // Sin fila guardada = permitido (compatibilidad); basta con que una alternativa esté permitida
+  const permitido = alternativas.some(s => !mapa.has(s) || mapa.get(s) === 1);
+  if (!permitido) throw new Error('No tienes permiso para entrar a esta sección. El admin maestro puede activártela en Usuarios.');
   return user;
 }
 

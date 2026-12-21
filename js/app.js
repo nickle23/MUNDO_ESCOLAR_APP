@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v222";
+  const APP_VERSION = "v223";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -741,7 +741,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     const isNotTodayRoute = routeDate !== String(todayISO());
     const routeReadOnly = (isViewingHistory() || (isNotTodayRoute && !isAdminEdit)) && !isDebtMode;
     const locked = (routeIsFinalizada() || routeReadOnly) && !isDebtMode;
-    const canDebt = (!!state.puedeCobrarDeudas || !!state.route?.cobrosTemporales) && !routeReadOnly;
+    const canDebt = (state.returnTo === "deudores" ? !!state.puedeCobrarDeudas : puedeCobrarEnRuta()) && !routeReadOnly;
     const est = String(qs("#estado-entrega")?.value || "PENDIENTE").toUpperCase();
     const noEntrega = isNoEntregaEstado(est);
     const tog = (id, hide) => { const el = qs("#"+id); if (el) el.classList.toggle("hidden", !!hide); };
@@ -995,6 +995,9 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
 
   function roundMoney(v){ return Math.round((num(v) + Number.EPSILON) * 100) / 100; }
 
+  // Un solo criterio de cobro en la visita: permiso global del usuario O permiso temporal activo en ESTA ruta
+  function puedeCobrarEnRuta() { return !!state.puedeCobrarDeudas || !!state.route?.cobrosTemporales; }
+
   // Cuotas PRE VENTAS vigentes del cliente en la tarjeta de cobro del detalle (abono por cuota)
   async function loadPvCobrosDetalle(idCliente) {
     const block = qs("#cobro-pv-block"); const list = qs("#cobro-pv-detail-list");
@@ -1004,7 +1007,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     if (!prevs.length) { block.classList.add("hidden"); list.innerHTML = ""; return; }
     block.classList.remove("hidden");
     const isDebtMode = state.returnTo === "deudores";
-    const canDebt = (!!state.puedeCobrarDeudas || !!state.route?.cobrosTemporales) && !(isViewingHistory() && !isDebtMode);
+    const canDebt = (isDebtMode ? !!state.puedeCobrarDeudas : puedeCobrarEnRuta()) && !(isViewingHistory() && !isDebtMode);
     const disabled = !canDebt;
     list.innerHTML = prevs.map(pv => `<div class="muted small" style="margin:6px 0 2px"><strong>${esc(pv.codigo || "PRE VENTAS")}</strong> · ${esc(pv.nombre || "")} — saldo ${money(pv.total)}</div>` + pv.cuotas.map(c => `
       <div class="debt-row">
@@ -1082,7 +1085,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     const items = (data && data.items || []).filter(d => Number(d.saldoPendiente || 0) > 0);
     const isDebtMode = state.returnTo === "deudores";
     const routeReadOnly = isViewingHistory() && !isDebtMode;
-    const canDebt = !!state.puedeCobrarDeudas && !routeReadOnly;
+    const canDebt = (isDebtMode ? !!state.puedeCobrarDeudas : puedeCobrarEnRuta()) && !routeReadOnly;
     const disabled = !canDebt;
     const noDebtMsg = qs("#cobro-no-deudas");
     const debtBody = qs("#cobro-deuda-body");
@@ -1461,7 +1464,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     const totalAbonoMasSin = roundMoney(totalAbonoSel + totalAbonoPv + sinDeudaMonto);
     const cobroMet = { efectivo: num(qs("#cd-efectivo")?.value), yape: num(qs("#cd-yape")?.value), transferencia: num(qs("#cd-transferencia")?.value) };
     const totalCobroMet = +(cobroMet.efectivo + cobroMet.yape + cobroMet.transferencia).toFixed(2);
-    if (totalAbonoMasSin > 0 && !state.puedeCobrarDeudas) {
+    if (totalAbonoMasSin > 0 && !(state.returnTo === "deudores" ? state.puedeCobrarDeudas : puedeCobrarEnRuta())) {
       msg.textContent = "No tienes autorización para cobrar deudas. Solicita autorización al administrador."; msg.classList.add("err"); return;
     }
     if (totalAbonoMasSin > 0 && Math.abs(totalCobroMet - totalAbonoMasSin) > 0.01) {
@@ -1935,10 +1938,17 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
 
   async function loadAdminSection(sec, opts = {}) {
     if (!state.session || !state.isAdmin) return;
-    // Seccion no permitida: no se entra (el maestro siempre puede)
-    if (sec && !['asistencias', 'nuevo', 'dashboard'].includes(sec) && !state.session?.usuario?.esAdminMaestro) {
-      const perms = state.session?.usuario?.secciones || {};
-      if (perms[sec] === false) { if (!opts.silent) toast("No tienes permiso para esa sección.", 3500); sec = 'dashboard'; }
+    // Seccion no permitida: no se entra (el maestro siempre puede); se va a la primera permitida
+    if (sec && !state.session?.usuario?.esAdminMaestro) {
+      const uP = state.session?.usuario || {};
+      const perms = uP.secciones || {};
+      const permitida = (s) => s === 'asistencias' ? !!uP.puedeVerAsistencias : s === 'nuevo' ? !!uP.puedeVerPreventas : perms[s] !== false;
+      if (!permitida(sec)) {
+        if (!opts.silent) toast("No tienes permiso para esa sección.", 3500);
+        const alt = ['dashboard', 'rutas', 'usuarios', 'vendedores', 'clientes', 'deudas', 'asistencias', 'nuevo'].find(permitida);
+        if (!alt) return;
+        sec = alt;
+      }
     }
     if (sec) setAdminSection(sec);
     const current = state.admin.section;
@@ -2992,8 +3002,13 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const esMNav = !!state.session?.usuario?.esAdminMaestro;
     const secsNav = state.session?.usuario?.secciones || {};
     if (!esMNav && secsNav.dashboard === false) {
-      const primera = ['rutas', 'usuarios', 'vendedores', 'clientes', 'deudas'].find(s => secsNav[s] !== false);
+      const uNav = state.session?.usuario || {};
+      const permitida = (s) => s === 'asistencias' ? !!uNav.puedeVerAsistencias : s === 'nuevo' ? !!uNav.puedeVerPreventas : secsNav[s] !== false;
+      const primera = ['rutas', 'usuarios', 'vendedores', 'clientes', 'deudas', 'asistencias', 'nuevo'].find(permitida);
       if (primera) return loadAdminSection(primera);
+      const msg = qs("#admin-msg");
+      if (msg) { msg.textContent = "No tienes secciones autorizadas. El admin maestro puede activártelas en Usuarios."; msg.className = "msg err"; }
+      return;
     }
     const bkCard = qs("#admin-backup-card"); if (bkCard) bkCard.classList.toggle("hidden", !state.session?.usuario?.esAdminMaestro);
     setAdminSection(state.admin.section || "dashboard");
@@ -3039,6 +3054,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         qsa("[data-sec-perm]").forEach(chk => { const k = chk.getAttribute("data-sec-perm"); chk.checked = u.secciones ? (u.secciones[k] !== false) : true; });
         ensurePhoneRows("adm-u-tels", Array.isArray(u.telefonos)&&u.telefonos.length?u.telefonos:(u.telefono?[{tipo:"movil",numero:u.telefono}]:[]));
         ensureAddressRows("adm-u-dirs", Array.isArray(u.direcciones)&&u.direcciones.length?u.direcciones:(u.direccion?[{tipo:"casa",direccion:u.direccion}]:[]));
+        aplicarRolSecciones();
         openFormModal("usuario", { title: "Editar usuario", subtitle: `${u.nombre || u.idUsuario} · ID ${u.idUsuario}` });
       }));
       qsa("[data-kick-user]", box || document).forEach(b => b.addEventListener("click", async () => {
@@ -3095,6 +3111,18 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     } catch (e) { if (msg && !opts.silent) { msg.textContent = e.message||String(e); msg.className = "msg err"; } }
   }
 
+  // Las casillas de secciones del panel solo aplican a ADMIN: para un repartidor se deshabilitan y se explica
+  function aplicarRolSecciones() {
+    const esAdmin = String(qs("#adm-u-rol")?.value || "").toUpperCase() === "ADMIN";
+    qsa("[data-sec-perm], #adm-u-pas, #adm-u-pvp").forEach(chk => { chk.disabled = !esAdmin; });
+    const nota = qs("#adm-u-sec-nota");
+    if (nota) {
+      nota.textContent = esAdmin
+        ? "Solo aplica a usuarios ADMIN. El admin maestro siempre entra a todo."
+        : "Estas opciones son del panel de ADMIN: elige el rol Administrador para configurarlas. Un repartidor usa su propio panel de entregas.";
+    }
+    const block = qs("#adm-u-secciones"); if (block) block.style.opacity = esAdmin ? "" : "0.6";
+  }
   function resetUsuarioForm() {
     ["adm-u-id","adm-u-nombre","adm-u-dni","adm-u-conductor","adm-u-pin","adm-u-cumple","adm-u-notas"].forEach(id=>{ const el=qs("#"+id); if(el) el.value=""; });
     const rol=qs("#adm-u-rol"); if(rol) rol.value="REPARTIDOR";
@@ -3104,6 +3132,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const pvp=qs("#adm-u-pvp"); if(pvp) pvp.checked=false;
     qsa("[data-sec-perm]").forEach(chk => { chk.checked = true; });
     ["adm-u-pva","adm-u-pvf","adm-u-pvd"].forEach(id=>{ const el=qs("#"+id); if(el) el.checked=true; });
+    aplicarRolSecciones();
     ensurePhoneRows("adm-u-tels",[]); ensureAddressRows("adm-u-dirs",[]);
   }
 
@@ -3136,7 +3165,8 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         puedeVerDeudas: !!qs("#adm-u-pvd")?.checked,
         puedeVerAsistencias: !!qs("#adm-u-pas")?.checked,
         puedeVerPreventas: !!qs("#adm-u-pvp")?.checked,
-        secciones: Object.fromEntries(qsa("[data-sec-perm]").map(chk => [chk.getAttribute("data-sec-perm"), chk.checked])),
+        // Solo un ADMIN usa el panel: a un repartidor no se le guardan permisos de secciones (no aplican)
+        secciones: String(rolNuevo).toUpperCase() === "ADMIN" ? Object.fromEntries(qsa("[data-sec-perm]").map(chk => [chk.getAttribute("data-sec-perm"), chk.checked])) : undefined,
         notas: qs("#adm-u-notas").value.trim()
       });
       if (!res || !res.ok) throw new Error(res?.error || "No se pudo guardar usuario.");
@@ -3853,7 +3883,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     // Una fila vacia solo se reutiliza si es del mismo tipo (pedido/cobranza); con datos de cliente (cliente rapido) se rellena conservando su tipo
     const lastSolo = !!last && last.dataset.soloCobro === "1";
     const quiereSolo = data.esSoloCobro === true || String(data.esSoloCobro || "") === "1";
-    if (last && !adminEntregaRowHasData(last) && (quiereSolo === lastSolo || Object.keys(data).length > 0)) {
+    if (last && !adminEntregaRowHasData(last) && quiereSolo === lastSolo) {
       if (!Object.keys(data).length) {
         last.scrollIntoView({ behavior: "smooth", block: "center" });
         setTimeout(() => { last.querySelector(".ar-cliente")?.focus({ preventScroll: true }); }, 250);
@@ -4046,6 +4076,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     });
   }
 
+  let _dragEntregaRow = null;
   function moveAdminEntregaRow(row, dir) {
     const box = qs('#admin-ruta-entregas'); if (!box || !row) return;
     const rows = qsa('.admin-entrega-row', box);
@@ -4197,6 +4228,22 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         const miSel = row.querySelector(".ar-vend"); if (miSel) miSel.value = r.nombre;
         toast("Vendedor registrado y seleccionado en esta fila");
       }
+    });
+    // Subir / Bajar y arrastre: el orden de visita se puede cambiar de las dos formas
+    row.querySelector(".ar-move-up")?.addEventListener("click", () => moveAdminEntregaRow(row, -1));
+    row.querySelector(".ar-move-down")?.addEventListener("click", () => moveAdminEntregaRow(row, 1));
+    row.addEventListener("dragstart", (ev) => { _dragEntregaRow = row; row.classList.add("dragging"); try { ev.dataTransfer.effectAllowed = "move"; } catch (e) {} });
+    row.addEventListener("dragend", () => { row.classList.remove("dragging"); qsa(".admin-entrega-row", box).forEach(x => x.classList.remove("drag-over")); _dragEntregaRow = null; });
+    row.addEventListener("dragover", (ev) => { if (!_dragEntregaRow || _dragEntregaRow === row) return; ev.preventDefault(); try { ev.dataTransfer.dropEffect = "move"; } catch (e) {} row.classList.add("drag-over"); });
+    row.addEventListener("dragleave", () => row.classList.remove("drag-over"));
+    row.addEventListener("drop", (ev) => {
+      ev.preventDefault(); row.classList.remove("drag-over");
+      if (!_dragEntregaRow || _dragEntregaRow === row) return;
+      const rect = row.getBoundingClientRect();
+      const despues = (ev.clientY || 0) > rect.top + rect.height / 2;
+      box.insertBefore(_dragEntregaRow, despues ? row.nextSibling : row);
+      renumberAdminEntregaRows();
+      _dragEntregaRow = null;
     });
     bindEntregaSearch(row);
     if (data.idCliente) { const c = getAdminClienteById(data.idCliente); if (c) fillEntregaRowFromCliente(row, c); }
@@ -6460,6 +6507,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const btnReloadRutas = qs("#btn-admin-reload-rutas"); if (btnReloadRutas) btnReloadRutas.addEventListener("click", () => loadAdminSection("rutas"));
     let admCliTimer=null; const admCQ = qs("#adm-c-q"); if (admCQ) admCQ.addEventListener("input", () => { clearTimeout(admCliTimer); admCliTimer=setTimeout(()=>loadAdminClientes({silent:true}), 250); });
     const adminSaveUser = qs("#btn-admin-save-user"); if (adminSaveUser) adminSaveUser.addEventListener("click", saveAdminUsuario);
+    qs("#adm-u-rol")?.addEventListener("change", aplicarRolSecciones);
     const adminSaveCli = qs("#btn-admin-save-cliente"); if (adminSaveCli) adminSaveCli.addEventListener("click", saveAdminCliente);
     const adminSaveVend = qs("#btn-admin-save-vendedor"); if (adminSaveVend) adminSaveVend.addEventListener("click", saveAdminVendedor);
     const cancelCli = qs("#btn-admin-cancel-cliente"); if (cancelCli) cancelCli.addEventListener("click", () => { resetClienteForm(); closeFormModal(); });
