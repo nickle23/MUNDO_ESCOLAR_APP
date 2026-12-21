@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v230";
+  const APP_VERSION = "v231";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -2839,13 +2839,19 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
             const nCuotas = prevs.reduce((a, p) => a + p.cuotas.length, 0);
             const tot = roundMoney(num(dv?.totalPedidos) + num(dv?.totalPreventa));
             const resumen = qs("#ac-cobros-resumen");
-            if (resumen) resumen.innerHTML = `<strong>Deuda total: ${money(tot)}</strong> · ${pedidos.length} deuda(s) de pedidos · ${nCuotas} cuota(s) PRE VENTAS`;
+            const pintarResumen = () => {
+              if (!resumen) return;
+              const marcadas = [...listCobros.querySelectorAll(".ac-cobro-chk:checked")];
+              const sel = roundMoney(marcadas.reduce((a, x) => a + num(x.getAttribute("data-monto")), 0));
+              resumen.innerHTML = `<strong>Deuda total: ${money(tot)}</strong> · ${pedidos.length} deuda(s) de pedidos · ${nCuotas} cuota(s) PRE VENTAS` + (marcadas.length ? ` · <strong class="text-success">marcado ${money(sel)}</strong> · queda ${money(Math.max(0, roundMoney(tot - sel)))}` : "");
+            };
             let html = "";
-            if (pedidos.length) html += `<div class="pv-grupo-cobro">Deudas de pedidos · ${pedidos.length}</div>` + pedidos.map(d => `<label class="check check-field ar-cobro-item"><input type="checkbox" class="ac-cobro-chk" value="DEU|${esc(d.idDeuda)}" /> <span><strong title="${esc(d.idDeuda)}">${esc(idCortoDeuda(d.idDeuda))}</strong> · ${money(d.saldo)}${d.fechaVencimiento ? ` <span class="muted">· vence ${esc(fmtFechaCorta(d.fechaVencimiento))}</span>` : ""}</span></label>`).join("");
-            for (const pv of prevs) html += `<div class="pv-grupo-cobro">${esc(pv.codigo || "PRE VENTAS")} · ${esc(pv.nombre || "")} · ${pv.cuotas.length}</div>` + pv.cuotas.map(c => `<label class="check check-field ar-cobro-item"><input type="checkbox" class="ac-cobro-chk" value="PV|${esc(pv.idPreventa)}|${esc(c.idCuota)}" /> <span>Cuota #${esc(c.numCuota)} · ${money(c.saldo)}${c.fechaVencimiento ? ` <span class="muted">· vence ${esc(fmtFechaCorta(c.fechaVencimiento))}</span>` : ""}${c.vencida ? " · <strong>VENCIDA</strong>" : ""}</span></label>`).join("");
+            if (pedidos.length) html += `<div class="pv-grupo-cobro">Deudas de pedidos · ${pedidos.length}</div>` + pedidos.map(d => `<label class="check check-field ar-cobro-item"><input type="checkbox" class="ac-cobro-chk" value="DEU|${esc(d.idDeuda)}" data-monto="${esc(d.saldo)}" /> <span><strong title="${esc(d.idDeuda)}">${esc(idCortoDeuda(d.idDeuda))}</strong> · ${money(d.saldo)}${d.fechaVencimiento ? ` <span class="muted">· vence ${esc(fmtFechaCorta(d.fechaVencimiento))}</span>` : ""}</span></label>`).join("");
+            for (const pv of prevs) html += `<div class="pv-grupo-cobro">${esc(pv.codigo || "PRE VENTAS")} · ${esc(pv.nombre || "")} · ${pv.cuotas.length} · ${money(pv.total)}</div>` + pv.cuotas.map(c => `<label class="check check-field ar-cobro-item"><input type="checkbox" class="ac-cobro-chk" value="PV|${esc(pv.idPreventa)}|${esc(c.idCuota)}" data-monto="${esc(c.saldo)}" /> <span>Cuota #${esc(c.numCuota)} · ${money(c.saldo)}${c.fechaVencimiento ? ` <span class="muted">· vence ${esc(fmtFechaCorta(c.fechaVencimiento))}</span>` : ""}${c.vencida ? " · <strong>VENCIDA</strong>" : ""}</span></label>`).join("");
             listCobros.innerHTML = html || '<span class="muted small">Sin deudas vigentes ni cuotas por cobrar.</span>';
             const dis = !!qs("#ac-sin-deuda")?.checked;
-            listCobros.querySelectorAll(".ac-cobro-chk").forEach(ch => { ch.disabled = dis; });
+            listCobros.querySelectorAll(".ac-cobro-chk").forEach(ch => { ch.disabled = dis; ch.addEventListener("change", pintarResumen); });
+            pintarResumen();
           });
         }
         renderAcDeudores(qs("#ac-search")?.value || "");
@@ -4219,13 +4225,16 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     list.innerHTML = html || '<span class="muted small">Sin deudas vigentes ni cuotas por cobrar.</span>';
     const disabled = !!row.querySelector(".ar-deuda-momento")?.checked;
     const infoCobros = () => {
-      if (!info) return;
-      if (disabled) { info.textContent = "Al crear la ruta se registrará esta deuda a nombre del cliente y el cobro quedará enlazado a ella."; return; }
       const marcadas = [...row.querySelectorAll(".ar-cobro-chk:checked")];
       const montoSel = roundMoney(marcadas.reduce((a, x) => a + num(x.getAttribute("data-monto")), 0));
       const tot = roundMoney(num(dv?.totalPedidos) + num(dv?.totalPreventa));
+      // Resumen SIEMPRE visible junto al titulo: total, lo marcado y lo que quedara pendiente
+      const totEl = row.querySelector(".ar-cobro-totales");
+      if (totEl) totEl.innerHTML = disabled ? "" : `<strong>Total ${money(tot)}</strong>${montoSel > 0 ? ` · marcado <strong class="text-success">${money(montoSel)}</strong> · queda ${money(Math.max(0, roundMoney(tot - montoSel)))}` : " · marca una o varias"}`;
+      if (!info) return;
+      if (disabled) { info.textContent = "Al crear la ruta se registrará esta deuda a nombre del cliente y el cobro quedará enlazado a ella."; return; }
       info.innerHTML = marcadas.length
-        ? `<strong>${marcadas.length} seleccionada(s): ${money(montoSel)}</strong> · el repartidor podrá amortizar una parte o el total.`
+        ? `<strong>${marcadas.length} seleccionada(s): ${money(montoSel)}</strong> · de la deuda total ${money(tot)} quedarán ${money(Math.max(0, roundMoney(tot - montoSel)))}. El repartidor podrá amortizar una parte o el total de cada una.`
         : (tot > 0 ? `<strong>Deuda total: ${money(tot)}</strong> (pedidos ${money(dv.totalPedidos)} · PRE VENTAS ${money(dv.totalPreventa)}). Si no seleccionas ninguna, se cobrará lo que el cliente pague.` : "Este cliente no tiene deudas vigentes (ni de pedidos ni de PRE VENTAS). Si vas a cobrar una deuda recordada, marca la opción de abajo.");
     };
     row.querySelectorAll(".ar-cobro-chk").forEach(ch => ch.addEventListener("change", infoCobros));
@@ -4276,6 +4285,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       ${soloCobroRow ? `<div class="ar-cobranza-block mt">
         <div class="detail-head" style="margin-bottom:4px">
           <label style="margin:0">Deudas / cuotas a cobrar en la visita</label>
+          <span class="ar-cobro-totales muted small" aria-live="polite"></span>
           <span class="item-actions" style="margin-top:0"><button type="button" class="btn-back ar-cobro-todas">Marcar todas</button><button type="button" class="btn-back ar-cobro-ninguna">Limpiar</button></span>
         </div>
         <div class="ar-cobros-list list"><span class="muted small">Primero elige el cliente registrado.</span></div>
