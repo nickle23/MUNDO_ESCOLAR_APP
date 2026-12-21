@@ -1046,3 +1046,33 @@ body.dark .admin-table thead th { background: #23272b; }
 /* Tarjetas de resumen y calculos con mas aire */
 #cobro-resumen-card .calc > div { padding: 2px 0; }
 #cobro-resumen-card .calc strong { font-variant-numeric: tabular-nums; }
+
+/* ===== v230: contraste real en tema claro y oscuro (medido, WCAG) ===== */
+:root { --border-strong: #8a97a3; }
+body.dark {
+  --border: #4a5158;
+  --border-strong: #8b959f;
+}
+/* En oscuro el boton primario conserva el azul de marca con texto blanco (5:1) y un borde claro visible */
+body.dark .btn-primary { background: #0a6ed1; border-color: #6fb2f5; color: #ffffff; }
+body.dark .btn-primary:hover:not(:disabled) { background: #0854a0; border-color: #85c0ff; color: #ffffff; }
+body.dark .btn-light { background: #2b2f34; border-color: #8b959f; color: #f5f6f7; }
+body.dark .btn-light:hover:not(:disabled) { background: #1d3a57; border-color: #6fb2f5; color: #cfe6ff; }
+body.dark .btn-danger { background: #3a2222; border-color: #c97a7a; color: #ffb3b3; }
+body.dark .btn-danger:hover:not(:disabled) { background: #4a2a2a; border-color: #e09a9a; color: #ffd0d0; }
+body.dark .btn-back { background: #343a40; border-color: #8b959f; color: #f5f6f7; }
+body.dark .btn-back:hover { background: #1d3a57; border-color: #6fb2f5; color: #cfe6ff; }
+body.dark input, body.dark select, body.dark textarea { border-color: #8b959f; }
+body.dark input:focus, body.dark select:focus, body.dark textarea:focus { border-color: #6fb2f5; box-shadow: 0 0 0 3px rgba(111,178,245,.28); }
+body.dark .admin-nav-btn.active, body.dark .route-nav-btn.active { border-color: #8b959f; }
+body.dark .debt-row, body.dark .item, body.dark .card { border-color: var(--border-strong); }
+body.dark input[type=checkbox], body.dark input[type=radio] { accent-color: #6fb2f5; }
+input[type=checkbox], input[type=radio] { accent-color: var(--primary); }
+
+/* v230 fino: umbral completo (texto 4.5 y bordes 3.0) tambien en tema claro */
+:root { --border-strong: #82909e; }
+body:not(.dark) .admin-nav-btn.active, body:not(.dark) .route-nav-btn.active { color: var(--primary-dark); }
+body:not(.dark) .btn-danger { border-color: #c97a7a; }
+
+body:not(.dark) .btn-back { border-color: var(--border-strong); }
+body:not(.dark) input:not([type=checkbox]):not([type=radio]), body:not(.dark) select, body:not(.dark) textarea { border-color: #74828f; }
