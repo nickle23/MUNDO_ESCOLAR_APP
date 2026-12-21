@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v231";
+  const APP_VERSION = "v232";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -1013,7 +1013,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     const disabled = !canDebt;
     list.innerHTML = prevs.map(pv => `<div class="muted small" style="margin:6px 0 2px"><strong>${esc(pv.codigo || "PRE VENTAS")}</strong> · ${esc(pv.nombre || "")} — saldo ${money(pv.total)}</div>` + pv.cuotas.map(c => `
       <div class="debt-row">
-        <div class="row1"><strong>Cuota #${esc(c.numCuota)}</strong><span class="badge st-CREDITO" id="cdpv-badge-${esc(c.idCuota)}">Saldo: ${money(c.saldo)}</span></div>
+        <div class="row1"><strong>Cuota #${esc(c.numCuota)}</strong> <span class="muted small">· ${esc(pv.codigo || "PRE VENTAS")}</span><span class="badge st-CREDITO" id="cdpv-badge-${esc(c.idCuota)}">Saldo: ${money(c.saldo)}</span></div>
         <div class="row2">Vence: ${esc(fmtFechaCorta(c.fechaVencimiento) || "-")}${c.vencida ? ` · <strong>VENCIDA</strong>` : ""} · Programado: ${money(c.montoProgramado)} · Abonado: ${money(c.pagado)}${(Array.isArray(state.current?.idsCobro) ? state.current.idsCobro.map(String) : []).includes(`PV|${pv.idPreventa}|${c.idCuota}`) ? ` · <span class="badge st-PENDIENTE">En ruta</span>` : ""}</div>
         <div class="debt-pay">
           <label class="check"><input type="checkbox" class="cdpv-sel" data-id="${esc(c.idCuota)}" data-pv="${esc(pv.idPreventa)}" ${disabled ? "disabled" : ""} /> Abonar</label>
@@ -1417,8 +1417,32 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     if (resumenCard) resumenCard.classList.toggle("hidden", !esSoloCobroUI);
     if (esSoloCobroUI) {
       const deudaTotal = roundMoney(qsa(".cd-monto").reduce((a, x) => a + num(x.getAttribute("data-max")), 0) + qsa(".cdpv-monto").reduce((a, x) => a + num(x.getAttribute("data-max")), 0));
+      // Lo ENCARGADO a esta ruta: si se seleccionaron deudas/cuotas al crearla, la cabecera muestra EXACTAMENTE eso (no toda la deuda del cliente)
+      let planLinks = Array.isArray(state.current?.idsCobro) ? state.current.idsCobro.map(String).filter(Boolean) : [];
+      if (!planLinks.length && String(state.current?.idDeudaCobro || "").trim()) {
+        const enc0 = String(state.current.idDeudaCobro).trim();
+        planLinks = [enc0.startsWith("PV|") || enc0.startsWith("DEU|") ? enc0 : "DEU|" + enc0];
+      }
+      const planItems = [];
+      for (const lk of planLinks) {
+        let inp = null;
+        if (lk.startsWith("PV|")) { const pp = lk.split("|"); inp = qs(`.cdpv-monto[data-pv="${CSS.escape(pp[1] || "")}"][data-id="${CSS.escape(pp[2] || "")}"]`); }
+        else { const idD = lk.replace(/^DEU\|/, ""); inp = qs(`.cd-monto[data-id="${CSS.escape(idD)}"]`); }
+        if (!inp) continue;
+        const fila = inp.closest(".debt-row");
+        const etiqueta = (fila?.querySelector(".row1")?.innerText || lk).replace(/\s+/g, " ").trim();
+        planItems.push({ lk, etiqueta, saldo: num(inp.getAttribute("data-max")) });
+      }
+      const totalPlan = roundMoney(planItems.reduce((a, x) => a + x.saldo, 0));
       const setR = (id, v) => { const el = qs("#" + id); if (el) el.textContent = v; };
       setR("resumen-deuda-total", money(deudaTotal));
+      setR("resumen-plan-count", String(planItems.length));
+      setR("resumen-plan-total", money(totalPlan));
+      const planBox = qs("#resumen-plan");
+      if (planBox) planBox.innerHTML = planItems.length
+        ? planItems.map(x => `<div class="resumen-plan-item"><span>${esc(x.etiqueta)}</span><strong>${money(x.saldo)}</strong></div>`).join("")
+        : `<div class="muted small">Sin deudas/cuotas seleccionadas: se cobrará lo que el cliente pague.</div>`;
+      setR("resumen-metodos", `Efectivo ${money(cdEf)} · Yape ${money(cdYa)} · Transferencia ${money(cdTr)}`);
       setR("resumen-abonar", money(selTotal));
       setR("resumen-ingresado", money(cobro));
       const faltaR = qs("#resumen-falta");
@@ -1435,7 +1459,8 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
         if (elV) elV.textContent = vR >= 0 ? money(vR) : `falta ${money(Math.abs(vR))}`;
         vueltoRW.className = vR >= 0 ? "text-success" : "text-danger";
       }
-      const dm = qs("#detail-monto"); if (dm) dm.textContent = money(deudaTotal);
+      const dm = qs("#detail-monto"); if (dm) dm.textContent = money(planItems.length ? totalPlan : deudaTotal);
+      const ml = qs("#detail-monto-label"); if (ml) ml.textContent = planItems.length ? `A cobrar en esta visita (${planItems.length})` : "Deuda total del cliente";
     }
   }
 
@@ -2810,17 +2835,33 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       let acCliente = null;
       let acDeudores = [];
       let acDeudasPorCliente = {};
+      // Buscador compacto: la lista aparece mientras escribes (no ocupa espacio de entrada), con opcion de registrar
       const renderAcDeudores = (filtro = "") => {
         const boxL = qs("#ac-deudores-list"); if (!boxL) return;
-        const term = String(filtro || "").trim().toLowerCase();
-        const items = acDeudores.filter(g => !term || `${g.nombre} ${g.idCliente} ${g.direccion || ""} ${g.zona || ""}`.toLowerCase().includes(term));
-        // Tambien clientes registrados SIN deuda pendiente (para cobros del momento no registrados): buscan igual
+        const term = String(filtro || "").trim();
+        const termL = term.toLowerCase();
+        if (!termL) { boxL.innerHTML = `<span class="muted small">Escribe el nombre o ID del cliente para buscarlo. Si no existe, regístralo con “+ Registrar cliente nuevo” o desde aquí abajo.</span>`; return; }
+        const items = acDeudores.filter(g => `${g.nombre} ${g.idCliente} ${g.direccion || ""} ${g.zona || ""}`.toLowerCase().includes(termL)).slice(0, 6);
         const idsConDeuda = new Set(acDeudores.map(g => String(g.idCliente)));
-        const sinDeuda = (Array.isArray(adminClientesCache) ? adminClientesCache : []).filter(c => c.idCliente && !idsConDeuda.has(String(c.idCliente)) && (!term || `${c.nombre} ${c.idCliente} ${c.direccion || ""} ${c.zona || ""}`.toLowerCase().includes(term))).slice(0, 6);
-        if (!items.length && !sinDeuda.length) { boxL.innerHTML = `<span class="muted small">${acDeudores.length ? "Sin coincidencias entre deudores ni clientes registrados." : "No hay clientes con deuda pendiente. Busca un cliente registrado para un cobro del momento."}</span>`; return; }
-        boxL.innerHTML = items.map(g => `<button type="button" class="item ac-deudor-item ${acCliente && String(acCliente.idCliente) === String(g.idCliente) ? "ac-selected" : ""}" data-acdeudor="${esc(g.idCliente)}" style="width:100%;text-align:left;margin-bottom:6px"><div class="item-head"><div><div class="item-name">${esc(g.nombre || g.idCliente)}</div><div class="item-addr">ID: ${esc(g.idCliente)}${g.zona ? ` · ${esc(g.zona)}` : ""}${g.telefono ? ` · Tel: ${esc(g.telefono)}` : ""}</div><div class="item-addr">Deuda total: <strong>${money(g.saldoTotal)}</strong> · ${g.n} deuda(s)${g.proxVence ? ` · vence ${esc(fmtFechaCorta(g.proxVence))}` : ""}</div></div></div></button>`).join("")
-          + (sinDeuda.length ? `<div class="muted small" style="margin:8px 0 4px">Registrados sin deuda pendiente (para cobro del momento):</div>` + sinDeuda.map(c => `<button type="button" class="item ac-deudor-item ${acCliente && String(acCliente.idCliente) === String(c.idCliente) ? "ac-selected" : ""}" data-acdeudor="${esc(c.idCliente)}" style="width:100%;text-align:left;margin-bottom:6px"><div class="item-head"><div><div class="item-name">${esc(c.nombre || c.idCliente)} <span class="badge st-PENDIENTE">SIN DEUDA</span></div><div class="item-addr">ID: ${esc(c.idCliente)}${c.zona ? ` · ${esc(c.zona)}` : ""}${c.telefono ? ` · Tel: ${esc(c.telefono)}` : ""}</div><div class="item-addr">Deuda verificada en el sistema: <strong>S/ 0.00</strong> · úsalo con la opción «Deuda no registrada» de abajo</div></div></div></button>`).join("") : "");
+        const sinDeuda = (Array.isArray(adminClientesCache) ? adminClientesCache : []).filter(c => c.idCliente && !idsConDeuda.has(String(c.idCliente)) && `${c.nombre} ${c.idCliente} ${c.direccion || ""} ${c.zona || ""}`.toLowerCase().includes(termL)).slice(0, 4);
+        const fila = (id, nombre, sub, badge) => `<button type="button" class="ac-cli-row ${acCliente && String(acCliente.idCliente) === String(id) ? "ac-selected" : ""}" data-acdeudor="${esc(id)}"><span class="ac-cli-nom">${esc(nombre || id)}${badge || ""}</span><span class="ac-cli-sub">${sub}</span></button>`;
+        let html = items.map(g => fila(g.idCliente, g.nombre || g.idCliente, `${esc(g.idCliente)} · Deuda <strong>${money(g.saldoTotal)}</strong> · ${g.n} deuda(s)${g.proxVence ? ` · vence ${esc(fmtFechaCorta(g.proxVence))}` : ""}`)).join("");
+        if (sinDeuda.length) html += `<div class="muted small" style="margin:6px 0 2px">Registrados sin deuda pendiente:</div>` + sinDeuda.map(c => fila(c.idCliente, c.nombre || c.idCliente, `${esc(c.idCliente)} · S/ 0.00 · usa «Deuda no registrada»`, ' <span class="badge st-PENDIENTE">SIN DEUDA</span>')).join("");
+        if (!items.length && !sinDeuda.length) {
+          html = `<div class="muted small" style="margin-bottom:6px">Sin coincidencias para “${esc(term)}”.</div><button type="button" class="btn btn-primary btn-small" data-ac-crear="${esc(term)}">Registrar “${esc(term)}” y cobrar deuda del momento</button>`;
+        }
+        boxL.innerHTML = html;
         qsa("[data-acdeudor]", boxL).forEach(btn => btn.addEventListener("click", () => seleccionarAcDeudor(btn.getAttribute("data-acdeudor"))));
+        boxL.querySelector("[data-ac-crear]")?.addEventListener("click", () => acRegistrarYCobrar(term));
+      };
+      const acRegistrarYCobrar = async (nombre) => {
+        const r = await altaRapida("cliente", { nombre });
+        if (!r || !r.idCliente) return;
+        await cargarAcDeudores();
+        seleccionarAcDeudor(r.idCliente);
+        const chk = qs("#ac-sin-deuda");
+        if (chk && !chk.checked) { chk.checked = true; chk.dispatchEvent(new Event("change", { bubbles: true })); }
+        setTimeout(() => qs("#ac-sin-monto")?.focus({ preventScroll: true }), 250);
       };
       const seleccionarAcDeudor = (idCliente) => {
         let g = acDeudores.find(x => String(x.idCliente) === String(idCliente));
