@@ -589,10 +589,28 @@
           <div class="form-section">
             <div class="form-section-title">Datos de la ruta</div>
             <div class="form-grid form-grid-cols4">
-              <div><label for="adm-r-usuario">Repartidor *</label><select id="adm-r-usuario"></select></div>
+              <div><label for="adm-r-usuario">Repartidor *</label><select id="adm-r-usuario"></select>
+                <button class="btn btn-light btn-small mt" id="btn-admin-show-quick-user" type="button">+ Repartidor rápido</button>
+              </div>
               <div><label for="adm-r-fecha">Fecha *</label><input id="adm-r-fecha" type="date" /></div>
               <div><label for="adm-r-hoja">Hoja / nombre</label><input id="adm-r-hoja" placeholder="Ej: Hoja 1" /></div>
               <div><label for="adm-r-id">ID de ruta (opcional)</label><input id="adm-r-id" placeholder="Automático" readonly /></div>
+            </div>
+            <div id="admin-quick-user-body" class="quick-client hidden">
+              <div class="form-section-head">
+                <div class="form-section-title" style="margin:0">Repartidor rápido</div>
+                <button class="btn btn-light btn-small" type="button" id="btn-admin-hide-quick-user">Ocultar</button>
+              </div>
+              <div class="form-grid">
+                <div class="span2"><label for="adm-qu-nombre">Nombre completo *</label><input id="adm-qu-nombre" placeholder="Ej: Juan Pérez" /></div>
+                <div><label for="adm-qu-pin">PIN de acceso *</label><input id="adm-qu-pin" type="text" autocomplete="off" placeholder="Ej: 1234" /></div>
+                <div><label for="adm-qu-dni">DNI *</label><div class="dni-field"><input id="adm-qu-dni" inputmode="numeric" maxlength="8" placeholder="8 dígitos" /><button class="btn btn-light btn-small" type="button" data-dni-cero="adm-qu-dni">Sin DNI</button></div></div>
+                <div><label for="adm-qu-tel">Teléfono</label><input id="adm-qu-tel" placeholder="Opcional" /></div>
+              </div>
+              <div class="form-actions compact">
+                <button id="btn-admin-quick-save-user" class="btn btn-primary" type="button">Guardar repartidor</button>
+              </div>
+              <div id="admin-quick-user-msg" class="msg"></div>
             </div>
           </div>
           <div class="form-section">

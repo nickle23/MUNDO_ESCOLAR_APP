@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v209";
+  const APP_VERSION = "v210";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -5925,6 +5925,25 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     // Vendedor rápido desde el formulario de ruta: se registra y se refrescan los selectores sin salir
     qs("#btn-admin-show-quick-vend")?.addEventListener("click", () => qs("#admin-quick-vend-body")?.classList.remove("hidden"));
     qs("#btn-admin-hide-quick-vend")?.addEventListener("click", () => qs("#admin-quick-vend-body")?.classList.add("hidden"));
+    // Repartidor rapido desde Crear ruta: se registra y queda seleccionado sin salir
+    qs("#btn-admin-show-quick-user")?.addEventListener("click", () => qs("#admin-quick-user-body")?.classList.remove("hidden"));
+    qs("#btn-admin-hide-quick-user")?.addEventListener("click", () => qs("#admin-quick-user-body")?.classList.add("hidden"));
+    qs("#btn-admin-quick-save-user")?.addEventListener("click", async () => {
+      const msg = qs("#admin-quick-user-msg");
+      try {
+        showLoading(true);
+        const un = await API.adminSaveUsuario({ pin: state.session.pin, nombre: qs("#adm-qu-nombre")?.value.trim() || "", userPin: qs("#adm-qu-pin")?.value.trim() || "", rol: "REPARTIDOR", dni: dniAuto("adm-qu-dni"), telefono: qs("#adm-qu-tel")?.value || "", activo: true });
+        if (!un || !un.ok) throw new Error(un?.error || "No se pudo registrar el repartidor.");
+        toast("Repartidor registrado");
+        await loadAdminUsuarios({ silent: true });
+        ensureAdminRouteForm();
+        const sel = qs("#adm-r-usuario"); if (sel) sel.value = un.idUsuario;
+        ["adm-qu-nombre", "adm-qu-pin", "adm-qu-dni", "adm-qu-tel"].forEach(id => { const el = qs("#" + id); if (el) el.value = ""; });
+        if (msg) { msg.textContent = "Repartidor guardado: " + (un.idUsuario || ""); msg.className = "msg ok"; }
+        qs("#admin-quick-user-body")?.classList.add("hidden");
+      } catch (e) { if (msg) { msg.textContent = e.message || String(e); msg.className = "msg err"; } toast(e.message || String(e), 4000); }
+      finally { showLoading(false); }
+    });
     qs("#btn-admin-quick-save-vend")?.addEventListener("click", async () => {
       const msg = qs("#admin-quick-vend-msg");
       try {
@@ -6174,6 +6193,9 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
           qsa("[data-dm-nuevo]", dmSug).forEach(b => b.addEventListener("click", () => {
             const nom = b.getAttribute("data-dm-nuevo") || "";
             const nn = qs("#dm-nc-nombre"); if (nn) nn.value = nom;
+            // Al abrir el registro nuevo se descarta cualquier cliente ya elegido en el buscador
+            _dmClienteId = "";
+            const hN = qs("#dm-idcliente"); if (hN) hN.value = "";
             qs("#dm-nuevo")?.classList.remove("hidden");
             dmSug.classList.add("hidden"); dmSug.innerHTML = "";
             qs("#dm-nc-dni")?.focus({ preventScroll: true });
@@ -6182,19 +6204,24 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       });
       bindSugAutoClose(dmInp, dmSug, () => { dmSug.classList.add("hidden"); dmSug.innerHTML = ""; });
     }
-    qs("#dm-nuevo-toggle")?.addEventListener("click", () => qs("#dm-nuevo")?.classList.toggle("hidden"));
+    const abrirBloqueNuevo = () => {
+      _dmClienteId = "";
+      const h = qs("#dm-idcliente"); if (h) h.value = "";
+      qs("#dm-nuevo")?.classList.remove("hidden");
+    };
+    qs("#dm-nuevo-toggle")?.addEventListener("click", () => {
+      const b = qs("#dm-nuevo"); if (!b) return;
+      if (b.classList.contains("hidden")) abrirBloqueNuevo(); else b.classList.add("hidden");
+    });
     qs("#dm-save")?.addEventListener("click", async () => {
       const msgDm = qs("#dm-msg");
       const montoDm = roundMoney(num(qs("#dm-monto")?.value));
-      if (!_dmClienteId) {
-        const nm = (qs("#dm-cliente")?.value || "").trim().toLowerCase();
-        const found = adminClientesCache.find(c => String(c.nombre || "").trim().toLowerCase() === nm);
-        if (found) { _dmClienteId = found.idCliente; const hid3 = qs("#dm-idcliente"); if (hid3) hid3.value = _dmClienteId; }
-      }
-      // Si el cliente no existe pero se llenó el bloque de cliente nuevo, se registra aquí mismo y se usa
+      // Dos caminos claros, nunca mezclados: cliente nuevo (bloque abierto) o cliente existente (buscador)
       const nuevoVis = !qs("#dm-nuevo")?.classList.contains("hidden");
       const nomNuevo = (qs("#dm-nc-nombre")?.value || "").trim();
-      if (!_dmClienteId && nuevoVis && nomNuevo) {
+      if (nuevoVis) {
+        if (!nomNuevo) { if (msgDm) { msgDm.textContent = "Escribe el nombre del cliente nuevo, o ciérralo para elegir uno existente."; msgDm.className = "msg err"; } return; }
+        _dmClienteId = "";
         try {
           showLoading(true);
           const tel = (qs("#dm-nc-tel")?.value || "").trim();
@@ -6208,6 +6235,11 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
           await loadAdminClientes({ silent: true });
         } catch (e) { if (msgDm) { msgDm.textContent = e.message || String(e); msgDm.className = "msg err"; } return; }
         finally { showLoading(false); }
+      } else if (!_dmClienteId) {
+        // Si escribió el nombre exacto de un cliente existente, se usa su ficha
+        const nm = (qs("#dm-cliente")?.value || "").trim().toLowerCase();
+        const found = adminClientesCache.find(c => String(c.nombre || "").trim().toLowerCase() === nm);
+        if (found) { _dmClienteId = found.idCliente; const hid3 = qs("#dm-idcliente"); if (hid3) hid3.value = _dmClienteId; }
       }
       if (!_dmClienteId) { if (msgDm) { msgDm.textContent = "Selecciona un cliente de la lista o regístralo nuevo aquí mismo."; msgDm.className = "msg err"; } return; }
       if (!(montoDm > 0)) { if (msgDm) { msgDm.textContent = "Ingresa el monto de la deuda mayor que cero."; msgDm.className = "msg err"; } return; }
