@@ -143,7 +143,7 @@ export async function listDeudores(params) {
       saldoTotal: round2(d.saldoTotal), deudas: d.items
     };
   }).filter(x => x.saldoTotal > 0.009);
-  return { ok: true, puedeCobrarDeudas: !!user.puedeCobrarDeudas, deudores: list };
+  return { ok: true, puedeCobrarDeudas: !!user.puedeCobrarDeudas || !!user.esAdminMaestro, deudores: list };
 }
 
 // ===== Registrar una deuda anterior que aun no esta en el sistema (papel, saldo heredado, etc.) =====
@@ -301,7 +301,7 @@ export async function clienteEstadoCuentaCSV(params) {
 
 export async function cobrarDeudas(payload) {
   const user = await requireAuth(payload);
-  if (!user.puedeCobrarDeudas) {
+  if (!user.puedeCobrarDeudas && !user.esAdminMaestro) {
     let tempOk = false;
     const idRutaCobro = String(payload.idRuta || '').trim();
     if (idRutaCobro) {

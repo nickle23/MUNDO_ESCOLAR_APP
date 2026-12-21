@@ -196,7 +196,7 @@ export async function saveEntrega(payload) {
   const pvPagosIn = esNoEntrega ? [] : (Array.isArray(payload.cobroPreventaPagos) ? payload.cobroPreventaPagos : []).map(p => ({ idPreventa: String(p?.idPreventa || '').trim().slice(0, 50), idCuota: String(p?.idCuota || '').trim().slice(0, 50), monto: round2(toNum(p?.monto)) })).filter(p => p.idPreventa && p.idCuota && p.monto > 0);
   const totalPv = round2(pvPagosIn.reduce((a, p) => a + p.monto, 0));
   const totalCobroTodo = round2(totalCobroConSinDeuda + totalPv);
-  if (totalCobroTodo > 0 && !user.puedeCobrarDeudas && Number(route?.COBROS_TEMPORALES_ACTIVOS || 0) !== 1) throw new Error('No tienes autorización para cobrar deudas. Solicita autorización al administrador.');
+  if (totalCobroTodo > 0 && !user.puedeCobrarDeudas && !user.esAdminMaestro && Number(route?.COBROS_TEMPORALES_ACTIVOS || 0) !== 1) throw new Error('No tienes autorización para cobrar deudas. Solicita autorización al administrador.');
   if (totalCobroTodo > 0 && Math.abs(totalCobroMet - totalCobroTodo) > 0.011) throw new Error('El desglose del cobro de deudas no coincide con el total abonado (incluye cuotas PRE VENTAS).');
   // Reparto FIFO del desglose: primero las deudas de pedidos, el resto va a las cuotas PRE VENTAS
   const parteMetodos = (poolMet, montoPrimero) => {

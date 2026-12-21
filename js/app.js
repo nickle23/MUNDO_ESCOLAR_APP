@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v234";
+  const APP_VERSION = "v235";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -229,7 +229,8 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
   }
   function loadSession() {
     try { state.session = JSON.parse(localStorage.getItem("me_session") || "null"); } catch { state.session = null; }
-    state.puedeCobrarDeudas = !!(state.session && state.session.usuario && state.session.usuario.puedeCobrarDeudas);
+    // El admin maestro siempre puede cobrar (control absoluto), tenga o no la marca de "cobrar deudas"
+    state.puedeCobrarDeudas = !!(state.session && state.session.usuario && (state.session.usuario.puedeCobrarDeudas || state.session.usuario.esAdminMaestro));
     state.puedeVerDeudas = !(state.session && state.session.usuario && state.session.usuario.puedeVerDeudas === false);
     state.isAdmin = !!(state.session && state.session.usuario && String(state.session.usuario.rol || "").toUpperCase() === "ADMIN");
   }
@@ -387,7 +388,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       const res = await API.login(pin, await deviceLabelAsync());
       if (!res || !res.ok) throw new Error(res && res.error || "PIN incorrecto o usuario inactivo.");
       state.session = { usuario: res.usuario, pin }; // PIN kept locally for simple auth; for mayor seguridad usar token emitido por backend
-      state.puedeCobrarDeudas = !!(res.usuario && res.usuario.puedeCobrarDeudas);
+      state.puedeCobrarDeudas = !!(res.usuario && (res.usuario.puedeCobrarDeudas || res.usuario.esAdminMaestro));
       state.puedeVerDeudas = res.usuario?.puedeVerDeudas !== false;
       state.isAdmin = String(res.usuario?.rol || "").toUpperCase() === "ADMIN";
       saveSession();
@@ -818,7 +819,8 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     setDis("cd-efectivo", !canDebt); setDis("cd-yape", !canDebt); setDis("cd-transferencia", !canDebt); setDis("cd-recibido", !canDebt);
 
     // Admin agregados
-    const adminAgDis = !(state.isAdmin && !locked && !isDebtMode);
+    // Un cobro no lleva agregados: su botón del pie no se muestra (antes quedaba visible y no hacía nada)
+    const adminAgDis = !(state.isAdmin && !locked && !isDebtMode && !state.current?.esSoloCobro);
     ["ag-base-bultos","ag-base-monto","btn-add-agregado"].forEach(id=>setDis(id, adminAgDis));
     const agBottom = qs("#btn-add-agregado-bottom"); if (agBottom) agBottom.classList.toggle("hidden", adminAgDis);
     qsa(".ag-desc,.ag-bultos,.ag-monto,.ag-remove").forEach(i=>i.disabled = adminAgDis);
@@ -913,7 +915,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       const res = await API.listDeudores({ pin: state.session.pin });
       if (!res || !res.ok) throw new Error(res && res.error || "No se pudieron cargar los deudores.");
       state.deudores = Array.isArray(res.deudores) ? res.deudores : [];
-      state.puedeCobrarDeudas = !!res.puedeCobrarDeudas;
+      state.puedeCobrarDeudas = !!res.puedeCobrarDeudas || !!state.session?.usuario?.esAdminMaestro;
       state.sinPermisoDeudas = !!res.sinPermisoDeudas;
       if (res.sinPermisoDeudas) state.puedeVerDeudas = false;
       renderDeudores();
