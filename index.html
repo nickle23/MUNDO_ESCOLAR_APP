@@ -761,6 +761,7 @@
                 <div id="cobro-no-deudas" class="debt-alert ok hidden">CLIENTE NO REGISTRA DEUDAS PENDIENTES</div>
                 <div id="cobro-deuda-body">
                   <div id="cobro-deudas-list" class="muted">Sin deudas pendientes.</div>
+                  <p class="muted small" style="margin:6px 0 0">Escribe lo que se <strong>aplica</strong> a las deudas (no lo que el cliente entrega). Si entrega de más, usa “Cliente paga con” y registra el cambio abajo.</p>
                   <div class="grid3 mt">
                     <div>
                       <label for="cd-efectivo">Efectivo (S/)</label>
@@ -794,6 +795,13 @@
                       <input id="cd-recibido" type="number" step="0.01" min="0" inputmode="decimal" placeholder="Ej: 20" />
                     </div>
                     <div id="calc-deuda-vuelto-wrap" class="hidden text-success">Cambio a devolver: <strong id="calc-deuda-vuelto">S/ 0.00</strong></div>
+                    <div id="cd-vuelto-wrap" class="mt hidden">
+                      <p class="muted small" style="margin:0 0 4px">El cambio se entrega al cliente: registra por qué medio para que la caja cuadre.</p>
+                      <div class="grid2">
+                        <div><label for="cd-vuelto-via">Vuelto entregado por *</label><select id="cd-vuelto-via"><option value="">Sin vuelto registrado</option><option value="EFECTIVO">Efectivo (repartidor)</option><option value="YAPE">Yape (repartidor)</option><option value="TRANSFERENCIA">Transferencia (repartidor)</option><option value="OFICINA_YAPE">Oficina (Yape al cliente)</option><option value="OFICINA_EFECTIVO">Oficina (efectivo)</option></select></div>
+                        <div><label for="cd-vuelto-nota">Nota del vuelto (opcional)</label><input id="cd-vuelto-nota" placeholder="Ej.: oficina yapeó al cliente, no tenía sencillo" /></div>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>

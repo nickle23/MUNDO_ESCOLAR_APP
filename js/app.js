@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v233";
+  const APP_VERSION = "v234";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -1000,6 +1000,18 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
   // Un solo criterio de cobro en la visita: permiso global del usuario O permiso temporal activo en ESTA ruta
   function puedeCobrarEnRuta() { return !!state.puedeCobrarDeudas || !!state.route?.cobrosTemporales; }
 
+  // Cambio a devolver en un cobro: lo que el cliente entregó menos lo realmente aplicado a deudas/cuotas
+  function vueltoCalculado() {
+    const recibido = num(qs("#cd-recibido")?.value);
+    const cobro = roundMoney(num(qs("#cd-efectivo")?.value) + num(qs("#cd-yape")?.value) + num(qs("#cd-transferencia")?.value));
+    const abonar = roundMoney(
+      qsa(".cd-monto").reduce((a, x) => a + roundMoney(num(x.value)), 0) +
+      qsa(".cdpv-monto").reduce((a, x) => a + roundMoney(num(x.value)), 0) +
+      roundMoney(num(qs("#cd-sindeuda-monto")?.value)));
+    const base = recibido > 0 ? recibido : cobro;
+    return roundMoney(base - (abonar > 0 ? abonar : cobro));
+  }
+
   // Cuotas PRE VENTAS vigentes del cliente en la tarjeta de cobro del detalle (abono por cuota)
   async function loadPvCobrosDetalle(idCliente) {
     const block = qs("#cobro-pv-block"); const list = qs("#cobro-pv-detail-list");
@@ -1452,6 +1464,9 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       }
       const baseR = cdRecibido > 0 ? cdRecibido : cobro;
       const vR = roundMoney(baseR - (selTotal > 0 ? selTotal : cobro));
+      const cdVueltoCampos = qs("#cd-vuelto-wrap");
+      if (cdVueltoCampos) cdVueltoCampos.classList.toggle("hidden", !(vR > 0));
+      if (!(vR > 0)) { const viaV = qs("#cd-vuelto-via"); if (viaV) viaV.value = ""; }
       const vueltoRW = qs("#resumen-vuelto-wrap");
       if (vueltoRW) {
         vueltoRW.classList.toggle("hidden", !(cdRecibido > 0 || vR > 0));
@@ -1484,8 +1499,15 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       ? { efectivo: 0, yape: 0, transferencia: 0 }
       : { efectivo: num(qs("#p-efectivo")?.value), yape: num(qs("#p-yape")?.value), transferencia: num(qs("#p-transferencia")?.value) };
     if (!noEntrega) {
-      pago.recibido = roundMoney(num(qs("#p-recibido")?.value));
-      pago.vuelto = { monto: roundMoney(num(qs("#p-vuelto")?.value)), via: qs("#p-vuelto-via")?.value || "", nota: (qs("#p-vuelto-nota")?.value || "").trim() };
+      if (state.current?.esSoloCobro) {
+        // Cobro: el "paga con" y el cambio se registran desde la tarjeta de cobro (con su medio)
+        pago.recibido = roundMoney(num(qs("#cd-recibido")?.value));
+        const vueltoCd = vueltoCalculado();
+        pago.vuelto = { monto: vueltoCd > 0 ? vueltoCd : 0, via: qs("#cd-vuelto-via")?.value || "", nota: (qs("#cd-vuelto-nota")?.value || "").trim() };
+      } else {
+        pago.recibido = roundMoney(num(qs("#p-recibido")?.value));
+        pago.vuelto = { monto: roundMoney(num(qs("#p-vuelto")?.value)), via: qs("#p-vuelto-via")?.value || "", nota: (qs("#p-vuelto-nota")?.value || "").trim() };
+      }
       if (pago.vuelto.monto > 0 && !pago.vuelto.via) { msg.textContent = "Indica por qué medio se entregó el vuelto (efectivo, Yape, transferencia u oficina)."; msg.classList.add("err"); return; }
     }
     const vence = qs("#vence-deuda")?.value || "";
