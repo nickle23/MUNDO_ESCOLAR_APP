@@ -683,7 +683,7 @@
             <h2 id="detail-cliente" class="hidden">Pedido</h2>
             <div id="detail-meta" class="meta"></div>
             <div class="grid3 mt">
-              <div id="detail-monto-wrap"><div class="label">Monto a cobrar</div><div id="detail-monto" class="value"></div></div>
+              <div id="detail-monto-wrap"><div class="label" id="detail-monto-label">Monto a cobrar</div><div id="detail-monto" class="value"></div></div>
               <div id="detail-bultos-wrap"><div class="label">Bultos totales</div><div id="detail-bultos" class="value"></div></div>
               <div id="detail-estado-wrap"><div class="label">Estado</div><div id="detail-estado" class="value"></div></div>
             </div>
@@ -756,7 +756,7 @@
               </div>
 
               <div class="card" id="cobro-deuda-card">
-                <h3 id="cobro-title">Cobro de deudas anteriores</h3>
+                <h3 id="cobro-title">Cobro de deudas y cuotas PRE VENTAS</h3>
                 <p class="muted small" id="cobro-subtitle">Ingresa el pago (Efectivo/Yape/Transferencia). La app lo reparte automáticamente a las deudas más antiguas; si quieres, ajusta el monto de una deuda o de una cuota PRE VENTAS.</p>
                 <div id="cobro-no-deudas" class="debt-alert ok hidden">CLIENTE NO REGISTRA DEUDAS PENDIENTES</div>
                 <div id="cobro-deuda-body">
@@ -800,6 +800,17 @@
             </div>
 
             <div class="detail-col">
+              <div class="card hidden" id="cobro-resumen-card">
+                <h3>Resumen del cobro</h3>
+                <div class="calc">
+                  <div>Deuda total del cliente: <strong id="resumen-deuda-total">S/ 0.00</strong></div>
+                  <div>Total a abonar: <strong id="resumen-abonar">S/ 0.00</strong></div>
+                  <div>Total ingresado: <strong id="resumen-ingresado">S/ 0.00</strong></div>
+                  <div>Falta por cuadrar: <strong id="resumen-falta">S/ 0.00</strong></div>
+                  <div id="resumen-vuelto-wrap" class="hidden text-success">Cambio a devolver: <strong id="resumen-vuelto">S/ 0.00</strong></div>
+                </div>
+                <p class="muted small" style="margin:8px 0 0">Las casillas eligen qué deudas o cuotas cobrar; el monto que ingreses se reparte entre ellas (más antiguas primero) y puedes ajustar cada una a mano.</p>
+              </div>
               <div class="card" id="obs-card">
                 <h3>Observaciones y estado</h3>
                 <label for="estado-entrega">Estado de entrega</label>

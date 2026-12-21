@@ -1012,3 +1012,37 @@ body.dark .admin-table thead th { background: #23272b; }
 .ar-cobro-item { display: flex; gap: 8px; align-items: flex-start; padding: 3px 2px; }
 .ar-cobro-item input { margin-top: 3px; flex: 0 0 auto; }
 .ar-cobros-list { max-height: 260px; overflow: auto; padding-right: 2px; }
+
+/* ===== Ajustes v230: listas de cobro compactas y botones mas finos ===== */
+.ar-cobros-list, #ac-cobros-list { max-height: 200px; overflow: auto; padding-right: 2px; }
+.pv-grupo-cobro {
+  position: sticky; top: 0; z-index: 1;
+  background: var(--bg-subtle); color: var(--text-strong);
+  font-size: 11.5px; font-weight: 700; letter-spacing: .02em;
+  padding: 5px 8px; margin: 6px 0 2px; border-radius: 6px;
+  border: 1px solid var(--border);
+}
+.ar-cobro-item { padding: 2px 2px 2px 6px; border-radius: 6px; }
+.ar-cobro-item:hover { background: var(--primary-soft); }
+.ar-cobro-item span { font-size: 12.5px; min-width: 0; overflow-wrap: anywhere; }
+
+/* Filas de deuda mas compactas: monto a la derecha y saldo en una sola linea */
+.debt-row { padding: 8px 10px; }
+.debt-row .row1 { align-items: center; }
+.debt-pay { grid-template-columns: auto minmax(0, 150px); justify-content: space-between; margin-top: 6px; }
+.debt-live { margin-top: 6px; padding: 6px 8px; font-size: 12px; display: flex; flex-wrap: wrap; gap: 2px 14px; }
+#cobro-pv-detail-list .debt-row { border-left: 3px solid var(--primary); }
+
+/* Botones: secundarios con borde claro y sin sombra pesada; iconos compactos (el primario conserva su azul) */
+.btn { box-shadow: none; }
+.btn-light { box-shadow: none; background: var(--card); border-color: var(--border-strong); }
+.btn-back { min-height: 30px; padding: 4px 9px; font-size: 12px; }
+.btn-back svg { display: block; }
+.btn-primary { box-shadow: 0 1px 4px rgba(10,110,209,.25); }
+.btn-danger { box-shadow: none; }
+.btn-small { padding: 4px 9px; font-size: 11.5px; }
+.item-actions { gap: 6px; }
+
+/* Tarjetas de resumen y calculos con mas aire */
+#cobro-resumen-card .calc > div { padding: 2px 0; }
+#cobro-resumen-card .calc strong { font-variant-numeric: tabular-nums; }
