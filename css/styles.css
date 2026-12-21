@@ -895,6 +895,9 @@ body:has(#view-login:not(.hidden)) #view-login .card { border-top: 3px solid var
 .pv-filtro-card { margin-top: 10px; border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; background: var(--card); max-width: 430px; box-shadow: var(--shadow); }
 .pv-cal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .pv-cal-head strong { font-size: 14px; text-transform: capitalize; color: var(--text-strong); }
+.pv-cal-selects { display: flex; align-items: center; justify-content: center; gap: 6px; flex: 1; min-width: 0; }
+.pv-cal-selects select { width: auto; max-width: 150px; min-width: 0; padding: 6px 8px; min-height: 32px; font-size: 13px; }
+.pv-cal-selects select#fecha-anio, .pv-cal-selects select#pv-cal-anio { max-width: 96px; }
 .pv-cal-grid { gap: 3px; }
 .pv-cal-grid .cal-dow { font-size: 10px; }
 .pv-cal-grid .cal-day { min-height: 32px; padding: 4px 2px; font-size: 12px; }

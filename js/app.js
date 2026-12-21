@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v211";
+  const APP_VERSION = "v212";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -4406,6 +4406,24 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   }
 
   // ===== Calendario modal reutilizable: TODO campo de fecha del sistema abre aquí =====
+  const PV_MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+  // Selectores de MES y AÑO en cualquier calendario (saltar rápido a la fecha que buscas)
+  function pvLlenarSelectsCal(prefijo, mesStr) {
+    const [y, m] = String(mesStr).split("-").map(Number);
+    const sm = qs(`#${prefijo}-mes`), sa = qs(`#${prefijo}-anio`);
+    if (sm) sm.innerHTML = PV_MESES.map((n, i) => `<option value="${i + 1}"${i + 1 === m ? " selected" : ""}>${n}</option>`).join("");
+    if (sa) {
+      const anioHoy = Number(todayISO().slice(0, 4));
+      if (!sa.options.length) { let h = ""; for (let a = anioHoy - 10; a <= anioHoy + 10; a++) h += `<option value="${a}">${a}</option>`; sa.innerHTML = h; }
+      if (![...sa.options].some(o => o.value === String(y))) sa.insertAdjacentHTML("afterbegin", `<option value="${y}">${y}</option>`);
+      sa.value = String(y);
+    }
+  }
+  function pvLeerSelectsCal(prefijo, actual) {
+    const y = Number(qs(`#${prefijo}-anio`)?.value || String(actual).slice(0, 4));
+    const m = Number(qs(`#${prefijo}-mes`)?.value || String(actual).slice(5, 7));
+    return `${y}-${String(m).padStart(2, "0")}`;
+  }
   let _fechaTarget = null, _fechaMes = todayISO().slice(0, 7);
   function abrirFechaModal(el, titulo) {
     if (!el || el.disabled) return;
@@ -4485,6 +4503,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   }
   function renderFechaCal() {
     const grid = qs("#fecha-grid"); if (!grid) return;
+    pvLlenarSelectsCal("fecha", _fechaMes);
     const [y, m] = _fechaMes.split("-").map(Number);
     const lbl = qs("#fecha-label");
     if (lbl) { const t = new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString("es-PE", { timeZone: "UTC", month: "long", year: "numeric" }); lbl.textContent = t.charAt(0).toUpperCase() + t.slice(1); }
@@ -4535,6 +4554,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   }
   function renderPvCalendario() {
     const grid = qs("#pv-cal-grid"); if (!grid) return;
+    pvLlenarSelectsCal("pv-cal", state.pv.calMes || todayISO().slice(0, 7));
     const [y, m] = String(state.pv.calMes || todayISO().slice(0, 7)).split("-").map(Number);
     const lbl = qs("#pv-cal-label");
     if (lbl) { const t = new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString("es-PE", { timeZone: "UTC", month: "long", year: "numeric" }); lbl.textContent = t.charAt(0).toUpperCase() + t.slice(1); }
@@ -4698,6 +4718,12 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     qsa("#pv-nav [data-pv-sec]").forEach(b => b.classList.toggle("active", b.getAttribute("data-pv-sec") === sec));
     qsa(".pv-sec").forEach(el => el.classList.toggle("hidden", el.id !== `pv-sec-${sec}`));
     pvMsg("", "msg", "#pv-msg2");
+    // Resumen y Clientes viven DENTRO del modal de la preventa: nada de modales repetidos
+    if (sec === "resumen" || sec === "clientes") {
+      hideLayer("pv-sec-modal");
+      pvCargarSeccion(sec).catch(e => pvMsg(e.message || String(e), "msg err", "#pv-msg2"));
+      return;
+    }
     const m = qs("#pv-sec-modal");
     if (m) {
       const t = qs("#pv-sec-modal-title"); if (t) t.textContent = PV_SECCIONES[sec] || "PRE VENTAS";
@@ -4707,7 +4733,14 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     }
     pvCargarSeccion(sec).catch(e => pvMsg(e.message || String(e), "msg err", "#pv-msg2"));
   }
-  function pvCerrarSeccionModal() { hideLayer("pv-sec-modal"); }
+  function pvCerrarSeccionModal() {
+    hideLayer("pv-sec-modal");
+    if (!state.pv.id) return;
+    // Al cerrar el detalle de un cliente se vuelve a la relación (o al resumen) sin modales repetidos
+    const s = state.pv.seccion;
+    if (["creditos", "cronogramas", "cobranzas", "despachos", "estados"].includes(s)) { state.pv.filtroCli = ""; state.pv.filtroCliNom = ""; pvSeccion("clientes"); }
+    else if (s === "reportes" || s === "configuracion") pvSeccion("resumen");
+  }
   function pvCerrarWsModal() { hideLayer("pv-sec-modal"); hideLayer("pv-ws-modal"); }
   function pvIrASeccion(sec, idCliente, nombre) {
     state.pv.filtroCli = idCliente || "";
@@ -5893,6 +5926,8 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     qsa("[data-fecha-close]").forEach(el => el.addEventListener("click", () => hideLayer("fecha-modal")));
     qs("#fecha-prev")?.addEventListener("click", () => moverMesFecha(-1));
     qs("#fecha-next")?.addEventListener("click", () => moverMesFecha(1));
+    ["fecha-mes", "fecha-anio"].forEach(id => qs("#" + id)?.addEventListener("change", () => { _fechaMes = pvLeerSelectsCal("fecha", _fechaMes); renderFechaCal(); }));
+    ["pv-cal-mes", "pv-cal-anio"].forEach(id => qs("#" + id)?.addEventListener("change", () => { state.pv.calMes = pvLeerSelectsCal("pv-cal", state.pv.calMes || todayISO().slice(0, 7)); renderPvCalendario(); }));
     qs("#fecha-hoy")?.addEventListener("click", fechaElegirHoy);
     qs("#fecha-limpiar")?.addEventListener("click", fechaLimpiar);
     qs("#fecha-eventos")?.addEventListener("click", (ev) => {

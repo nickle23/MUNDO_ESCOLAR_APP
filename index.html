@@ -1138,7 +1138,8 @@
           <button class="admin-nav-btn" data-pv-sec="clientes" type="button">Clientes</button>
         </div>
         <div id="pv-msg2" class="msg"></div>
-        <p class="muted small mt" style="margin-bottom:0">Toca una opción: se abre en su propio modal para no llenar la pantalla.</p>
+        <div id="pv-sec-resumen" class="pv-sec"></div>
+        <div id="pv-sec-clientes" class="pv-sec hidden"></div>
       </div>
       <div class="form-actions">
         <button class="btn btn-light" type="button" data-pvws-close>Volver a preventas</button>
@@ -1159,8 +1160,6 @@
         <button type="button" class="btn-back" data-pvsec-close aria-label="Cerrar" title="Cerrar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
       </div>
       <div class="modal-body">
-        <div id="pv-sec-resumen" class="pv-sec"></div>
-        <div id="pv-sec-clientes" class="pv-sec hidden"></div>
         <div id="pv-sec-creditos" class="pv-sec hidden"></div>
         <div id="pv-sec-cronogramas" class="pv-sec hidden"></div>
         <div id="pv-sec-cobranzas" class="pv-sec hidden"></div>
@@ -1209,7 +1208,7 @@
       <div class="modal-body">
         <div class="pv-cal-head">
           <button id="pv-cal-prev" class="btn btn-light btn-small" type="button" aria-label="Mes anterior" title="Mes anterior">‹</button>
-          <strong id="pv-cal-label">—</strong>
+          <span class="pv-cal-selects"><select id="pv-cal-mes" aria-label="Mes"></select><select id="pv-cal-anio" aria-label="Año"></select></span>
           <button id="pv-cal-next" class="btn btn-light btn-small" type="button" aria-label="Mes siguiente" title="Mes siguiente">›</button>
         </div>
         <div class="cal-grid pv-cal-grid" id="pv-cal-grid"></div>
@@ -1241,7 +1240,7 @@
       <div class="modal-body">
         <div class="pv-cal-head">
           <button id="fecha-prev" class="btn btn-light btn-small" type="button" aria-label="Mes anterior" title="Mes anterior">‹</button>
-          <strong id="fecha-label">—</strong>
+          <span class="pv-cal-selects"><select id="fecha-mes" aria-label="Mes"></select><select id="fecha-anio" aria-label="Año"></select></span>
           <button id="fecha-next" class="btn btn-light btn-small" type="button" aria-label="Mes siguiente" title="Mes siguiente">›</button>
         </div>
         <div class="cal-grid pv-cal-grid" id="fecha-grid"></div>
