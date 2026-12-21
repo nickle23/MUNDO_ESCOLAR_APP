@@ -52,8 +52,10 @@ async function ctxPreventa(params, { escribir = false } = {}) {
     const pe = await base.pool.request().input('id', sql.NVarChar(50), idPreventa).input('u', sql.NVarChar(50), String(base.user.id))
       .query('SELECT TOP 1 PUEDE_VER, PUEDE_ADMINISTRAR FROM dbo.PERMISOS_PREVENTA WHERE ID_PREVENTA=@id AND ID_USUARIO=@u');
     perm = pe.recordset[0];
-    if (!perm || Number(perm.PUEDE_VER || 0) !== 1) throw new Error('No tienes acceso a esta preventa. El admin maestro debe otorgártelo.');
-    if (escribir && Number(perm.PUEDE_ADMINISTRAR || 0) !== 1) throw new Error('Tienes acceso de solo lectura a esta preventa.');
+    // Sin fila de permiso: entra con el permiso del módulo (igual que el resto del sistema). Solo una fila con Ver desmarcado bloquea.
+    if (perm && Number(perm.PUEDE_VER || 0) !== 1) throw new Error('No tienes acceso a esta preventa. El admin maestro debe otorgártelo.');
+    // Administrar (crear/editar/cobrar) sí requiere autorización explícita de la preventa
+    if (escribir && Number(perm?.PUEDE_ADMINISTRAR || 0) !== 1) throw new Error('Tienes acceso de solo lectura a esta preventa.');
   }
   const cerrada = ['CERRADA', 'FINALIZADA'].includes(String(pv.ESTADO || '').toUpperCase());
   if (escribir && cerrada) throw new Error(`La preventa está ${String(pv.ESTADO).toUpperCase()}: solo se puede consultar. El admin maestro puede reabrirla.`);
@@ -214,7 +216,8 @@ export async function preventasListar(params) {
   const { pool, maestro, user } = await ctxBase(params);
   const req = pool.request();
   let filtro = '';
-  if (!maestro) { req.input('u', sql.NVarChar(50), String(user.id)); filtro = 'WHERE EXISTS (SELECT 1 FROM dbo.PERMISOS_PREVENTA pe WHERE pe.ID_PREVENTA = p.ID_PREVENTA AND pe.ID_USUARIO=@u AND pe.PUEDE_VER=1)'; }
+  // Sin fila de permiso = visible (manda el permiso del módulo PUEDE_VER_PREVENTAS); una fila con Ver desmarcado la oculta
+  if (!maestro) { req.input('u', sql.NVarChar(50), String(user.id)); filtro = 'WHERE NOT EXISTS (SELECT 1 FROM dbo.PERMISOS_PREVENTA pe WHERE pe.ID_PREVENTA = p.ID_PREVENTA AND pe.ID_USUARIO=@u AND ISNULL(pe.PUEDE_VER,0)=0)'; }
   const r = await req.query(`
     SELECT p.*,
       (SELECT COUNT(*) FROM dbo.PREVENTA_CLIENTES c WHERE c.ID_PREVENTA=p.ID_PREVENTA AND c.ACTIVO=1) AS CLIENTES,
@@ -228,7 +231,8 @@ export async function preventasListar(params) {
     const aprobado = round2(toNum(p.APROBADO)), cobrado = round2(toNum(p.COBRADO));
     return { idPreventa: p.ID_PREVENTA, codigo: p.CODIGO, nombre: p.NOMBRE, descripcion: p.DESCRIPCION || '', fechaInicio: toDateStr(p.FECHA_INICIO), fechaFin: toDateStr(p.FECHA_FIN), estado: p.ESTADO, observaciones: p.OBSERVACIONES || '', creadoPor: p.CREADO_POR || '', creadoEn: p.CREADO_EN || null, clientes: Number(p.CLIENTES || 0), solicitado: round2(toNum(p.SOLICITADO)), aprobado, cobrado, saldo: round2(aprobado - cobrado), despachado: round2(toNum(p.DESPACHADO)) };
   });
-  return { ok: true, maestro, preventas };
+  const totalPreventas = Number((await pool.request().query('SELECT COUNT(*) AS n FROM dbo.PREVENTAS')).recordset[0]?.n || 0);
+  return { ok: true, maestro, preventas, totalPreventas };
 }
 
 export async function preventaGuardar(params) {
@@ -797,11 +801,13 @@ export async function preventaPermisos(params) {
   const { pool, maestro, idPreventa } = await ctxPreventa(params, { escribir: false });
   if (!maestro) throw new Error('Solo el admin maestro administra los permisos de la preventa.');
   const r = await pool.request().input('id', sql.NVarChar(50), idPreventa).query(`
-    SELECT u.ID_USUARIO, u.NOMBRE, u.ROL, u.ACTIVO, pp.PUEDE_VER, pp.PUEDE_ADMINISTRAR
+    SELECT u.ID_USUARIO, u.NOMBRE, u.ROL, u.ACTIVO, u.PUEDE_VER_PREVENTAS, pp.PUEDE_VER, pp.PUEDE_ADMINISTRAR
     FROM dbo.USUARIOS u
     LEFT JOIN dbo.PERMISOS_PREVENTA pp ON pp.ID_USUARIO = u.ID_USUARIO AND pp.ID_PREVENTA=@id
     WHERE u.ROL='ADMIN' AND u.ACTIVO=1 ORDER BY u.NOMBRE ASC`);
-  return { ok: true, usuarios: r.recordset.map(x => ({ idUsuario: x.ID_USUARIO, nombre: x.NOMBRE, rol: x.ROL, puedeVer: Number(x.PUEDE_VER || 0) === 1, puedeAdministrar: Number(x.PUEDE_ADMINISTRAR || 0) === 1 })) };
+  // Valor EFECTIVO: sin fila, el administrador con permiso del módulo ya puede ver (marcado por defecto);
+  // así, guardar el diálogo sin cambios no le quita el acceso a nadie.
+  return { ok: true, usuarios: r.recordset.map(x => ({ idUsuario: x.ID_USUARIO, nombre: x.NOMBRE, rol: x.ROL, puedeVerModulo: Number(x.PUEDE_VER_PREVENTAS || 0) === 1, puedeVer: Number(x.PUEDE_VER_PREVENTAS || 0) === 1 && (x.PUEDE_VER == null ? true : Number(x.PUEDE_VER) === 1), puedeAdministrar: Number(x.PUEDE_ADMINISTRAR || 0) === 1 })) };
 }
 
 export async function preventaPermisoGuardar(params) {

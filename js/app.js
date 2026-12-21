@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v223";
+  const APP_VERSION = "v224";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -4728,6 +4728,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       const res = await API.preventasListar({ pin: state.session.pin });
       if (!res || !res.ok) throw new Error(res?.error || "No se pudieron cargar las preventas.");
       state.pv.lista = res.preventas || [];
+      state.pv.total = Number(res.totalPreventas || (res.preventas || []).length);
       state.pv.maestro = !!res.maestro;
       qs("#btn-pv-nueva")?.classList.toggle("hidden", !res.maestro);
       renderPreventasLista();
@@ -4935,7 +4936,13 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const lista = pvFiltradas();
     const info = qs("#pv-filtro-info");
     if (info) info.textContent = (state.pv.filtro?.desde || state.pv.filtro?.hasta) ? `${lista.length} de ${todas.length} preventa(s) en el rango` : "";
-    if (!lista.length) { box.innerHTML = `<div class="empty card" style="margin:0">${todas.length ? "Ninguna preventa se cruza con el rango de fechas elegido." : `Aún no hay preventas creadas.${state.pv.maestro ? " Usa <strong>+ Nueva preventa</strong> para comenzar." : " El admin maestro debe crear una y autorizarte."}`}</div>`; return; }
+    if (!lista.length) {
+      const total = Number(state.pv.total || 0);
+      const txt = todas.length ? "Ninguna preventa se cruza con el rango de fechas elegido."
+        : total > 0 ? "Hay preventas creadas, pero no tienes acceso a ninguna. El admin maestro puede autorizarte en cada preventa (dentro de la preventa → Configuración → Permisos)."
+        : `Aún no hay preventas creadas.${state.pv.maestro ? " Usa <strong>+ Nueva preventa</strong> para comenzar." : " El admin maestro debe crear una y habilitarte el módulo (Usuarios → PRE VENTAS)."}`;
+      box.innerHTML = `<div class="empty card" style="margin:0">${txt}</div>`; return;
+    }
     box.innerHTML = lista.map(p => {
       const cerrada = ["CERRADA", "FINALIZADA"].includes(String(p.estado).toUpperCase());
       return `<div class="item pv-card">
@@ -4991,7 +4998,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       state.pv.detalle = res; state.pv.id = id; state.pv.rep = null; state.pv.filtroCli = ""; state.pv.filtroCliNom = "";
       qs("#pv-ws-title").textContent = `${res.preventa.nombre} · ${res.preventa.codigo}`;
       const sub = qs("#pv-ws-sub");
-      if (sub) sub.innerHTML = `${pvBadge(res.preventa.estado)} <strong>${esc(pvD(res.preventa.fechaInicio))}</strong> al <strong>${esc(pvD(res.preventa.fechaFin))}</strong>${res.cerrada ? ` · <strong class="text-danger">Solo lectura (preventa ${esc(res.preventa.estado)})</strong>` : ""}`;
+      if (sub) sub.innerHTML = `${pvBadge(res.preventa.estado)} <strong>${esc(pvD(res.preventa.fechaInicio))}</strong> al <strong>${esc(pvD(res.preventa.fechaFin))}</strong>${res.cerrada ? ` · <strong class="text-danger">Solo lectura (preventa ${esc(res.preventa.estado)})</strong>` : (!res.puedeAdministrar ? ` · <strong>Solo lectura</strong>: el admin maestro debe activarte “Administrar” en esta preventa (Configuración → Permisos)` : "")}`;
       pvRenderWsActions();
       showLayer("pv-ws-modal");
       // Al ingresar se muestra de frente el Resumen; el detalle por cliente queda en Clientes
@@ -5117,7 +5124,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       state.pv.detalle = res;
       qs("#pv-ws-title").textContent = `${res.preventa.nombre} · ${res.preventa.codigo}`;
       const sub = qs("#pv-ws-sub");
-      if (sub) sub.innerHTML = `${pvBadge(res.preventa.estado)} <strong>${esc(pvD(res.preventa.fechaInicio))}</strong> al <strong>${esc(pvD(res.preventa.fechaFin))}</strong>${res.cerrada ? ` · <strong class="text-danger">Solo lectura (preventa ${esc(res.preventa.estado)})</strong>` : ""}`;
+      if (sub) sub.innerHTML = `${pvBadge(res.preventa.estado)} <strong>${esc(pvD(res.preventa.fechaInicio))}</strong> al <strong>${esc(pvD(res.preventa.fechaFin))}</strong>${res.cerrada ? ` · <strong class="text-danger">Solo lectura (preventa ${esc(res.preventa.estado)})</strong>` : (!res.puedeAdministrar ? ` · <strong>Solo lectura</strong>: el admin maestro debe activarte “Administrar” en esta preventa (Configuración → Permisos)` : "")}`;
       pvRenderWsActions();
       pvRenderResumen(res);
     } else if (sec === "clientes") {
@@ -5911,7 +5918,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
           ${state.pv.maestro ? `<div class="form-actions compact"><button class="btn btn-primary" id="pv-cfg-editar" type="button">Editar preventa</button></div>` : ""}
         </div>
       </div><div class="detail-col">
-        ${state.pv.maestro ? `<div class="card"><h3>Permisos de administradores</h3><p class="muted small" style="margin-top:0">Marca quién puede entrar a ESTA preventa. Administrar permite registrar y editar; sin él solo consulta. Todo cambio queda auditado.</p><div id="pv-perm-list"><span class="muted small">Cargando…</span></div></div>` : ""}
+        ${state.pv.maestro ? `<div class="card"><h3>Permisos de administradores</h3><p class="muted small" style="margin-top:0">Ver viene marcado por defecto para todo administrador con el módulo PRE VENTAS habilitado; desmárcalo para <strong>denegarle</strong> esta preventa. Administrar permite registrar y editar (sin él solo consulta). Todo cambio queda auditado.</p><div id="pv-perm-list"><span class="muted small">Cargando…</span></div></div>` : ""}
         ${state.pv.maestro ? `<div class="card"><h3>Auditoría</h3><div id="pv-audit-list"><span class="muted small">Cargando…</span></div></div>` : ""}
       </div></div>`;
     qs("#pv-cfg-editar")?.addEventListener("click", () => pvFormPreventa(p));
@@ -5919,7 +5926,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       try {
         const r = await API.preventaPermisos({ pin: state.session.pin, idPreventa: state.pv.id });
         const list = qs("#pv-perm-list");
-        if (list) list.innerHTML = (r?.usuarios || []).map(u => `<div class="item" style="margin-bottom:8px"><div class="item-head"><div><div class="item-name">${esc(u.nombre)}</div><div class="item-addr">${esc(u.idUsuario)}</div></div><div class="item-actions"><label class="check"><input type="checkbox" data-pv-perm-ver="${esc(u.idUsuario)}" ${u.puedeVer ? "checked" : ""}> Ver</label><label class="check"><input type="checkbox" data-pv-perm-adm="${esc(u.idUsuario)}" ${u.puedeAdministrar ? "checked" : ""}> Administrar</label></div></div></div>`).join("") || '<span class="muted small">No hay administradores activos.</span>';
+        if (list) list.innerHTML = (r?.usuarios || []).map(u => `<div class="item" style="margin-bottom:8px"><div class="item-head"><div><div class="item-name">${esc(u.nombre)}</div><div class="item-addr">${esc(u.idUsuario)}${u.puedeVerModulo ? "" : ' · <strong>sin acceso al módulo PRE VENTAS</strong> (actívaselo en Usuarios)'}</div></div><div class="item-actions"><label class="check"><input type="checkbox" data-pv-perm-ver="${esc(u.idUsuario)}" ${u.puedeVer ? "checked" : ""}> Ver</label><label class="check"><input type="checkbox" data-pv-perm-adm="${esc(u.idUsuario)}" ${u.puedeAdministrar ? "checked" : ""}> Administrar</label></div></div></div>`).join("") || '<span class="muted small">No hay administradores activos.</span>';
         qsa("[data-pv-perm-ver], [data-pv-perm-adm]", list || document).forEach(chk => chk.addEventListener("change", async () => {
           const idU = chk.getAttribute("data-pv-perm-ver") || chk.getAttribute("data-pv-perm-adm");
           const ver = !!qs(`[data-pv-perm-ver="${CSS.escape(idU)}"]`)?.checked;
