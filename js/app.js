@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v205";
+  const APP_VERSION = "v206";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -4313,6 +4313,25 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   function pvBadge(estado) { const e = String(estado || "").toUpperCase(); const cls = e === "ACTIVA" ? "st-PAGADO" : e === "PLANIFICADA" ? "st-PENDIENTE" : e === "CERRADA" ? "st-RECHAZADO" : "st-REPROGRAMADO"; return `<span class="badge ${cls}">${esc(e || "-")}</span>`; }
   function pvBadgeCuota(e) { const k = String(e || "").toUpperCase(); const cls = k === "PAGADO" ? "st-PAGADO" : (k === "SOBREPAGO" || k === "VENCIDO") ? "st-RECHAZADO" : k === "FALTA MONTO" ? "st-PARCIAL" : "st-PENDIENTE"; return `<span class="badge ${cls}">${esc(k || "-")}</span>`; }
   function pvFiltro(sec, ph) { return `<div class="pv-filtro-tabla"><input data-pv-filtro="${sec}" value="${esc(state.pv.busq?.[sec] || "")}" placeholder="${esc(ph)}" autocomplete="off" /></div>`; }
+  // Relacion de clientes de una seccion: primero el cliente, luego su detalle (todo dinamico)
+  function pvAgrupar(rows) {
+    const m = new Map();
+    for (const r of rows) { const k = String(r.idCliente || ""); if (!m.has(k)) m.set(k, { idCliente: k, nombre: r.clienteNombre || k, rows: [] }); m.get(k).rows.push(r); }
+    return [...m.values()].sort((a, b) => String(a.nombre).localeCompare(String(b.nombre)));
+  }
+  function pvRelacion(sec, ph, headers, filas, aligns = []) {
+    return `<div class="detail-head"><h3 style="margin:0">${esc(PV_SECCIONES[sec] || sec)}</h3></div>
+      <p class="muted small" style="margin:0">Elige un cliente para ver su detalle.</p>
+      ${pvFiltro(sec, ph)}
+      ${pvTabla(headers, filas, aligns)}`;
+  }
+  function pvDetalleHead(sec, titulo) {
+    const id = state.pv.filtroCli || "", nom = state.pv.filtroCliNom || id;
+    const secs = [["creditos", "Créditos"], ["cronogramas", "Cuotas"], ["cobranzas", "Cobros"], ["despachos", "Despachos"], ["estados", "Estado de cuenta"]];
+    return `<div class="detail-head"><div><h3 style="margin:0">${esc(titulo)} · <strong>${esc(nom)}</strong></h3><div class="muted small">${esc(id)}</div></div>
+        <div class="item-actions" style="margin-top:0"><button class="btn btn-light btn-small" data-pv-volver-rel="${sec}" type="button">← Volver a la relación</button></div></div>
+      <div class="pv-acciones-fila" style="margin:2px 0 8px">${secs.map(([s, l]) => `<button class="btn ${s === sec ? "btn-primary" : "btn-light"} btn-small" data-pv-ir="${s}" data-cli="${esc(id)}" data-cli-nom="${esc(nom)}" type="button">${l}</button>`).join("")}</div>`;
+  }
   function pvChipFiltro(sec) {
     if (!state.pv.filtroCli) return "";
     return `<div class="pv-chip-filtro"><span>Cliente: <strong>${esc(state.pv.filtroCliNom || state.pv.filtroCli)}</strong></span><button class="btn btn-light btn-small" data-pv-quitar-filtro="${sec}" type="button">Ver todos</button></div>`;
@@ -4702,16 +4721,16 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       if (!res || !res.ok) throw new Error(res?.error || "No se pudieron cargar los clientes.");
       pvRenderClientes(res.clientes || []);
     } else if (sec === "creditos") {
-      const [res, cli] = await Promise.all([API.preventaCreditos({ pin, idPreventa, idCliente: state.pv.filtroCli || "" }), API.preventaClientes({ pin, idPreventa })]);
+      const [res, cli] = await Promise.all([API.preventaCreditos({ pin, idPreventa }), API.preventaClientes({ pin, idPreventa })]);
       if (!res || !res.ok) throw new Error(res?.error || "No se pudieron cargar los créditos.");
       state.pv.clientes = cli?.clientes || [];
       pvRenderCreditos(res.creditos || []);
     } else if (sec === "cronogramas") {
-      const res = await API.preventaCronograma({ pin, idPreventa, idCliente: state.pv.filtroCli || "" });
+      const res = await API.preventaCronograma({ pin, idPreventa });
       if (!res || !res.ok) throw new Error(res?.error || "No se pudo cargar el cronograma.");
       pvRenderCronogramas(res.cuotas || []);
     } else if (sec === "cobranzas") {
-      const res = await API.preventaPagos({ pin, idPreventa, idCliente: state.pv.filtroCli || "" });
+      const res = await API.preventaPagos({ pin, idPreventa });
       if (!res || !res.ok) throw new Error(res?.error || "No se pudieron cargar las cobranzas.");
       pvRenderCobranzas(res.pagos || []);
     } else if (sec === "despachos") {
@@ -4719,7 +4738,8 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       if (!res || !res.ok) throw new Error(res?.error || "No se pudieron cargar los despachos.");
       pvRenderDespachos(res.despachos || []);
     } else if (sec === "estados") {
-      await pvRenderEstados();
+      const cli = await API.preventaClientes({ pin, idPreventa });
+      pvRenderEstados(cli?.clientes || []);
     } else if (sec === "reportes") {
       await pvRenderReportes();
     } else if (sec === "configuracion") {
@@ -4906,16 +4926,28 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   // ----- CREDITOS POR MARCA -----
   function pvRenderCreditos(creditos) {
     state.pv.raw.creditos = creditos;
-    const q = String(state.pv.busq?.creditos || "").toLowerCase();
-    const lista = creditos.filter(c => !q || `${c.clienteNombre} ${c.idCliente} ${c.marca} ${c.numPedido} ${c.estado}`.toLowerCase().includes(q));
     const box = qs("#pv-sec-creditos"); if (!box) return;
-    box.innerHTML = `
-      <div class="detail-head"><h3 style="margin:0">Créditos por marca</h3><div class="item-actions" style="margin-top:0">${pvPuedeEscribir() ? `<button class="btn btn-primary" id="pv-add-credito" type="button">+ Nuevo crédito</button>` : ""}</div></div>
-      ${pvChipFiltro("creditos")}${pvFiltro("creditos", "Buscar por cliente, marca, pedido o estado…")}
-      ${pvTabla(["Cliente", "Marca", "N° pedido", "Solicitado", "Aprobado", "Diferencia", "Despachado", "Saldo despacho", "Fechas", "Estado", "Acciones"],
-      lista.map(c => [`<strong>${esc(c.clienteNombre)}</strong><div class="muted small">${esc(c.idCliente)}</div>`, esc(c.marca), esc(c.numPedido || "—"), money(c.montoSolicitado), money(c.montoAprobado), `<span class="${c.diferencia < 0 ? "text-danger" : "text-success"}">${money(c.diferencia)}</span>`, money(c.despachado), money(c.saldoDespacho), `<span class="muted small">Pedido: ${esc(pvD(c.fechaPedido))}<br>Entrega: ${esc(pvD(c.fechaEntrega))}</span>`, esc(c.estado), pvPuedeEscribir() && c.estado !== "ANULADO" ? `<div class="pv-acciones-fila"><button class="btn btn-light btn-small" data-pv-edit-cre="${esc(c.idCredito)}" type="button">Editar</button><button class="btn btn-danger btn-small" data-pv-anul-cre="${esc(c.idCredito)}" type="button">Anular</button>${c.despachado ? "" : `<button class="btn btn-danger btn-small" data-pv-del-cre="${esc(c.idCredito)}" type="button">Eliminar</button>`}</div>` : ""]),
-      ["", "", "", "r", "r", "r", "r", "r", "", "", ""])}
-      <div class="muted small mt">${lista.length} de ${creditos.length} crédito(s).</div>`;
+    const q = String(state.pv.busq?.creditos || "").toLowerCase();
+    // 1) Relacion de clientes; 2) al abrir uno, su detalle
+    if (!state.pv.filtroCli) {
+      const grupos = pvAgrupar(creditos).filter(g => !q || `${g.nombre} ${g.idCliente}`.toLowerCase().includes(q));
+      box.innerHTML = pvRelacion("creditos", "Buscar cliente…", ["Cliente", "Créditos", "Solicitado", "Aprobado", "Despachado", "Saldo despacho", ""],
+        grupos.map(g => {
+          const act = g.rows.filter(c => c.estado !== "ANULADO");
+          const suma = (k) => act.reduce((a, c) => a + Number(c[k] || 0), 0);
+          return [`<strong>${esc(g.nombre)}</strong><div class="muted small">${esc(g.idCliente)}</div>`, String(g.rows.length), money(suma("montoSolicitado")), money(suma("montoAprobado")), money(suma("despachado")), money(suma("saldoDespacho")),
+            `<button class="btn btn-primary btn-small" data-pv-ir="creditos" data-cli="${esc(g.idCliente)}" data-cli-nom="${esc(g.nombre)}" type="button">Abrir</button>`];
+        }), ["", "r", "r", "r", "r", "r", ""]);
+      return;
+    }
+    const lista = creditos.filter(c => String(c.idCliente) === String(state.pv.filtroCli)).filter(c => !q || `${c.marca} ${c.numPedido} ${c.estado}`.toLowerCase().includes(q));
+    box.innerHTML = `${pvDetalleHead("creditos", "Créditos por marca")}
+      ${pvFiltro("creditos", "Buscar marca, pedido o estado…")}
+      ${pvPuedeEscribir() ? `<div class="item-actions" style="margin:0 0 8px"><button class="btn btn-primary" id="pv-add-credito" type="button">+ Nuevo crédito</button></div>` : ""}
+      ${pvTabla(["Marca", "N° pedido", "Solicitado", "Aprobado", "Diferencia", "Despachado", "Saldo despacho", "Fechas", "Estado", "Acciones"],
+      lista.map(c => [esc(c.marca), esc(c.numPedido || "—"), money(c.montoSolicitado), money(c.montoAprobado), `<span class="${c.diferencia < 0 ? "text-danger" : "text-success"}">${money(c.diferencia)}</span>`, money(c.despachado), money(c.saldoDespacho), `<span class="muted small">Pedido: ${esc(pvD(c.fechaPedido))}<br>Entrega: ${esc(pvD(c.fechaEntrega))}</span>`, esc(c.estado), pvPuedeEscribir() && c.estado !== "ANULADO" ? `<div class="pv-acciones-fila"><button class="btn btn-light btn-small" data-pv-edit-cre="${esc(c.idCredito)}" type="button">Editar</button><button class="btn btn-danger btn-small" data-pv-anul-cre="${esc(c.idCredito)}" type="button">Anular</button>${c.despachado ? "" : `<button class="btn btn-danger btn-small" data-pv-del-cre="${esc(c.idCredito)}" type="button">Eliminar</button>`}</div>` : ""]),
+      ["", "", "r", "r", "r", "r", "r", "", "", ""])}
+      <div class="muted small mt">${lista.length} crédito(s) de este cliente.</div>`;
     qs("#pv-add-credito")?.addEventListener("click", () => pvFormCredito(null));
     qsa("[data-pv-edit-cre]", box).forEach(b => b.addEventListener("click", () => pvFormCredito(creditos.find(x => String(x.idCredito) === String(b.getAttribute("data-pv-edit-cre"))))));
     qsa("[data-pv-anul-cre]", box).forEach(b => b.addEventListener("click", () => pvAnularCredito(b.getAttribute("data-pv-anul-cre"))));
@@ -4979,17 +5011,27 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   // ----- CRONOGRAMAS -----
   function pvRenderCronogramas(cuotas) {
     state.pv.raw.cronogramas = cuotas;
-    const q = String(state.pv.busq?.cronogramas || "").toLowerCase();
-    const lista = cuotas.filter(c => !q || `${c.clienteNombre} ${c.idCliente} ${c.estado} ${c.numCuota}`.toLowerCase().includes(q));
     const box = qs("#pv-sec-cronogramas"); if (!box) return;
+    const q = String(state.pv.busq?.cronogramas || "").toLowerCase();
+    if (!state.pv.filtroCli) {
+      const grupos = pvAgrupar(cuotas).filter(g => !q || `${g.nombre} ${g.idCliente}`.toLowerCase().includes(q));
+      box.innerHTML = pvRelacion("cronogramas", "Buscar cliente…", ["Cliente", "Cuotas", "Programado", "Abonado", "Saldo", "Vencidas", ""],
+        grupos.map(g => {
+          const prog = g.rows.reduce((a, c) => a + c.montoProgramado, 0), pag = g.rows.reduce((a, c) => a + c.pagado, 0), sal = g.rows.reduce((a, c) => a + Math.max(0, c.saldo), 0), ven = g.rows.filter(c => c.vencida).length;
+          return [`<strong>${esc(g.nombre)}</strong><div class="muted small">${esc(g.idCliente)}</div>`, String(g.rows.length), money(prog), money(pag), money(sal), ven ? `<span class="text-danger"><strong>${ven}</strong></span>` : "0",
+            `<button class="btn btn-primary btn-small" data-pv-ir="cronogramas" data-cli="${esc(g.idCliente)}" data-cli-nom="${esc(g.nombre)}" type="button">Abrir</button>`];
+        }), ["", "r", "r", "r", "r", "r", ""]);
+      return;
+    }
+    const lista = cuotas.filter(c => String(c.idCliente) === String(state.pv.filtroCli)).filter(c => !q || `${c.estado} ${c.numCuota}`.toLowerCase().includes(q));
     const tot = lista.reduce((a, c) => ({ prog: a.prog + c.montoProgramado, pag: a.pag + c.pagado, sal: a.sal + Math.max(0, c.saldo) }), { prog: 0, pag: 0, sal: 0 });
-    box.innerHTML = `
-      <div class="detail-head"><h3 style="margin:0">Cronograma general por cliente</h3><div class="item-actions" style="margin-top:0">${pvPuedeEscribir() ? `<button class="btn btn-primary" id="pv-add-cuota" type="button">+ Nueva cuota</button>` : ""}</div></div>
-      ${pvChipFiltro("cronogramas")}${pvFiltro("cronogramas", "Buscar por cliente o estado…")}
-      ${pvTabla(["Cliente", "#", "Vencimiento", "Programado", "Abonado", "Saldo", "Estado", "Acciones"],
-      lista.map(c => [`<strong>${esc(c.clienteNombre)}</strong><div class="muted small">${esc(c.idCliente)}</div>`, String(c.numCuota), pvD(c.fechaVencimiento), money(c.montoProgramado), money(c.pagado), money(c.saldo), pvBadgeCuota(c.estado) + (c.vencida ? ' <span class="badge st-RECHAZADO">VENCIDA</span>' : ""), pvPuedeEscribir() ? `<div class="pv-acciones-fila"><button class="btn btn-light btn-small" data-pv-edit-cuo="${esc(c.idCuota)}" type="button">Editar</button>${c.nPagos ? "" : `<button class="btn btn-danger btn-small" data-pv-del-cuo="${esc(c.idCuota)}" type="button">Eliminar</button>`}</div>` : ""]),
-      ["", "", "", "r", "r", "r", "", ""])}
-      <div class="muted small mt"><strong>Totales:</strong> programado ${money(tot.prog)} · abonado ${money(tot.pag)} · saldo ${money(tot.sal)} · ${lista.length} de ${cuotas.length} cuota(s)</div>`;
+    box.innerHTML = `${pvDetalleHead("cronogramas", "Cronograma general")}
+      ${pvFiltro("cronogramas", "Buscar por estado o número…")}
+      ${pvPuedeEscribir() ? `<div class="item-actions" style="margin:0 0 8px"><button class="btn btn-primary" id="pv-add-cuota" type="button">+ Nueva cuota</button></div>` : ""}
+      ${pvTabla(["#", "Vencimiento", "Programado", "Abonado", "Saldo", "Estado", "Acciones"],
+      lista.map(c => [String(c.numCuota), pvD(c.fechaVencimiento), money(c.montoProgramado), money(c.pagado), money(c.saldo), pvBadgeCuota(c.estado) + (c.vencida ? ' <span class="badge st-RECHAZADO">VENCIDA</span>' : ""), pvPuedeEscribir() ? `<div class="pv-acciones-fila"><button class="btn btn-light btn-small" data-pv-edit-cuo="${esc(c.idCuota)}" type="button">Editar</button>${c.nPagos ? "" : `<button class="btn btn-danger btn-small" data-pv-del-cuo="${esc(c.idCuota)}" type="button">Eliminar</button>`}</div>` : ""]),
+      ["", "", "r", "r", "r", "", ""])}
+      <div class="muted small mt"><strong>Totales del cliente:</strong> programado ${money(tot.prog)} · abonado ${money(tot.pag)} · saldo ${money(tot.sal)} · ${lista.length} cuota(s)</div>`;
     qs("#pv-add-cuota")?.addEventListener("click", () => pvFormCuota(null));
     qsa("[data-pv-edit-cuo]", box).forEach(b => b.addEventListener("click", () => pvFormCuota(cuotas.find(x => String(x.idCuota) === String(b.getAttribute("data-pv-edit-cuo"))))));
     qsa("[data-pv-del-cuo]", box).forEach(b => b.addEventListener("click", () => pvEliminarCuota(b.getAttribute("data-pv-del-cuo"))));
@@ -5040,18 +5082,28 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   // ----- COBRANZAS -----
   function pvRenderCobranzas(pagos) {
     state.pv.raw.cobranzas = pagos;
-    const q = String(state.pv.busq?.cobranzas || "").toLowerCase();
-    const lista = pagos.filter(p => !q || `${p.clienteNombre} ${p.metodo} ${p.numOperacion} ${p.estado} ${p.numCuota}`.toLowerCase().includes(q));
     const box = qs("#pv-sec-cobranzas"); if (!box) return;
+    const q = String(state.pv.busq?.cobranzas || "").toLowerCase();
+    if (!state.pv.filtroCli) {
+      const grupos = pvAgrupar(pagos).filter(g => !q || `${g.nombre} ${g.idCliente}`.toLowerCase().includes(q));
+      box.innerHTML = pvRelacion("cobranzas", "Buscar cliente…", ["Cliente", "Pagos", "Cobrado vigente", "Anulados", ""],
+        grupos.map(g => {
+          const act = g.rows.filter(p => p.estado === "ACTIVO");
+          return [`<strong>${esc(g.nombre)}</strong><div class="muted small">${esc(g.idCliente)}</div>`, String(g.rows.length), money(act.reduce((a, p) => a + p.importe, 0)), String(g.rows.length - act.length),
+            `<button class="btn btn-primary btn-small" data-pv-ir="cobranzas" data-cli="${esc(g.idCliente)}" data-cli-nom="${esc(g.nombre)}" type="button">Abrir</button>`];
+        }), ["", "r", "r", "r", ""]);
+      return;
+    }
+    const lista = pagos.filter(p => String(p.idCliente) === String(state.pv.filtroCli)).filter(p => !q || `${p.metodo} ${p.numOperacion} ${p.estado} ${p.numCuota}`.toLowerCase().includes(q));
     const act = lista.filter(p => p.estado === "ACTIVO");
     const tot = act.reduce((a, p) => a + p.importe, 0);
-    box.innerHTML = `
-      <div class="detail-head"><h3 style="margin:0">Cobranzas</h3><div class="item-actions" style="margin-top:0">${pvPuedeEscribir() ? `<button class="btn btn-primary" id="pv-add-pago" type="button">+ Registrar cobro</button>` : ""}</div></div>
-      ${pvChipFiltro("cobranzas")}${pvFiltro("cobranzas", "Buscar por cliente, método, operación o estado…")}
-      ${pvTabla(["Fecha", "Cliente", "Cuota", "Método", "N° operación", "Importe", "Estado", "Acciones"],
-      lista.map(p => [pvD(p.fechaPago), `<strong>${esc(p.clienteNombre)}</strong><div class="muted small">${esc(p.registradoPor || "")}</div>`, "#" + p.numCuota, esc(p.metodo), esc(p.numOperacion || "—"), money(p.importe), p.estado === "ANULADO" ? `<span class="badge st-RECHAZADO">ANULADO</span><div class="muted small">${esc(p.motivoAnulacion || "")}</div>` : `<span class="badge st-PAGADO">ACTIVO</span>`, pvPuedeEscribir() && p.estado === "ACTIVO" ? `<div class="pv-acciones-fila"><button class="btn btn-light btn-small" data-pv-corr-pago="${esc(p.idPago)}" data-cli="${esc(p.idCliente)}" data-cuo="${esc(p.idCuota)}" type="button">Corregir</button><button class="btn btn-danger btn-small" data-pv-anul-pago="${esc(p.idPago)}" type="button">Anular</button></div>` : ""]),
-      ["", "", "", "", "", "r", "", ""])}
-      <div class="muted small mt"><strong>Total cobrado vigente:</strong> ${money(tot)} (los pagos anulados no suman) · ${lista.length} de ${pagos.length} pago(s)</div>`;
+    box.innerHTML = `${pvDetalleHead("cobranzas", "Cobranzas")}
+      ${pvFiltro("cobranzas", "Buscar método, operación o estado…")}
+      ${pvPuedeEscribir() ? `<div class="item-actions" style="margin:0 0 8px"><button class="btn btn-primary" id="pv-add-pago" type="button">+ Registrar cobro</button></div>` : ""}
+      ${pvTabla(["Fecha", "Cuota", "Método", "N° operación", "Importe", "Estado", "Acciones"],
+      lista.map(p => [pvD(p.fechaPago), "#" + p.numCuota, esc(p.metodo), esc(p.numOperacion || "—"), money(p.importe), p.estado === "ANULADO" ? `<span class="badge st-RECHAZADO">ANULADO</span><div class="muted small">${esc(p.motivoAnulacion || "")}</div>` : `<span class="badge st-PAGADO">ACTIVO</span>`, pvPuedeEscribir() && p.estado === "ACTIVO" ? `<div class="pv-acciones-fila"><button class="btn btn-light btn-small" data-pv-corr-pago="${esc(p.idPago)}" data-cli="${esc(p.idCliente)}" data-cuo="${esc(p.idCuota)}" type="button">Corregir</button><button class="btn btn-danger btn-small" data-pv-anul-pago="${esc(p.idPago)}" type="button">Anular</button></div>` : ""]),
+      ["", "", "", "", "r", "", ""])}
+      <div class="muted small mt"><strong>Total cobrado vigente del cliente:</strong> ${money(tot)} (los pagos anulados no suman) · ${lista.length} pago(s)</div>`;
     qs("#pv-add-pago")?.addEventListener("click", () => pvFormPago());
     qsa("[data-pv-anul-pago]", box).forEach(b => b.addEventListener("click", () => pvAnularPago(b.getAttribute("data-pv-anul-pago"))));
     qsa("[data-pv-corr-pago]", box).forEach(b => b.addEventListener("click", () => pvCorregirPago(b.getAttribute("data-pv-corr-pago"), b.getAttribute("data-cli"), b.getAttribute("data-cuo"))));
@@ -5135,18 +5187,27 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   // ----- DESPACHOS -----
   function pvRenderDespachos(des) {
     state.pv.raw.despachos = des;
-    const q = String(state.pv.busq?.despachos || "").toLowerCase();
-    let lista = des.filter(d => !q || `${d.clienteNombre} ${d.idCliente} ${d.marca} ${d.estado} ${d.numero}`.toLowerCase().includes(q));
-    if (state.pv.filtroCli) lista = lista.filter(d => String(d.idCliente) === String(state.pv.filtroCli));
     const box = qs("#pv-sec-despachos"); if (!box) return;
+    const q = String(state.pv.busq?.despachos || "").toLowerCase();
+    if (!state.pv.filtroCli) {
+      const grupos = pvAgrupar(des).filter(g => !q || `${g.nombre} ${g.idCliente}`.toLowerCase().includes(q));
+      box.innerHTML = pvRelacion("despachos", "Buscar cliente…", ["Cliente", "Despachos", "Total vigente", "Anulados", ""],
+        grupos.map(g => {
+          const act = g.rows.filter(d => d.estado === "ACTIVO");
+          return [`<strong>${esc(g.nombre)}</strong><div class="muted small">${esc(g.idCliente)}</div>`, String(g.rows.length), money(act.reduce((a, d) => a + d.monto, 0)), String(g.rows.length - act.length),
+            `<button class="btn btn-primary btn-small" data-pv-ir="despachos" data-cli="${esc(g.idCliente)}" data-cli-nom="${esc(g.nombre)}" type="button">Abrir</button>`];
+        }), ["", "r", "r", "r", ""]);
+      return;
+    }
+    const lista = des.filter(d => String(d.idCliente) === String(state.pv.filtroCli)).filter(d => !q || `${d.marca} ${d.estado} ${d.numero}`.toLowerCase().includes(q));
     const tot = lista.filter(d => d.estado === "ACTIVO").reduce((a, d) => a + d.monto, 0);
-    box.innerHTML = `
-      <div class="detail-head"><h3 style="margin:0">Despachos por crédito</h3><div class="item-actions" style="margin-top:0">${pvPuedeEscribir() ? `<button class="btn btn-primary" id="pv-add-desp" type="button">+ Nuevo despacho</button>` : ""}</div></div>
-      ${pvChipFiltro("despachos")}${pvFiltro("despachos", "Buscar por cliente, marca o estado…")}
-      ${pvTabla(["N°", "Fecha", "Cliente", "Marca", "Monto", "Estado", "Acciones"],
-      lista.map(d => [String(d.numero), pvD(d.fecha), `<strong>${esc(d.clienteNombre)}</strong><div class="muted small">${esc(d.idCliente)}</div>`, esc(d.marca), money(d.monto), d.estado === "ANULADO" ? `<span class="badge st-RECHAZADO">ANULADO</span><div class="muted small">${esc(d.motivoAnulacion || "")}</div>` : `<span class="badge st-PAGADO">ACTIVO</span>`, pvPuedeEscribir() && d.estado === "ACTIVO" ? `<div class="pv-acciones-fila"><button class="btn btn-light btn-small" data-pv-edit-desp="${esc(d.idDespacho)}" type="button">Editar</button><button class="btn btn-danger btn-small" data-pv-anul-desp="${esc(d.idDespacho)}" type="button">Anular</button></div>` : ""]),
-      ["", "", "", "", "r", "", ""])}
-      <div class="muted small mt"><strong>Total despachado vigente:</strong> ${money(tot)} · los despachos no afectan la deuda cobrada · ${lista.length} de ${des.length}</div>`;
+    box.innerHTML = `${pvDetalleHead("despachos", "Despachos por crédito")}
+      ${pvFiltro("despachos", "Buscar marca o estado…")}
+      ${pvPuedeEscribir() ? `<div class="item-actions" style="margin:0 0 8px"><button class="btn btn-primary" id="pv-add-desp" type="button">+ Nuevo despacho</button></div>` : ""}
+      ${pvTabla(["N°", "Fecha", "Marca", "Monto", "Estado", "Acciones"],
+      lista.map(d => [String(d.numero), pvD(d.fecha), esc(d.marca), money(d.monto), d.estado === "ANULADO" ? `<span class="badge st-RECHAZADO">ANULADO</span><div class="muted small">${esc(d.motivoAnulacion || "")}</div>` : `<span class="badge st-PAGADO">ACTIVO</span>`, pvPuedeEscribir() && d.estado === "ACTIVO" ? `<div class="pv-acciones-fila"><button class="btn btn-light btn-small" data-pv-edit-desp="${esc(d.idDespacho)}" type="button">Editar</button><button class="btn btn-danger btn-small" data-pv-anul-desp="${esc(d.idDespacho)}" type="button">Anular</button></div>` : ""]),
+      ["", "", "", "r", "", ""])}
+      <div class="muted small mt"><strong>Total despachado vigente del cliente:</strong> ${money(tot)} · los despachos no afectan la deuda cobrada</div>`;
     qs("#pv-add-desp")?.addEventListener("click", () => pvFormDespacho());
     qsa("[data-pv-anul-desp]", box).forEach(b => b.addEventListener("click", () => pvAnularDespacho(b.getAttribute("data-pv-anul-desp"))));
     qsa("[data-pv-edit-desp]", box).forEach(b => b.addEventListener("click", () => pvEditarDespacho(des.find(x => String(x.idDespacho) === String(b.getAttribute("data-pv-edit-desp"))))));
@@ -5205,25 +5266,26 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   }
 
   // ----- ESTADOS DE CUENTA -----
-  async function pvRenderEstados() {
+  async function pvRenderEstados(clientes = []) {
     const box = qs("#pv-sec-estados"); if (!box) return;
-    box.innerHTML = `<div class="detail-head"><h3 style="margin:0">Estados de cuenta</h3></div>
-      <div class="grid2" style="align-items:end"><div><label>Cliente</label>${await pvClientesSelect(state.pv.filtroCli || "")}</div><div class="item-actions"><button class="btn btn-primary" id="pv-ver-ec" type="button">Ver estado de cuenta</button></div></div>
-      <div id="pv-ec-out" class="mt"></div>`;
-    const cargarEC = async () => {
-      const idCliente = qs("#pv-f-cliente")?.value || "";
-      if (!idCliente) { toast("Selecciona un cliente.", 3000); return; }
-      try {
-        showLoading(true);
-        const res = await API.preventaEstadoCuenta({ pin: state.session.pin, idPreventa: state.pv.id, idCliente });
-        if (!res || !res.ok) throw new Error(res?.error || "No se pudo cargar el estado de cuenta.");
-        state.pv.ec = res;
-        pvRenderEstadoCuenta(res);
-      } catch (e) { toast(e.message || String(e), 4500); }
-      finally { showLoading(false); }
-    };
-    qs("#pv-ver-ec")?.addEventListener("click", cargarEC);
-    if (state.pv.filtroCli) await cargarEC();
+    if (!state.pv.filtroCli) {
+      state.pv.raw.estados = clientes;
+      const q = String(state.pv.busq?.estados || "").toLowerCase();
+      const lista = (clientes || []).filter(c => !q || `${c.nombre} ${c.idCliente} ${c.dni}`.toLowerCase().includes(q));
+      box.innerHTML = pvRelacion("estados", "Buscar cliente…", ["Cliente", "Línea", "Aprobado", "Cobrado", "Saldo", ""],
+        lista.map(c => [`<strong>${esc(c.nombre)}</strong>${c.activo === false ? ' <span class="badge st-RECHAZADO">INACTIVO</span>' : ""}<div class="muted small">${esc(c.idCliente)}${c.dni ? " · DNI " + esc(c.dni) : ""}</div>`, money(c.lineaCredito), money(c.aprobado), money(c.pagado), money(c.saldo),
+          `<button class="btn btn-primary btn-small" data-pv-ir="estados" data-cli="${esc(c.idCliente)}" data-cli-nom="${esc(c.nombre)}" type="button">Abrir</button>`]), ["", "r", "r", "r", "r", ""]);
+      return;
+    }
+    box.innerHTML = `${pvDetalleHead("estados", "Estado de cuenta")}<div id="pv-ec-out" class="mt"></div>`;
+    try {
+      showLoading(true);
+      const res = await API.preventaEstadoCuenta({ pin: state.session.pin, idPreventa: state.pv.id, idCliente: state.pv.filtroCli });
+      if (!res || !res.ok) throw new Error(res?.error || "No se pudo cargar el estado de cuenta.");
+      state.pv.ec = res;
+      pvRenderEstadoCuenta(res);
+    } catch (e) { toast(e.message || String(e), 4500); }
+    finally { showLoading(false); }
   }
   function pvRenderEstadoCuenta(r) {
     const box = qs("#pv-ec-out"); if (!box) return;
@@ -5815,11 +5877,14 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       else if (sec === "cronogramas") pvRenderCronogramas(raw);
       else if (sec === "cobranzas") pvRenderCobranzas(raw);
       else if (sec === "despachos") pvRenderDespachos(raw);
+      else if (sec === "estados") pvRenderEstados(raw).catch(() => {});
       setTimeout(() => { const el = qs(`[data-pv-filtro="${sec}"]`); if (el) { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) {} } }, 0);
     });
     document.addEventListener("click", (ev) => {
       const b = ev.target.closest ? ev.target.closest("[data-pv-ir]") : null;
       if (b) { pvIrASeccion(b.getAttribute("data-pv-ir"), b.getAttribute("data-cli") || "", b.getAttribute("data-cli-nom") || ""); return; }
+      const v = ev.target.closest ? ev.target.closest("[data-pv-volver-rel]") : null;
+      if (v) { state.pv.filtroCli = ""; state.pv.filtroCliNom = ""; pvSeccion(v.getAttribute("data-pv-volver-rel")); return; }
       const q = ev.target.closest ? ev.target.closest("[data-pv-quitar-filtro]") : null;
       if (q) { state.pv.filtroCli = ""; state.pv.filtroCliNom = ""; pvSeccion(q.getAttribute("data-pv-quitar-filtro")); }
     });
