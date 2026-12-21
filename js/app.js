@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v232";
+  const APP_VERSION = "v233";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -5046,8 +5046,8 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         _fechaTarget.dispatchEvent(new Event("input", { bubbles: true }));
         _fechaTarget.dispatchEvent(new Event("change", { bubbles: true }));
       }
-      // Si la fecha tiene eventos, se muestran para poder ir a ellos sin cerrar el calendario
-      if (eventosDelDia(iso).length) { renderFechaCal(); mostrarEventosFecha(iso); } else hideLayer("fecha-modal");
+      // La fecha ya quedó elegida: el calendario se cierra solo (los eventos del día se ven al pasar el mouse antes)
+      hideLayer("fecha-modal");
     }));
     const sel = qs("#fecha-sel"); if (sel) sel.textContent = val ? `Elegida: ${fmtFechaCorta(val)}` : "Ninguna fecha elegida";
     const sub = qs("#fecha-modal-sub"); if (sub) sub.textContent = val ? `Valor actual: ${fmtFechaCorta(val)}` : "Sin fecha elegida";
@@ -5099,6 +5099,8 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       else if (iso < cur.desde) state.pv.filtro = { desde: iso, hasta: cur.desde };
       else state.pv.filtro = { desde: cur.desde, hasta: iso };
       renderPvCalendario(); renderPreventasLista();
+      // Rango completo: se cierra solo; con solo el día inicial sigue abierto para elegir el final
+      if (state.pv.filtro?.desde && state.pv.filtro?.hasta) hideLayer("pv-filtro-modal");
     }));
     const res = qs("#pv-cal-resumen");
     if (res) res.textContent = (!f.desde && !f.hasta) ? "Todas las fechas" : `Del ${fmtFechaCorta(f.desde)}${f.hasta ? " al " + fmtFechaCorta(f.hasta) : " en adelante"}`;
