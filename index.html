@@ -443,12 +443,7 @@
               <div><label for="adm-c-zona">Zona / barrio</label><input id="adm-c-zona" placeholder="Ej: San Juan" /></div>
               <div><label for="adm-c-cumple">Cumpleaños</label><input id="adm-c-cumple" type="date" /></div>
               <div><label for="adm-c-vendedor">Vendedor asignado</label><select id="adm-c-vendedor"><option value="">Sin vendedor</option></select>
-                <button class="btn btn-light btn-small mt" id="btn-adm-c-vend-nuevo" type="button">+ Registrar vendedor aquí</button>
-                <div id="adm-c-vend-nuevo" class="hidden mt">
-                  <label for="adm-c-nv-nombre">Nombre del vendedor *</label><input id="adm-c-nv-nombre" />
-                  <label for="adm-c-nv-dni">DNI *</label><div class="dni-field"><input id="adm-c-nv-dni" inputmode="numeric" maxlength="8" placeholder="8 dígitos" /><button class="btn btn-light btn-small" type="button" data-dni-cero="adm-c-nv-dni">Sin DNI</button></div>
-                  <label for="adm-c-nv-tel">Teléfono</label><input id="adm-c-nv-tel" placeholder="Opcional" />
-                </div>
+                <button class="btn btn-light btn-small mt" id="btn-adm-c-vend-nuevo" type="button">+ Registrar vendedor</button>
               </div>
               <div><label for="adm-c-activo">Estado</label><select id="adm-c-activo"><option value="1">Activo</option><option value="0">Inactivo</option></select></div>
               <div><label for="adm-c-id">ID (opcional)</label><input id="adm-c-id" placeholder="Automático" /></div>
@@ -596,22 +591,6 @@
               <div><label for="adm-r-hoja">Hoja / nombre</label><input id="adm-r-hoja" placeholder="Ej: Hoja 1" /></div>
               <div><label for="adm-r-id">ID de ruta (opcional)</label><input id="adm-r-id" placeholder="Automático" readonly /></div>
             </div>
-            <div id="admin-quick-user-body" class="quick-client hidden">
-              <div class="form-section-head">
-                <div class="form-section-title" style="margin:0">Repartidor rápido</div>
-                <button class="btn btn-light btn-small" type="button" id="btn-admin-hide-quick-user">Ocultar</button>
-              </div>
-              <div class="form-grid">
-                <div class="span2"><label for="adm-qu-nombre">Nombre completo *</label><input id="adm-qu-nombre" placeholder="Ej: Juan Pérez" /></div>
-                <div><label for="adm-qu-pin">PIN de acceso *</label><input id="adm-qu-pin" type="text" autocomplete="off" placeholder="Ej: 1234" /></div>
-                <div><label for="adm-qu-dni">DNI *</label><div class="dni-field"><input id="adm-qu-dni" inputmode="numeric" maxlength="8" placeholder="8 dígitos" /><button class="btn btn-light btn-small" type="button" data-dni-cero="adm-qu-dni">Sin DNI</button></div></div>
-                <div><label for="adm-qu-tel">Teléfono</label><input id="adm-qu-tel" placeholder="Opcional" /></div>
-              </div>
-              <div class="form-actions compact">
-                <button id="btn-admin-quick-save-user" class="btn btn-primary" type="button">Guardar repartidor</button>
-              </div>
-              <div id="admin-quick-user-msg" class="msg"></div>
-            </div>
           </div>
           <div class="form-section">
             <div class="form-section-head">
@@ -626,21 +605,6 @@
               </div>
             </div>
             <div id="admin-ruta-entregas" class="list mt"></div>
-            <div id="admin-quick-vend-body" class="quick-client hidden">
-              <div class="form-section-head">
-                <div class="form-section-title" style="margin:0">Vendedor rápido</div>
-                <button class="btn btn-light btn-small" type="button" id="btn-admin-hide-quick-vend">Ocultar</button>
-              </div>
-              <div class="form-grid">
-                <div class="span2"><label for="adm-qv-nombre">Nombre *</label><input id="adm-qv-nombre" placeholder="Nombre del vendedor" /></div>
-                <div><label for="adm-qv-dni">DNI *</label><div class="dni-field"><input id="adm-qv-dni" inputmode="numeric" maxlength="8" placeholder="8 dígitos" /><button class="btn btn-light btn-small" type="button" data-dni-cero="adm-qv-dni">Sin DNI</button></div></div>
-                <div><label for="adm-qv-tel">Teléfono</label><input id="adm-qv-tel" placeholder="Opcional" /></div>
-              </div>
-              <div class="form-actions compact">
-                <button id="btn-admin-quick-save-vend" class="btn btn-primary" type="button">Guardar vendedor</button>
-              </div>
-              <div id="admin-quick-vend-msg" class="msg"></div>
-            </div>
             <div id="admin-quick-client-body" class="quick-client hidden">
               <div class="form-section-head">
                 <div class="form-section-title" style="margin:0">Cliente rápido</div>
@@ -893,16 +857,7 @@
           <div><label>Cliente *</label><div class="ar-search-wrap"><input id="dm-cliente" placeholder="Escribe el nombre del cliente…" autocomplete="off"><div id="dm-suggestions" class="ar-suggestions hidden"></div></div></div>
           <div><label>ID Cliente</label><input id="dm-idcliente" readonly placeholder="Se asigna al elegir"></div>
           <div id="dm-nuevo-wrap" class="hidden" style="grid-column:1/-1">
-            <button class="btn btn-light btn-small" id="dm-nuevo-toggle" type="button">+ Registrar cliente nuevo aquí</button>
-            <div id="dm-nuevo" class="hidden mt" style="border:1px solid var(--border);border-radius:var(--radius);padding:10px">
-              <div class="form-grid">
-                <div class="span2"><label for="dm-nc-nombre">Nombre completo *</label><input id="dm-nc-nombre" placeholder="Ej: María Fernández" /></div>
-                <div><label for="dm-nc-dni">DNI *</label><div class="dni-field"><input id="dm-nc-dni" inputmode="numeric" maxlength="8" placeholder="8 dígitos" /><button class="btn btn-light btn-small" type="button" data-dni-cero="dm-nc-dni">Sin DNI</button></div></div>
-                <div><label for="dm-nc-tel">Teléfono</label><input id="dm-nc-tel" placeholder="Opcional" /></div>
-                <div class="span2"><label for="dm-nc-dir">Dirección</label><input id="dm-nc-dir" placeholder="Opcional" /></div>
-                <div><label for="dm-nc-zona">Zona / barrio</label><input id="dm-nc-zona" placeholder="Opcional" /></div>
-              </div>
-            </div>
+            <button class="btn btn-light btn-small" id="dm-nuevo-toggle" type="button">+ Registrar cliente nuevo</button>
           </div>
           <div><label>Monto de la deuda (S/) *</label><input id="dm-monto" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0.00"></div>
           <div><label>Observación</label><input id="dm-obs" placeholder="Opcional (ej.: saldo anterior en papel)"></div>
@@ -1296,6 +1251,83 @@
       <div class="form-actions">
         <div class="actions-left"><button id="fecha-hoy" class="btn btn-light" type="button">Hoy</button><button id="fecha-limpiar" class="btn btn-light" type="button">Limpiar</button></div>
         <button class="btn btn-light" type="button" data-fecha-close>Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Altas rapidas: registrar cliente / vendedor / repartidor sin salir de donde estabas -->
+  <div id="alta-cliente-modal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-alta-close></div>
+    <div class="modal-panel" style="width:min(640px,96vw)" role="dialog" aria-modal="true" aria-labelledby="alta-cliente-title">
+      <div class="modal-head">
+        <div class="modal-head-text">
+          <h3 id="alta-cliente-title" class="modal-title">Registrar cliente nuevo</h3>
+          <p class="modal-subtitle">Se guarda en el padrón y se usa en donde estabas.</p>
+        </div>
+        <button type="button" class="btn-back" data-alta-close aria-label="Cerrar" title="Cerrar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid">
+          <div class="span2"><label for="alta-c-nombre">Nombre completo *</label><input id="alta-c-nombre" placeholder="Ej: María Fernández" /></div>
+          <div><label for="alta-c-dni">DNI *</label><div class="dni-field"><input id="alta-c-dni" inputmode="numeric" maxlength="8" placeholder="8 dígitos" /><button class="btn btn-light btn-small" type="button" data-dni-cero="alta-c-dni">Sin DNI</button></div></div>
+          <div><label for="alta-c-tel">Teléfono</label><input id="alta-c-tel" placeholder="Opcional" /></div>
+          <div class="span2"><label for="alta-c-dir">Dirección</label><input id="alta-c-dir" placeholder="Opcional" /></div>
+          <div><label for="alta-c-zona">Zona / barrio</label><input id="alta-c-zona" placeholder="Opcional" /></div>
+        </div>
+        <div id="alta-c-msg" class="msg"></div>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-light" type="button" data-alta-close>Cancelar</button>
+        <button id="alta-c-save" class="btn btn-primary" type="button">Registrar cliente</button>
+      </div>
+    </div>
+  </div>
+  <div id="alta-vendedor-modal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-alta-close></div>
+    <div class="modal-panel" style="width:min(560px,96vw)" role="dialog" aria-modal="true" aria-labelledby="alta-vendedor-title">
+      <div class="modal-head">
+        <div class="modal-head-text">
+          <h3 id="alta-vendedor-title" class="modal-title">Registrar vendedor nuevo</h3>
+          <p class="modal-subtitle">Se guarda en el padrón de vendedores y se usa en donde estabas.</p>
+        </div>
+        <button type="button" class="btn-back" data-alta-close aria-label="Cerrar" title="Cerrar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid">
+          <div class="span2"><label for="alta-v-nombre">Nombre *</label><input id="alta-v-nombre" placeholder="Ej: Carlos Rojas" /></div>
+          <div><label for="alta-v-dni">DNI *</label><div class="dni-field"><input id="alta-v-dni" inputmode="numeric" maxlength="8" placeholder="8 dígitos" /><button class="btn btn-light btn-small" type="button" data-dni-cero="alta-v-dni">Sin DNI</button></div></div>
+          <div><label for="alta-v-tel">Teléfono</label><input id="alta-v-tel" placeholder="Opcional" /></div>
+        </div>
+        <div id="alta-v-msg" class="msg"></div>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-light" type="button" data-alta-close>Cancelar</button>
+        <button id="alta-v-save" class="btn btn-primary" type="button">Registrar vendedor</button>
+      </div>
+    </div>
+  </div>
+  <div id="alta-usuario-modal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-alta-close></div>
+    <div class="modal-panel" style="width:min(640px,96vw)" role="dialog" aria-modal="true" aria-labelledby="alta-usuario-title">
+      <div class="modal-head">
+        <div class="modal-head-text">
+          <h3 id="alta-usuario-title" class="modal-title">Registrar repartidor nuevo</h3>
+          <p class="modal-subtitle">Se crea el usuario repartidor y queda disponible para asignarle rutas.</p>
+        </div>
+        <button type="button" class="btn-back" data-alta-close aria-label="Cerrar" title="Cerrar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid">
+          <div class="span2"><label for="alta-u-nombre">Nombre completo *</label><input id="alta-u-nombre" placeholder="Ej: Juan Pérez" /></div>
+          <div><label for="alta-u-pin">PIN de acceso *</label><input id="alta-u-pin" type="text" autocomplete="off" placeholder="Ej: 1234" /></div>
+          <div><label for="alta-u-dni">DNI *</label><div class="dni-field"><input id="alta-u-dni" inputmode="numeric" maxlength="8" placeholder="8 dígitos" /><button class="btn btn-light btn-small" type="button" data-dni-cero="alta-u-dni">Sin DNI</button></div></div>
+          <div><label for="alta-u-tel">Teléfono</label><input id="alta-u-tel" placeholder="Opcional" /></div>
+        </div>
+        <div id="alta-u-msg" class="msg"></div>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-light" type="button" data-alta-close>Cancelar</button>
+        <button id="alta-u-save" class="btn btn-primary" type="button">Registrar repartidor</button>
       </div>
     </div>
   </div>

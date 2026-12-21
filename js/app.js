@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v210";
+  const APP_VERSION = "v211";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -2050,6 +2050,30 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     }
   }
   let _pinResolve = null;
+  // ===== Altas rapidas: un modalito dedicado para registrar cliente/vendedor/repartidor sin salir de donde estabas =====
+  // Devuelve una promesa con el registro creado (o null si se cancela), para continuar el flujo original.
+  let _altaResolve = null, _altaTipo = "";
+  function altaRapida(tipo, opts = {}) {
+    const cfg = {
+      cliente: { modal: "alta-cliente-modal", focus: "#alta-c-nombre", pre: { "#alta-c-nombre": opts.nombre, "#alta-c-tel": opts.telefono, "#alta-c-dir": opts.direccion, "#alta-c-zona": opts.zona } },
+      vendedor: { modal: "alta-vendedor-modal", focus: "#alta-v-nombre", pre: { "#alta-v-nombre": opts.nombre, "#alta-v-tel": opts.telefono } },
+      usuario: { modal: "alta-usuario-modal", focus: "#alta-u-nombre", pre: { "#alta-u-nombre": opts.nombre, "#alta-u-tel": opts.telefono } },
+    }[tipo];
+    if (!cfg) return Promise.resolve(null);
+    _altaTipo = tipo;
+    ["#alta-c-nombre", "#alta-c-dni", "#alta-c-tel", "#alta-c-dir", "#alta-c-zona", "#alta-v-nombre", "#alta-v-dni", "#alta-v-tel", "#alta-u-nombre", "#alta-u-pin", "#alta-u-dni", "#alta-u-tel"].forEach(id => { const el = qs(id); if (el) el.value = ""; });
+    Object.entries(cfg.pre || {}).forEach(([id, v]) => { const el = qs(id); if (el && v) el.value = v; });
+    ["#alta-c-msg", "#alta-v-msg", "#alta-u-msg"].forEach(id => { const m = qs(id); if (m) { m.textContent = ""; m.className = "msg"; } });
+    showLayer(cfg.modal);
+    setTimeout(() => { try { qs(cfg.focus)?.focus({ preventScroll: true }); } catch (e) {} }, 80);
+    return new Promise(res => { _altaResolve = res; });
+  }
+  function cerrarAltaRapida(res = null) {
+    if (_altaTipo) { const m = qs(`#alta-${_altaTipo}-modal`); if (m) hideLayer(m.id); }
+    _altaTipo = "";
+    if (_altaResolve) { const r = _altaResolve; _altaResolve = null; r(res); }
+  }
+
   function openPinConfirm({ title = "Confirmar contraseña", text = "", sub = "Esta acción es definitiva.", okLabel = "Confirmar" } = {}) {
     const promptText = `${text}\n\nIngresa tu contraseña (PIN de administrador):`;
     const modalEl = qs("#pin-modal");
@@ -2117,6 +2141,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
   function closeTopModal() {
     if (isLayerOpen("pin-modal")) return closePinModal(null);
     if (isLayerOpen("cal-modal")) return closeCalModal();
+    if (isLayerOpen("alta-cliente-modal") || isLayerOpen("alta-vendedor-modal") || isLayerOpen("alta-usuario-modal")) return cerrarAltaRapida(null);
     if (isLayerOpen("fecha-modal")) return hideLayer("fecha-modal");
     if (isLayerOpen("pv-filtro-modal")) return hideLayer("pv-filtro-modal");
     if (isLayerOpen("pv-modal")) return pvCerrarForm();
@@ -2139,6 +2164,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     hideLayer("app-modal"); hideLayer("form-modal"); hideLayer("detail-modal"); hideLayer("cal-modal"); hideLayer("backup-modal"); hideLayer("cuenta-modal"); hideLayer("deuda-modal"); hideLayer("info-modal");
     hideLayer("asist-modal"); hideLayer("asist-dia-modal"); hideLayer("asist-reporte-modal"); hideLayer("feriados-modal"); hideLayer("empleados-modal");
     hideLayer("pv-sec-modal"); hideLayer("pv-modal"); hideLayer("pv-ws-modal"); hideLayer("pv-filtro-modal"); hideLayer("fecha-modal");
+    cerrarAltaRapida(null);
     closePinModal(null);
     const vd = qs("#view-detail"); if (vd) vd.classList.add("hidden");
   }
@@ -3649,8 +3675,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   }
 
   function resetClienteForm() {
-    ["adm-c-id","adm-c-nombre","adm-c-dni","adm-c-zona","adm-c-cumple","adm-c-notas","adm-c-nv-nombre","adm-c-nv-dni","adm-c-nv-tel"].forEach(id=>{ const el=qs("#"+id); if(el) el.value=""; });
-    qs("#adm-c-vend-nuevo")?.classList.add("hidden");
+    ["adm-c-id","adm-c-nombre","adm-c-dni","adm-c-zona","adm-c-cumple","adm-c-notas"].forEach(id=>{ const el=qs("#"+id); if(el) el.value=""; });
     const act=qs("#adm-c-activo"); if(act) act.value="1";
     const sv=qs("#adm-c-vendedor"); if(sv) sv.value="";
     ensurePhoneRows("adm-c-tels",[]); ensureAddressRows("adm-c-dirs",[]);
@@ -3715,15 +3740,6 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     try {
       const telefonos = getPhoneValues("adm-c-tels");
       const direcciones = getAddressValues("adm-c-dirs");
-      // Vendedor nuevo registrado desde el mismo formulario: se crea y queda seleccionado sin salir
-      const vendNuevoVisible = !qs("#adm-c-vend-nuevo")?.classList.contains("hidden");
-      if (vendNuevoVisible && (qs("#adm-c-nv-nombre")?.value || "").trim()) {
-        const vn = await API.adminSaveVendedor({ pin: state.session.pin, nombre: qs("#adm-c-nv-nombre").value.trim(), dni: dniAuto("adm-c-nv-dni"), telefono: qs("#adm-c-nv-tel")?.value || "" });
-        if (!vn || !vn.ok) throw new Error(vn?.error || "No se pudo registrar el vendedor.");
-        await loadAdminVendedores({ silent: true });
-        const sv = qs("#adm-c-vendedor"); if (sv) sv.value = vn.idVendedor;
-        toast("Vendedor registrado");
-      }
       const res = await API.adminSaveCliente({
         pin: state.session.pin,
         idCliente: qs("#adm-c-id").value.trim(),
@@ -4890,49 +4906,30 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const vres = await API.adminListVendedores({ pin: state.session.pin });
     const vendedores = (vres?.vendedores || []).filter(v => v.activo !== false);
     const html = `<div class="span2"><label>Cliente ya registrado</label>${await pvClientesSelect()}
-        <button class="btn btn-light btn-small mt" id="pv-cli-nuevo-toggle" type="button">+ Registrar cliente nuevo aquí</button></div>
-      <div id="pv-cli-nuevo" class="span-full hidden">
-        <div class="form-section"><div class="form-section-title">Cliente nuevo</div><div class="form-grid">
-          <div class="span2"><label>Nombre completo *</label><input id="pv-nc-nombre" placeholder="Ej: María Fernández"></div>
-          <div><label>DNI *</label><div class="dni-field"><input id="pv-nc-dni" inputmode="numeric" maxlength="8" placeholder="8 dígitos"><button class="btn btn-light btn-small" type="button" data-dni-cero="pv-nc-dni">Sin DNI</button></div></div>
-          <div><label>Teléfono</label><input id="pv-nc-tel" placeholder="Opcional"></div>
-          <div class="span2"><label>Dirección</label><input id="pv-nc-dir" placeholder="Opcional"></div>
-          <div><label>Zona / barrio</label><input id="pv-nc-zona" placeholder="Opcional"></div>
-        </div></div>
-      </div>
+        <button class="btn btn-light btn-small mt" id="pv-cli-nuevo" type="button">+ Registrar cliente nuevo</button></div>
       <div><label>Línea de crédito (S/)</label><input id="pv-f-linea" type="number" step="0.01" min="0" inputmode="decimal" value="0"></div>
       <div class="span-full"><label>Vendedor responsable</label>
-        <div class="dni-field"><select id="pv-f-vend"><option value="">Sin vendedor</option>${vendedores.map(v => `<option value="${esc(v.nombre)}">${esc(v.nombre)}${v.dni ? " · DNI " + esc(v.dni) : ""}</option>`).join("")}</select><button class="btn btn-light btn-small" id="pv-vend-nuevo-toggle" type="button">+ Registrar vendedor</button></div>
-        <div id="pv-vend-nuevo" class="grid2 hidden mt">
-          <div><label>Nombre del vendedor *</label><input id="pv-nv-nombre"></div>
-          <div><label>DNI *</label><div class="dni-field"><input id="pv-nv-dni" inputmode="numeric" maxlength="8"><button class="btn btn-light btn-small" type="button" data-dni-cero="pv-nv-dni">Sin DNI</button></div></div>
-          <div><label>Teléfono</label><input id="pv-nv-tel" placeholder="Opcional"></div>
-        </div>
+        <div class="dni-field"><select id="pv-f-vend"><option value="">Sin vendedor</option>${vendedores.map(v => `<option value="${esc(v.nombre)}">${esc(v.nombre)}${v.dni ? " · DNI " + esc(v.dni) : ""}</option>`).join("")}</select><button class="btn btn-light btn-small" id="pv-vend-nuevo" type="button">+ Registrar vendedor</button></div>
       </div>`;
-    pvAbrirForm("cliente-add", "Agregar cliente a la preventa", "Elige uno registrado o regístralo aquí mismo; el vendedor también puede ser nuevo.", html, async () => {
-      let vendedor = qs("#pv-f-vend")?.value || "";
-      const vendNuevoVisible = !qs("#pv-vend-nuevo")?.classList.contains("hidden");
-      if (vendNuevoVisible && (qs("#pv-nv-nombre")?.value || "").trim()) {
-        const vn = await API.adminSaveVendedor({ pin: state.session.pin, nombre: qs("#pv-nv-nombre").value.trim(), dni: dniAuto("pv-nv-dni"), telefono: qs("#pv-nv-tel")?.value || "" });
-        if (!vn || !vn.ok) throw new Error(vn?.error || "No se pudo registrar el vendedor.");
-        vendedor = qs("#pv-nv-nombre").value.trim();
-        toast("Vendedor registrado");
-        await loadAdminVendedores({ silent: true });
-      }
-      const nuevoVisible = !qs("#pv-cli-nuevo")?.classList.contains("hidden");
-      const nombreNuevo = (qs("#pv-nc-nombre")?.value || "").trim();
-      if (nuevoVisible && nombreNuevo) {
-        const nc = await API.preventaClienteCrearAgregar({ pin: state.session.pin, idPreventa: state.pv.id, nombre: nombreNuevo, dni: dniAuto("pv-nc-dni"), telefono: qs("#pv-nc-tel")?.value || "", direccion: qs("#pv-nc-dir")?.value || "", zona: qs("#pv-nc-zona")?.value || "", lineaCredito: qs("#pv-f-linea")?.value || 0, vendedor });
-        if (!nc || !nc.ok) throw new Error(nc?.error || "No se pudo registrar el cliente.");
-        _pvClientesCache = null;
-        toast(nc.duplicado ? "El cliente ya existía: se agregó a la preventa" : "Cliente registrado y agregado");
-        return;
-      }
-      const res = await API.preventaClienteAgregar({ pin: state.session.pin, idPreventa: state.pv.id, idCliente: qs("#pv-f-cliente")?.value || "", lineaCredito: qs("#pv-f-linea")?.value || 0, vendedor });
+    pvAbrirForm("cliente-add", "Agregar cliente a la preventa", "Elige uno registrado o regístralo con su botón; el vendedor también.", html, async () => {
+      const res = await API.preventaClienteAgregar({ pin: state.session.pin, idPreventa: state.pv.id, idCliente: qs("#pv-f-cliente")?.value || "", lineaCredito: qs("#pv-f-linea")?.value || 0, vendedor: qs("#pv-f-vend")?.value || "" });
       if (!res || !res.ok) throw new Error(res?.error || "No se pudo agregar el cliente.");
     });
-    qs("#pv-cli-nuevo-toggle")?.addEventListener("click", () => qs("#pv-cli-nuevo")?.classList.toggle("hidden"));
-    qs("#pv-vend-nuevo-toggle")?.addEventListener("click", () => qs("#pv-vend-nuevo")?.classList.toggle("hidden"));
+    // Registro nuevo en su propio modalito; al volver queda seleccionado aqui
+    qs("#pv-cli-nuevo")?.addEventListener("click", async () => {
+      const r = await altaRapida("cliente");
+      if (r && r.idCliente) {
+        const s = qs("#pv-f-cliente");
+        if (s) { s.insertAdjacentHTML("beforeend", `<option value="${esc(r.idCliente)}">${esc(r.nombre || r.idCliente)} (${esc(r.idCliente)})</option>`); s.value = r.idCliente; }
+      }
+    });
+    qs("#pv-vend-nuevo")?.addEventListener("click", async () => {
+      const r = await altaRapida("vendedor");
+      if (r && r.nombre) {
+        const s = qs("#pv-f-vend");
+        if (s) { s.insertAdjacentHTML("beforeend", `<option value="${esc(r.nombre)}">${esc(r.nombre)}</option>`); s.value = r.nombre; }
+      }
+    });
   }
   function pvFormClienteEditar(c) {
     if (!c) return;
@@ -5846,6 +5843,52 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     // Filtro por fechas de la lista de preventas (calendario propio)
     qs("#btn-pv-filtro")?.addEventListener("click", () => { renderPvCalendario(); showLayer("pv-filtro-modal"); });
     qsa("[data-pvfiltro-close]").forEach(el => el.addEventListener("click", () => hideLayer("pv-filtro-modal")));
+    // Altas rapidas: cada una guarda en su modal y devuelve el registro al flujo de origen
+    qsa("[data-alta-close]").forEach(el => el.addEventListener("click", () => cerrarAltaRapida(null)));
+    qs("#alta-c-save")?.addEventListener("click", async () => {
+      const msg = qs("#alta-c-msg");
+      try {
+        showLoading(true);
+        const nombre = qs("#alta-c-nombre")?.value.trim() || "";
+        if (!nombre) throw new Error("Escribe el nombre del cliente.");
+        const tel = qs("#alta-c-tel")?.value.trim() || "";
+        const dir = qs("#alta-c-dir")?.value.trim() || "";
+        const res = await API.adminSaveCliente({ pin: state.session.pin, nombre, dni: dniAuto("alta-c-dni"), telefono: tel, telefonos: tel ? [{ tipo: "movil", numero: tel }] : [], direccion: dir, direcciones: dir ? [{ tipo: "casa", direccion: dir }] : [], zona: qs("#alta-c-zona")?.value || "", activo: true, notas: "Registrado desde alta rápida" });
+        if (!res || !res.ok) throw new Error(res?.error || "No se pudo registrar el cliente.");
+        try { await loadAdminClientes({ silent: true }); } catch (e) {}
+        toast(res.duplicado ? "El cliente ya existía: se usará su ficha" : "Cliente registrado");
+        cerrarAltaRapida({ ...res, nombre });
+      } catch (e) { if (msg) { msg.textContent = e.message || String(e); msg.className = "msg err"; } }
+      finally { showLoading(false); }
+    });
+    qs("#alta-v-save")?.addEventListener("click", async () => {
+      const msg = qs("#alta-v-msg");
+      try {
+        showLoading(true);
+        const nombre = qs("#alta-v-nombre")?.value.trim() || "";
+        if (!nombre) throw new Error("Escribe el nombre del vendedor.");
+        const res = await API.adminSaveVendedor({ pin: state.session.pin, nombre, dni: dniAuto("alta-v-dni"), telefono: qs("#alta-v-tel")?.value || "" });
+        if (!res || !res.ok) throw new Error(res?.error || "No se pudo registrar el vendedor.");
+        try { await loadAdminVendedores({ silent: true }); } catch (e) {}
+        toast("Vendedor registrado");
+        cerrarAltaRapida({ ...res, nombre });
+      } catch (e) { if (msg) { msg.textContent = e.message || String(e); msg.className = "msg err"; } }
+      finally { showLoading(false); }
+    });
+    qs("#alta-u-save")?.addEventListener("click", async () => {
+      const msg = qs("#alta-u-msg");
+      try {
+        showLoading(true);
+        const nombre = qs("#alta-u-nombre")?.value.trim() || "";
+        if (!nombre) throw new Error("Escribe el nombre del repartidor.");
+        const res = await API.adminSaveUsuario({ pin: state.session.pin, nombre, userPin: qs("#alta-u-pin")?.value.trim() || "", rol: "REPARTIDOR", dni: dniAuto("alta-u-dni"), telefono: qs("#alta-u-tel")?.value || "", activo: true });
+        if (!res || !res.ok) throw new Error(res?.error || "No se pudo registrar el repartidor.");
+        try { await loadAdminUsuarios({ silent: true }); } catch (e) {}
+        toast("Repartidor registrado");
+        cerrarAltaRapida({ ...res, nombre });
+      } catch (e) { if (msg) { msg.textContent = e.message || String(e); msg.className = "msg err"; } }
+      finally { showLoading(false); }
+    });
     // Calendario modal reutilizable: cualquier campo de fecha abre el suyo (encima de todo)
     qsa("[data-fecha-close]").forEach(el => el.addEventListener("click", () => hideLayer("fecha-modal")));
     qs("#fecha-prev")?.addEventListener("click", () => moverMesFecha(-1));
@@ -5921,42 +5964,21 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       const q = ev.target.closest ? ev.target.closest("[data-pv-quitar-filtro]") : null;
       if (q) { state.pv.filtroCli = ""; state.pv.filtroCliNom = ""; pvSeccion(q.getAttribute("data-pv-quitar-filtro")); }
     });
-    qs("#btn-adm-c-vend-nuevo")?.addEventListener("click", () => qs("#adm-c-vend-nuevo")?.classList.toggle("hidden"));
-    // Vendedor rápido desde el formulario de ruta: se registra y se refrescan los selectores sin salir
-    qs("#btn-admin-show-quick-vend")?.addEventListener("click", () => qs("#admin-quick-vend-body")?.classList.remove("hidden"));
-    qs("#btn-admin-hide-quick-vend")?.addEventListener("click", () => qs("#admin-quick-vend-body")?.classList.add("hidden"));
-    // Repartidor rapido desde Crear ruta: se registra y queda seleccionado sin salir
-    qs("#btn-admin-show-quick-user")?.addEventListener("click", () => qs("#admin-quick-user-body")?.classList.remove("hidden"));
-    qs("#btn-admin-hide-quick-user")?.addEventListener("click", () => qs("#admin-quick-user-body")?.classList.add("hidden"));
-    qs("#btn-admin-quick-save-user")?.addEventListener("click", async () => {
-      const msg = qs("#admin-quick-user-msg");
-      try {
-        showLoading(true);
-        const un = await API.adminSaveUsuario({ pin: state.session.pin, nombre: qs("#adm-qu-nombre")?.value.trim() || "", userPin: qs("#adm-qu-pin")?.value.trim() || "", rol: "REPARTIDOR", dni: dniAuto("adm-qu-dni"), telefono: qs("#adm-qu-tel")?.value || "", activo: true });
-        if (!un || !un.ok) throw new Error(un?.error || "No se pudo registrar el repartidor.");
-        toast("Repartidor registrado");
-        await loadAdminUsuarios({ silent: true });
-        ensureAdminRouteForm();
-        const sel = qs("#adm-r-usuario"); if (sel) sel.value = un.idUsuario;
-        ["adm-qu-nombre", "adm-qu-pin", "adm-qu-dni", "adm-qu-tel"].forEach(id => { const el = qs("#" + id); if (el) el.value = ""; });
-        if (msg) { msg.textContent = "Repartidor guardado: " + (un.idUsuario || ""); msg.className = "msg ok"; }
-        qs("#admin-quick-user-body")?.classList.add("hidden");
-      } catch (e) { if (msg) { msg.textContent = e.message || String(e); msg.className = "msg err"; } toast(e.message || String(e), 4000); }
-      finally { showLoading(false); }
-    });
-    qs("#btn-admin-quick-save-vend")?.addEventListener("click", async () => {
-      const msg = qs("#admin-quick-vend-msg");
-      try {
-        showLoading(true);
-        const vn = await API.adminSaveVendedor({ pin: state.session.pin, nombre: qs("#adm-qv-nombre")?.value.trim() || "", dni: dniAuto("adm-qv-dni"), telefono: qs("#adm-qv-tel")?.value || "" });
-        if (!vn || !vn.ok) throw new Error(vn?.error || "No se pudo registrar el vendedor.");
-        toast("Vendedor registrado");
+    qs("#btn-adm-c-vend-nuevo")?.addEventListener("click", async () => {
+      const r = await altaRapida("vendedor");
+      if (r && r.idVendedor) {
         await loadAdminVendedores({ silent: true });
-        qsa(".ar-vend").forEach(sel => { const cur = sel.value; sel.innerHTML = getVendedorOptions(cur); sel.value = cur; });
-        ["adm-qv-nombre", "adm-qv-dni", "adm-qv-tel"].forEach(id => { const el = qs("#" + id); if (el) el.value = ""; });
-        if (msg) { msg.textContent = "Vendedor guardado: " + (vn.idVendedor || ""); msg.className = "msg ok"; }
-      } catch (e) { if (msg) { msg.textContent = e.message || String(e); msg.className = "msg err"; } toast(e.message || String(e), 4000); }
-      finally { showLoading(false); }
+        const sv = qs("#adm-c-vendedor"); if (sv) sv.value = r.idVendedor;
+      }
+    });
+    // Vendedor y repartidor rapidos desde Crear ruta: cada uno en su modalito, sin salir
+    qs("#btn-admin-show-quick-vend")?.addEventListener("click", async () => {
+      const r = await altaRapida("vendedor");
+      if (r && r.idVendedor) qsa(".ar-vend").forEach(sel => { const cur = sel.value; sel.innerHTML = getVendedorOptions(cur); sel.value = cur; });
+    });
+    qs("#btn-admin-show-quick-user")?.addEventListener("click", async () => {
+      const r = await altaRapida("usuario");
+      if (r && r.idUsuario) { ensureAdminRouteForm(); const sel = qs("#adm-r-usuario"); if (sel) sel.value = r.idUsuario; }
     });
     // Ojito: muestra u oculta el PIN en los campos de contraseña
     qsa("[data-ver-pin]").forEach(b => b.addEventListener("click", () => {
@@ -6190,58 +6212,41 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
             dmSug.classList.add("hidden"); dmSug.innerHTML = "";
             qs("#dm-monto")?.focus({ preventScroll: true });
           }));
-          qsa("[data-dm-nuevo]", dmSug).forEach(b => b.addEventListener("click", () => {
+          qsa("[data-dm-nuevo]", dmSug).forEach(b => b.addEventListener("click", async () => {
             const nom = b.getAttribute("data-dm-nuevo") || "";
-            const nn = qs("#dm-nc-nombre"); if (nn) nn.value = nom;
-            // Al abrir el registro nuevo se descarta cualquier cliente ya elegido en el buscador
-            _dmClienteId = "";
-            const hN = qs("#dm-idcliente"); if (hN) hN.value = "";
-            qs("#dm-nuevo")?.classList.remove("hidden");
             dmSug.classList.add("hidden"); dmSug.innerHTML = "";
-            qs("#dm-nc-dni")?.focus({ preventScroll: true });
+            // El registro nuevo se hace en su propio modalito y al volver queda elegido
+            const r = await altaRapida("cliente", { nombre: nom });
+            if (r && r.idCliente) {
+              _dmClienteId = r.idCliente;
+              const hN = qs("#dm-idcliente"); if (hN) hN.value = _dmClienteId;
+              const iN = qs("#dm-cliente"); if (iN) iN.value = r.nombre || nom;
+              qs("#dm-monto")?.focus({ preventScroll: true });
+            }
           }));
         }, 160);
       });
       bindSugAutoClose(dmInp, dmSug, () => { dmSug.classList.add("hidden"); dmSug.innerHTML = ""; });
     }
-    const abrirBloqueNuevo = () => {
-      _dmClienteId = "";
-      const h = qs("#dm-idcliente"); if (h) h.value = "";
-      qs("#dm-nuevo")?.classList.remove("hidden");
-    };
-    qs("#dm-nuevo-toggle")?.addEventListener("click", () => {
-      const b = qs("#dm-nuevo"); if (!b) return;
-      if (b.classList.contains("hidden")) abrirBloqueNuevo(); else b.classList.add("hidden");
+    qs("#dm-nuevo-toggle")?.addEventListener("click", async () => {
+      const r = await altaRapida("cliente", { nombre: (qs("#dm-cliente")?.value || "").trim() });
+      if (r && r.idCliente) {
+        _dmClienteId = r.idCliente;
+        const hN = qs("#dm-idcliente"); if (hN) hN.value = _dmClienteId;
+        const iN = qs("#dm-cliente"); if (iN) iN.value = r.nombre || "";
+        qs("#dm-monto")?.focus({ preventScroll: true });
+      }
     });
     qs("#dm-save")?.addEventListener("click", async () => {
       const msgDm = qs("#dm-msg");
       const montoDm = roundMoney(num(qs("#dm-monto")?.value));
-      // Dos caminos claros, nunca mezclados: cliente nuevo (bloque abierto) o cliente existente (buscador)
-      const nuevoVis = !qs("#dm-nuevo")?.classList.contains("hidden");
-      const nomNuevo = (qs("#dm-nc-nombre")?.value || "").trim();
-      if (nuevoVis) {
-        if (!nomNuevo) { if (msgDm) { msgDm.textContent = "Escribe el nombre del cliente nuevo, o ciérralo para elegir uno existente."; msgDm.className = "msg err"; } return; }
-        _dmClienteId = "";
-        try {
-          showLoading(true);
-          const tel = (qs("#dm-nc-tel")?.value || "").trim();
-          const dir = (qs("#dm-nc-dir")?.value || "").trim();
-          const nc = await API.adminSaveCliente({ pin: state.session.pin, nombre: nomNuevo, dni: dniAuto("dm-nc-dni"), telefono: tel, telefonos: tel ? [{ tipo: "movil", numero: tel }] : [], direccion: dir, direcciones: dir ? [{ tipo: "casa", direccion: dir }] : [], zona: qs("#dm-nc-zona")?.value || "", activo: true, notas: "Registrado al registrar una deuda anterior" });
-          if (!nc || !nc.ok) throw new Error(nc?.error || "No se pudo registrar el cliente.");
-          _dmClienteId = nc.idCliente;
-          const hidN = qs("#dm-idcliente"); if (hidN) hidN.value = _dmClienteId;
-          const inpN = qs("#dm-cliente"); if (inpN) inpN.value = nomNuevo;
-          toast(nc.duplicado ? "El cliente ya existía: se usará su ficha" : "Cliente registrado");
-          await loadAdminClientes({ silent: true });
-        } catch (e) { if (msgDm) { msgDm.textContent = e.message || String(e); msgDm.className = "msg err"; } return; }
-        finally { showLoading(false); }
-      } else if (!_dmClienteId) {
+      if (!_dmClienteId) {
         // Si escribió el nombre exacto de un cliente existente, se usa su ficha
         const nm = (qs("#dm-cliente")?.value || "").trim().toLowerCase();
         const found = adminClientesCache.find(c => String(c.nombre || "").trim().toLowerCase() === nm);
         if (found) { _dmClienteId = found.idCliente; const hid3 = qs("#dm-idcliente"); if (hid3) hid3.value = _dmClienteId; }
       }
-      if (!_dmClienteId) { if (msgDm) { msgDm.textContent = "Selecciona un cliente de la lista o regístralo nuevo aquí mismo."; msgDm.className = "msg err"; } return; }
+      if (!_dmClienteId) { if (msgDm) { msgDm.textContent = "Selecciona un cliente de la lista o regístralo con el botón de cliente nuevo."; msgDm.className = "msg err"; } return; }
       if (!(montoDm > 0)) { if (msgDm) { msgDm.textContent = "Ingresa el monto de la deuda mayor que cero."; msgDm.className = "msg err"; } return; }
       try {
         showLoading(true);
