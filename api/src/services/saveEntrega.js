@@ -100,8 +100,8 @@ export async function saveEntrega(payload) {
   const baseM = round2(toNum(entIn.baseMonto ?? agParsed.base?.monto ?? ent.TOT_MONT ?? ent.MONTO_COBRAR));
   const agTotals = calcAgregadosTotals(baseB, baseM, agParsed.items);
   const montoSinAjuste = round2(toNum(entIn.montoCobrar ?? agTotals.totalMonto ?? ent.MONTO_COBRAR ?? ent.TOT_MONT));
-  const totBFinal = round2(toNum(entIn.totB ?? agTotals.totalBultos ?? ent.TOT_B));
-  const agregadosJson = (agTotals.items.length || agIn !== undefined) ? JSON.stringify({ base: { bultos: agTotals.baseBultos, monto: agTotals.baseMonto }, items: agTotals.items }) : (ent.AGREGADOS_JSON || null);
+  let totBFinal = round2(toNum(entIn.totB ?? agTotals.totalBultos ?? ent.TOT_B));
+  let agregadosJson = (agTotals.items.length || agIn !== undefined) ? JSON.stringify({ base: { bultos: agTotals.baseBultos, monto: agTotals.baseMonto }, items: agTotals.items }) : (ent.AGREGADOS_JSON || null);
 
   const estadoEntrada = norm(payload.estadoEntrega);
   const esNoEntrega = estadoEntrada === 'REPROGRAMADO' || estadoEntrada === 'RECHAZADO';
@@ -138,7 +138,9 @@ export async function saveEntrega(payload) {
     }
   }
   if (esNoEntrega) { ajusteMonto = 0; ajusteTipoOut = null; ajusteMotivo = ''; }
-  const montoCobrar = round2(montoSinAjuste + ajusteMonto);
+  let montoCobrar = round2(montoSinAjuste + ajusteMonto);
+  // Una cobranza (solo cobro) nunca lleva productos ni monto de pedido, edítela quien la edite
+  if (ent.ES_SOLO_COBRO) { montoCobrar = 0; totBFinal = 0; agregadosJson = null; }
   if (montoCobrar < -0.001) throw new Error(`El descuento (S/ ${round2(Math.abs(ajusteMonto)).toFixed(2)}) no puede superar el monto del pedido (S/ ${montoSinAjuste.toFixed(2)}).`);
   const obsAjuste = ajusteMonto !== 0 ? ` · ${ajusteTipoOut === 'CORRECCION' ? 'Corrección de precio' : 'Descuento/reclamo'} ${ajusteMonto > 0 ? '+' : '-'}S/ ${round2(Math.abs(ajusteMonto)).toFixed(2)}: ${ajusteMotivo}` : '';
 
