@@ -470,7 +470,8 @@ body.dark .modal-head { background: var(--card); border-bottom-color: var(--bord
 .cal-legend .cal-dot.is-today { background: transparent; border: 2px solid var(--primary); }
 .cal-legend .cal-dot.is-selected { background: var(--primary-dark); }
 .modal-panel-form .modal-body, #detail-modal .modal-body { background: var(--bg); }
-#form-modal-msg { position: sticky; top: 0; z-index: 5; margin: 0 0 10px; }
+#form-modal-msg { position: sticky; top: 0; z-index: 5; margin: 0 0 10px; flex: 0 0 auto; }
+#form-modal-msg.msg, .msg { overflow-wrap: anywhere; }
 #form-modal-msg:empty { display: none; }
 
 .form-pane { min-width: 0; }
