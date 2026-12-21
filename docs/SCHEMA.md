@@ -134,7 +134,7 @@ Nombre de archivo sugerido al crear uno nuevo: `RUTAS_YYYY_MM` (o el que prefier
 
 ### 3.1 Formato base (compatible con tu hoja actual)
 
-- **Fila 1:** Título, ej. `RUTA DISTRIBUIDORA MUNDO ESCOLAR SAC`
+- **Fila 1:** Título, ej. `RUTA DISTRIBUIDORA MUNDO ESCOLAR S.A.C.`
 - **Fila 2:** `CONDUCTOR:` en A2, nombre en **B2**, fecha en **L2** (o celda de fecha definida).
 - **Fila 3:** Encabezados de columnas.
 - **Fila 4 en adelante:** Entregas/clientes. Filas vacías pueden existir al final.

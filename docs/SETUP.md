@@ -39,7 +39,7 @@ Puedes hacerlo manualmente o con la función de Apps Script **`createRouteSheet`
 - Crea un spreadsheet de rutas (ej. `RUTAS_2026_11`) o reutiliza uno con espacio.
 - Agrega una pestaña para la ruta del día (ej. `VIERNES_2011`).
 - Estructura:
-  - Fila 1: `RUTA DISTRIBUIDORA MUNDO ESCOLAR SAC`
+  - Fila 1: `RUTA DISTRIBUIDORA MUNDO ESCOLAR S.A.C.`
   - Fila 2: `CONDUCTOR:` (A2), nombre del conductor (B2), fecha (L2)
   - Fila 3: encabezados
   - Columnas A-L (operativas): `DIRECCION, CLIENTE, B.O. / S/., A1 / S/., A2 / S/., A3 / S/., TOT. B., TOT. MONT., VEND., EFECT, YAP/TRNSF, OBSERVACION`

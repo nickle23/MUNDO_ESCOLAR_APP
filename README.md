@@ -1,6 +1,6 @@
 # Mundo Escolar - App de Rutas y Cobranza
 
-Aplicación web móvil (PWA) para repartidores de **Distribuidora Mundo Escolar SAC** que permite:
+Aplicación web móvil (PWA) para repartidores de **Distribuidora Mundo Escolar S.A.C.** que permite:
 
 - Ver **solo la ruta del día** asignada a cada repartidor.
 - Registrar pagos **mixtos** por entrega: **Efectivo, Yape y Transferencia** (combinables).

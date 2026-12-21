@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v214";
+  const APP_VERSION = "v215";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -3613,7 +3613,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
           @media print{.noprint{display:none}}
         </style></head><body>
         <div class="noprint" style="margin-bottom:10px"><button onclick="window.print()" style="padding:8px 14px">Imprimir / Guardar PDF</button></div>
-        <h1>Mundo Escolar - Reporte de Asistencias</h1>
+        <h1>DISTRIBUIDORA MUNDO ESCOLAR S.A.C.</h1><h2 style="margin-top:2pt">Reporte de asistencias</h2>
         <h2>Ordenado por fecha y hora de ingreso. Horas en horario de Trujillo (Perú).</h2>
         <div class="meta"><span><strong>Rango:</strong> ${esc(fmtFechaCorta(res.desde))} al ${esc(fmtFechaCorta(res.hasta))}</span><span><strong>Empleado:</strong> ${esc(empNom)}</span><span><strong>Registros:</strong> ${regs.length}</span><span><strong>Generado por:</strong> ${esc(state.session?.usuario?.nombre || "-")}</span><span><strong>Generado:</strong> ${esc(fmtFechaLocal(new Date().toISOString(), true))} (Trujillo, Perú)</span></div>
         <div class="resumen-exec"><span><strong>Total trabajadas:</strong> ${fmtHoras(totNetas)}</span><span><strong>Total esperadas:</strong> ${fmtHoras(totEsp)}</span><span><strong>Saldo general:</strong> ${fmtSaldoHoras(totSaldo)}</span><span><strong>Faltas:</strong> ${nFaltas} (${nFaltasJust} justificadas)</span><span><strong>Tardanzas:</strong> ${nTard} (${nTardJust} justificadas)</span><span><strong>Feriados:</strong> ${nFeriados}</span><span><strong>Incompletos:</strong> ${nIncompletos}</span></div>
@@ -3622,9 +3622,9 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         <tbody>${rows}</tbody>
         <tfoot><tr><td colspan="9" style="text-align:right">TOTALES</td><td class="c">${fmtHoras(totNetas)}</td><td class="c">${fmtHoras(totEsp)}</td><td class="c">${fmtSaldoHoras(totSaldo)}</td><td></td></tr></tfoot></table>
         ${resumenPrint}
-        <div class="foot"><div><strong>Total de registros:</strong> ${regs.length}</div><div>Mundo Escolar · Control de Asistencias</div></div>
+        <div class="foot"><div><strong>Total de registros:</strong> ${regs.length}</div><div>Distribuidora Mundo Escolar S.A.C. · Control de asistencias</div></div>
         <div style="display:flex;gap:40pt;margin-top:10pt"><div class="sign">Firma responsable</div><div class="sign">Firma / V°B° Gerencia</div></div>
-        <div class="pfoot"><span>Mundo Escolar · Reporte de Asistencias · Rango ${esc(fmtFechaCorta(res.desde))} al ${esc(fmtFechaCorta(res.hasta))}</span><span>Generado por ${esc(state.session?.usuario?.nombre || "")} · ${esc(fmtFechaLocal(new Date().toISOString(), true))}</span></div>
+        <div class="pfoot"><span>Distribuidora Mundo Escolar S.A.C. · Reporte de asistencias · Rango ${esc(fmtFechaCorta(res.desde))} al ${esc(fmtFechaCorta(res.hasta))}</span><span>Generado por ${esc(state.session?.usuario?.nombre || "")} · ${esc(fmtFechaLocal(new Date().toISOString(), true))}</span></div>
         </body></html>`;
       const w = window.open("", "_blank");
       if (!w) { toast("Permite las ventanas emergentes para imprimir el reporte.", 4000); return; }
@@ -4399,7 +4399,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       th { background:#eef2f6; font-size: 9pt; } td.r, th.r { text-align:right; } td.c { text-align:center; }
       .sign { display:flex; gap:40pt; margin-top:44pt; } .sign div { flex:1; border-top:.8pt solid #444; padding-top:4pt; text-align:center; font-size:9pt; }
       .foot { margin-top:16pt; font-size:8.5pt; color:#5c6266; border-top:.6pt solid #bbb; padding-top:4pt; display:flex; justify-content:space-between; }
-    </style></head><body>${cuerpo}<div class="foot"><span>Mundo Escolar · PRE VENTAS</span><span>Generado: ${esc(fmtFechaLocal(new Date().toISOString(), true))}</span></div></body></html>`;
+    </style></head><body>${cuerpo}<div class="foot"><span>Distribuidora Mundo Escolar S.A.C. · PRE VENTAS</span><span>Generado: ${esc(fmtFechaLocal(new Date().toISOString(), true))}</span></div></body></html>`;
     w.document.open(); w.document.write(html); w.document.close(); w.focus();
   }
 
@@ -5397,7 +5397,13 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       <h2>Créditos por marca</h2>${pvTablaImpresion(["Marca", "N° pedido", "Solicitado", "Aprobado", "Despachado", "Estado"], r.creditos.map(c => [c.marca, c.numPedido || "—", "S/ " + c.solicitado.toFixed(2), "S/ " + c.aprobado.toFixed(2), "S/ " + c.despachado.toFixed(2), c.estado]), ["", "", "r", "r", "r", ""])}
       <h2>Cronograma</h2>${pvTablaImpresion(["#", "Vence", "Programado", "Abonado", "Saldo", "Estado"], r.cuotas.map(c => [c.numCuota, pvD(c.fechaVencimiento), "S/ " + c.montoProgramado.toFixed(2), "S/ " + c.pagado.toFixed(2), "S/ " + c.saldo.toFixed(2), c.estado]), ["", "", "r", "r", "r", ""])}
       <h2>Pagos</h2>${pvTablaImpresion(["Fecha", "Cuota", "Método", "N° op.", "Importe", "Estado"], r.pagos.map(p => [pvD(p.fechaPago), "#" + p.numCuota, p.metodo, p.numOperacion || "—", "S/ " + p.importe.toFixed(2), p.estado]), ["", "", "", "", "r", ""])}
-      <h2>Despachos</h2>${pvTablaImpresion(["N°", "Fecha", "Marca", "Monto", "Estado"], r.despachos.map(d => [d.numero, pvD(d.fecha), d.marca, "S/ " + d.monto.toFixed(2), d.estado]), ["", "", "", "r", ""])}
+      <h2>Despachos</h2>${pvTablaImpresion(["N°", "Fecha", "Marca", "Monto despachado", "Estado"], r.despachos.map(d => [d.numero, pvD(d.fecha), d.marca, "S/ " + d.monto.toFixed(2), d.estado]), ["", "", "", "r", ""])}
+      <h2>Pendiente por despachar por marca</h2>${pvTablaImpresion(["Marca", "Crédito aprobado", "Despachado", "Pendiente por despachar"], (() => {
+        const map = {};
+        for (const c of r.creditos) { if (String(c.estado).toUpperCase() === 'ANULADO') continue; const k = c.marca || '—'; map[k] = map[k] || { aprobado: 0, despachado: 0 }; map[k].aprobado += c.aprobado; }
+        for (const d of r.despachos) { if (String(d.estado).toUpperCase() !== 'ACTIVO') continue; const k = d.marca || '—'; map[k] = map[k] || { aprobado: 0, despachado: 0 }; map[k].despachado += d.monto; }
+        return Object.entries(map).map(([marca, x]) => [marca, "S/ " + num(x.aprobado).toFixed(2), "S/ " + num(x.despachado).toFixed(2), "S/ " + Math.max(0, num(x.aprobado) - num(x.despachado)).toFixed(2)]);
+      })(), ["", "r", "r", "r"])}
       <div class="sign"><div>Firma del cliente</div><div>Firma responsable</div></div>`;
     pvImprimir(`Estado de cuenta · ${r.cliente.nombre}`, cuerpo);
   }
@@ -5417,33 +5423,84 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       <h2>Cronograma de pago</h2>${pvTablaImpresion(["#", "Vencimiento", "Monto", "Abonado", "Saldo"], r.cuotas.map(c => [c.numCuota, pvD(c.fechaVencimiento), "S/ " + c.montoProgramado.toFixed(2), "S/ " + c.pagado.toFixed(2), "S/ " + c.saldo.toFixed(2)]), ["", "", "r", "r", "r"])}
       <div><strong>Total aprobado:</strong> S/ ${num(r.totales.aprobado).toFixed(2)} · <strong>Total cobrado:</strong> S/ ${num(r.totales.cobrado).toFixed(2)} · <strong>Saldo pendiente:</strong> S/ ${num(r.totales.saldo).toFixed(2)}</div>
       <p class="muted">Me comprometo a cumplir con el cronograma de pago acordado con DISTRIBUIDORA MUNDO ESCOLAR S.A.C. Los montos y fechas aquí detallados son de mi conocimiento.</p>
-      <div class="sign"><div>Firma del cliente<br>${esc(r.cliente.nombre)}</div><div>Firma responsable<br>Mundo Escolar</div></div>`;
+      <div class="sign"><div>Firma del cliente<br>${esc(r.cliente.nombre)}</div><div>Firma responsable<br>Distribuidora Mundo Escolar S.A.C.</div></div>`;
     pvImprimir(`Compromiso de pago · ${r.cliente.nombre}`, cuerpo);
   }
 
   // ----- REPORTES -----
   const PV_REPORTES = { general: "Reporte general", conciliacion: "Conciliación por cliente", clientes: "Clientes participantes", creditos: "Créditos por marca", lineas: "Líneas de crédito", solapr: "Solicitado y aprobado", cronogramas: "Cronogramas", pendientes: "Cuotas pendientes", vencidas: "Cuotas vencidas", cobranzas: "Cobranzas", metodos: "Pagos por método", despachos: "Despachos", saldos: "Saldos pendientes", deudores: "Clientes con deuda", aldia: "Clientes al día" };
+  // Ficha del cliente para todo reporte: primero los datos, debajo el reporte en si
+  function pvFichaCliente(c, p) {
+    const cc = c || {}, pp = p || {};
+    return `<div class="admin-table-wrap" style="margin-bottom:10px"><table class="admin-table pv-ficha-cli">
+      <thead><tr><th colspan="4">Datos del cliente</th></tr></thead>
+      <tbody>
+        <tr><th>Cliente</th><td><strong>${esc(cc.nombre || '')}</strong></td><th>DNI/RUC</th><td>${esc(cc.dni || '00000000')}</td></tr>
+        <tr><th>Teléfono</th><td>${esc(cc.telefono || '—')}</td><th>Zona</th><td>${esc(cc.zona || '—')}</td></tr>
+        <tr><th>Dirección</th><td colspan="3">${esc(cc.direccion || '—')}</td></tr>
+        <tr><th>Vendedor</th><td>${esc(cc.vendedor || '—')}</td><th>Línea de crédito</th><td>${money(cc.lineaCredito)}</td></tr>
+        <tr><th>Preventa</th><td>${esc(pp.nombre || '')} (${esc(pp.codigo || '')})</td><th>Vigencia</th><td>${esc(pvD(pp.fechaInicio))} al ${esc(pvD(pp.fechaFin))}</td></tr>
+      </tbody></table></div>`;
+  }
+  function pvFichaClienteImpresion(c, p) {
+    const cc = c || {}, pp = p || {};
+    return `<table><tbody>
+      <tr><th>Cliente</th><td><strong>${esc(cc.nombre || '')}</strong></td><th>DNI/RUC</th><td>${esc(cc.dni || '00000000')}</td></tr>
+      <tr><th>Teléfono</th><td>${esc(cc.telefono || '—')}</td><th>Zona</th><td>${esc(cc.zona || '—')}</td></tr>
+      <tr><th>Dirección</th><td colspan="3">${esc(cc.direccion || '—')}</td></tr>
+      <tr><th>Vendedor</th><td>${esc(cc.vendedor || '—')}</td><th>Línea de crédito</th><td>${money(cc.lineaCredito)}</td></tr>
+      <tr><th>Preventa</th><td>${esc(pp.nombre || '')} (${esc(pp.codigo || '')})</td><th>Vigencia</th><td>${esc(pvD(pp.fechaInicio))} al ${esc(pvD(pp.fechaFin))}</td></tr>
+    </tbody></table>`;
+  }
   async function pvRenderReportes() {
     const box = qs("#pv-sec-reportes"); if (!box) return;
-    box.innerHTML = `<div class="detail-head"><h3 style="margin:0">Reportes de la preventa</h3></div>
+    const cli = await API.preventaClientes({ pin: state.session.pin, idPreventa: state.pv.id });
+    state.pv.clientes = cli?.clientes || [];
+    box.innerHTML = `<div class="detail-head"><h3 style="margin:0">Reportes</h3></div>
       <div class="grid2" style="align-items:end">
-        <div><label>Tipo de reporte</label><select id="pv-rep-tipo">${Object.entries(PV_REPORTES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select></div>
-        <div class="item-actions"><button class="btn btn-primary" id="pv-rep-ver" type="button">Generar</button><button class="btn btn-light" id="pv-rep-print" type="button">Imprimir / PDF</button><button class="btn btn-light" id="pv-rep-excel" type="button">Excel (CSV)</button></div>
+        <div><label>1. Cliente</label><select id="pv-rep-cliente"><option value="">Selecciona el cliente…</option>${state.pv.clientes.map(c => `<option value="${esc(c.idCliente)}">${esc(c.nombre)} (${esc(c.idCliente)})</option>`).join("")}</select></div>
+        <div><label>2. Tipo de reporte</label><select id="pv-rep-tipo">${Object.entries(PV_REPORTES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select></div>
       </div>
+      <div class="item-actions mt"><button class="btn btn-primary" id="pv-rep-ver" type="button">Generar</button><button class="btn btn-light" id="pv-rep-print" type="button">Imprimir / PDF</button><button class="btn btn-light" id="pv-rep-excel" type="button">Excel (CSV)</button></div>
       <div id="pv-rep-out" class="mt"></div>`;
+    qs("#pv-rep-cliente")?.addEventListener("change", () => {
+      const t = qs("#pv-rep-tipo"); if (t) t.focus({ preventScroll: true });
+    });
     qs("#pv-rep-ver")?.addEventListener("click", () => pvGenerarReporte().catch(e => pvMsg(e.message || String(e), "msg err", "#pv-msg2")));
     qs("#pv-rep-print")?.addEventListener("click", () => pvImprimirReporte());
     qs("#pv-rep-excel")?.addEventListener("click", () => pvExcelReporte());
   }
   async function pvGenerarReporte() {
+    const idCliente = qs("#pv-rep-cliente")?.value || "";
+    if (!idCliente) throw new Error("Primero elige el cliente del reporte.");
     const tipo = qs("#pv-rep-tipo")?.value || "general";
     showLoading(true);
     try {
       if (!state.pv.rep) { const r = await API.preventaReporteGeneral({ pin: state.session.pin, idPreventa: state.pv.id }); if (!r || !r.ok) throw new Error(r?.error || "No se pudo cargar el reporte."); state.pv.rep = r; }
-      const rep = pvReporteData(tipo, state.pv.rep);
+      const d = state.pv.rep;
+      const cli = (state.pv.clientes || []).find(c => String(c.idCliente) === String(idCliente)) || { idCliente, nombre: idCliente };
+      // Todo el reporte es del cliente elegido (creditos, cuotas, pagos, despachos)
+      const filtrado = {
+        ...d,
+        clientes: (d.clientes || []).filter(x => String(x.idCliente) === String(idCliente)),
+        creditos: (d.creditos || []).filter(x => String(x.idCliente) === String(idCliente)),
+        cuotas: (d.cuotas || []).filter(x => String(x.idCliente) === String(idCliente)),
+        pagos: (d.pagos || []).filter(x => String(x.idCliente) === String(idCliente)),
+        despachos: (d.despachos || []).filter(x => String(x.idCliente) === String(idCliente)),
+      };
+      const sum = (arr, k, cond) => arr.filter(cond || (() => true)).reduce((a, x) => a + Number(x[k] || 0), 0);
+      const sol = sum(filtrado.creditos.filter(c => c.estado !== "ANULADO"), "montoSolicitado");
+      const apr = sum(filtrado.creditos.filter(c => c.estado !== "ANULADO"), "montoAprobado");
+      const cob = sum(filtrado.pagos.filter(p => p.estado === "ACTIVO"), "importe");
+      const desp = sum(filtrado.despachos.filter(x => x.estado === "ACTIVO"), "monto");
+      const prog = sum(filtrado.cuotas, "montoProgramado");
+      filtrado.totales = { clientes: 1, solicitado: sol, aprobado: apr, cobrado: cob, despachado: desp, saldo: roundMoney(apr - cob), saldoAFavor: roundMoney(Math.max(0, cob - apr)), programado: prog };
+      const rep = pvReporteData(tipo, filtrado);
+      rep.titulo = `${rep.titulo} · ${cli.nombre}`;
+      rep.cliente = cli; rep.preventa = d.preventa;
       state.pv.repActual = rep;
       const out = qs("#pv-rep-out");
-      if (out) out.innerHTML = `<h3>${esc(rep.titulo)}</h3>${pvTabla(rep.headers, rep.rows, rep.aligns)}`;
+      if (out) out.innerHTML = `<h3>${esc(rep.titulo)}</h3>${pvFichaCliente(cli, d.preventa)}${pvTabla(rep.headers, rep.rows, rep.aligns)}`;
     } finally { showLoading(false); }
   }
   function pvReporteData(tipo, d) {
@@ -5471,12 +5528,18 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   }
   function pvImprimirReporte() {
     const rep = state.pv.repActual; if (!rep) { toast("Genera primero el reporte.", 3000); return; }
-    const d = state.pv.rep;
-    pvImprimir(rep.titulo, `<div class="hdr"><div><h1>DISTRIBUIDORA MUNDO ESCOLAR S.A.C.</h1><div class="sub">${esc(rep.titulo)}</div></div><div class="sub">${esc(d.preventa.nombre)}<br>${esc(d.preventa.codigo)}</div></div>${pvTablaImpresion(rep.headers, rep.rows, rep.aligns)}`);
+    pvImprimir(rep.titulo, `<div class="hdr"><div><h1>DISTRIBUIDORA MUNDO ESCOLAR S.A.C.</h1><div class="sub">${esc(rep.titulo)}</div></div><div class="sub">${esc(rep.preventa?.nombre || "")}<br>${esc(rep.preventa?.codigo || "")}</div></div>${pvFichaClienteImpresion(rep.cliente, rep.preventa)}${pvTablaImpresion(rep.headers, rep.rows, rep.aligns)}`);
   }
   function pvExcelReporte() {
     const rep = state.pv.repActual; if (!rep) { toast("Genera primero el reporte.", 3000); return; }
-    pvCSV(`reporte-${rep.titulo.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${todayISO()}.csv`, [[rep.titulo], rep.headers, ...rep.rows]);
+    const c = rep.cliente || {}, p = rep.preventa || {};
+    pvCSV(`reporte-${String(rep.titulo).toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${todayISO()}.csv`, [
+      ["DISTRIBUIDORA MUNDO ESCOLAR S.A.C."], ["Reporte", rep.titulo],
+      ["Cliente", c.nombre || "", c.idCliente || ""], ["DNI/RUC", c.dni || "00000000"], ["Teléfono", c.telefono || ""],
+      ["Dirección", c.direccion || ""], ["Zona", c.zona || ""], ["Vendedor", c.vendedor || ""], ["Línea de crédito", c.lineaCredito ?? ""],
+      ["Preventa", p.nombre || "", p.codigo || ""], ["Vigencia", p.fechaInicio || "", p.fechaFin || ""], [],
+      rep.headers, ...rep.rows
+    ]);
   }
 
   // ----- CONFIGURACION, PERMISOS Y AUDITORIA -----
@@ -5593,7 +5656,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         @media print{.noprint{display:none}}
       </style></head><body>
       <div class="noprint" style="margin-bottom:10px"><button onclick="window.print()" style="padding:8px 14px">Imprimir / Guardar PDF</button></div>
-      <h1>Mundo Escolar - Estado de Cuenta</h1>
+      <h1>DISTRIBUIDORA MUNDO ESCOLAR S.A.C.</h1><h2 style="margin-top:2pt">Estado de cuenta</h2>
       <h2>Deudas y abonos del cliente en orden cronológico, con saldo corrido y usuario responsable de cada movimiento.</h2>
       <div class="meta"><div><strong>Cliente:</strong> ${esc(cli.nombre || "-")}</div><div><strong>ID:</strong> ${esc(cli.idCliente || "-")}</div><div><strong>Dirección:</strong> ${esc(cli.direccion || "-")}</div><div><strong>Zona:</strong> ${esc(cli.zona || "-")}</div><div><strong>Teléfono:</strong> ${esc(cli.telefono || "-")}</div><div><strong>Vendedor:</strong> ${esc(cli.vendedorNombre || "-")}</div></div>
       <table><colgroup><col style="width:4%"><col style="width:16%"><col style="width:23%"><col style="width:22%"><col style="width:11%"><col style="width:12%"><col style="width:12%"></colgroup><thead><tr><th class="c">#</th><th class="c">Fecha y hora</th><th>Concepto</th><th>Detalle</th><th class="r">Monto</th><th class="r">Saldo</th><th>Usuario</th></tr></thead><tbody>${rows || `<tr><td colspan="7" class="c">Sin movimientos de deuda</td></tr>`}</tbody></table>
@@ -5679,7 +5742,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         @media print{.noprint{display:none}}
       </style></head><body>
       <div class="noprint" style="margin-bottom:10px"><button onclick="window.print()" style="padding:8px 14px">Imprimir / Guardar PDF</button></div>
-      <h1>Mundo Escolar - Reporte de Deudores</h1><h2>Clientes con saldo pendiente, vendedor asignado y detalle de deuda</h2>
+      <h1>DISTRIBUIDORA MUNDO ESCOLAR S.A.C.</h1><h2 style="margin-top:2pt">Reporte de deudores</h2><h2>Clientes con saldo pendiente, vendedor asignado y detalle de deuda</h2>
       <div class="meta"><div><strong>Fecha:</strong> ${esc(fmtFechaCorta(todayISO()))}</div><div><strong>Registros:</strong> ${list.length}</div><div><strong>Saldo total: S/ ${total.toFixed(2)}</strong></div></div>
       <table><colgroup><col style="width:4%"><col style="width:26%"><col style="width:12%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:9%"><col style="width:9%"></colgroup><thead><tr><th class="c">#</th><th>Cliente / Dirección</th><th>Vendedor</th><th class="c">Origen</th><th class="c">Vence</th><th class="r">Original</th><th class="r">Saldo</th><th>Ruta</th><th>Obs. cobro</th></tr></thead><tbody>${rows}</tbody></table>
       </body></html>`;
@@ -5716,7 +5779,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         @media print{.noprint{display:none}}
       </style></head><body>
       <div class="noprint" style="margin-bottom:10px"><button onclick="window.print()" style="padding:8px 14px">Imprimir / Guardar PDF</button></div>
-      <h1>Mundo Escolar - Cierre de caja diario</h1>
+      <h1>DISTRIBUIDORA MUNDO ESCOLAR S.A.C.</h1><h2 style="margin-top:2pt">Cierre de caja diario</h2>
       <h2>Control por ruta de la fecha y caja registrada hoy (pagos, cobros de deuda y autoventa).</h2>
       <div class="meta"><div><strong>Fecha:</strong> ${esc(fechaTxt)}</div><div><strong>Rutas:</strong> ${(c.rutas || []).length}</div><div><strong>Generado:</strong> ${esc(fmtFechaLocal(new Date().toISOString(), true))}</div></div>
       <h2 style="margin-top:10pt"><strong>POR RUTA DE LA FECHA</strong></h2>
@@ -5817,7 +5880,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         @media print{.noprint{display:none}}
       </style></head><body>
       <div class="noprint" style="margin-bottom:10px"><button onclick="window.print()" style="padding:8px 14px">Imprimir / Guardar PDF</button></div>
-      <h1>Mundo Escolar - Hoja de Ruta</h1>
+      <h1>DISTRIBUIDORA MUNDO ESCOLAR S.A.C.</h1><h2 style="margin-top:2pt">Hoja de ruta</h2>
       <h2>Detalle por entrega: zona/dirección, vendedor, pedido y pagos (si ya fueron registrados aparecen prellenados).</h2>
       <div class="meta"><div><strong>Ruta:</strong> ${idRuta}</div><div><strong>Fecha:</strong> ${fecha}</div><div><strong>Conductor:</strong> ${conductor}</div><div><strong>Hoja:</strong> ${hoja}</div><div><strong>Pedidos:</strong> ${ents.length}</div><div><strong>Estado:</strong> ${esc(r.estado||"-")}</div></div>
       <table><colgroup><col style="width:4%"><col style="width:24%"><col style="width:18%"><col style="width:5%"><col style="width:9%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:10%"></colgroup><thead><tr><th class="c">#</th><th>Cliente / Zona-Dirección / Vendedor</th><th>${detalleHeader}</th><th class="c">Bul<wbr>tos</th><th class="r">Monto</th><th class="r">Efectivo</th><th class="r">Yape</th><th class="r">Transfe<wbr>rencia</th><th class="r">Total pagado / Firma</th></tr></thead><tbody>${rows || `<tr><td colspan="9" class="c">Sin entregas</td></tr>`}</tbody></table>
