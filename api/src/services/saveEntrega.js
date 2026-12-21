@@ -330,19 +330,37 @@ export async function saveEntrega(payload) {
     let estadoEntrega = estadoEntrada;
     if (esNoEntrega) estadoEntrega = estadoEntrada;
     else if (ent.ES_SOLO_COBRO) {
+      // Deudas/cuotas planificadas: si hay varias, la cobranza se cierra solo cuando TODAS quedan saldadas
+      let plan = [];
+      try { const a = JSON.parse(ent.IDS_COBRO || '[]'); if (Array.isArray(a)) plan = a.map(x => String(x || '')).filter(Boolean); } catch (e) { plan = []; }
       const idEsp = String(ent.ID_DEUDA_COBRO || '').trim();
-      let saldada = false;
-      if (idEsp.startsWith('PV|')) {
-        const idCuotaEsp = idEsp.split('|')[2] || '';
-        if (pvRestantePorCuota.has(idCuotaEsp)) saldada = pvRestantePorCuota.get(idCuotaEsp) <= 0.009;
-        else {
-          const cr2 = await new sql.Request(tx).input('idCuota', sql.NVarChar(50), idCuotaEsp)
-            .query("SELECT TOP 1 c.MONTO_PROGRAMADO, ISNULL((SELECT SUM(p.IMPORTE) FROM dbo.PAGOS_PREVENTA p WHERE p.ID_CUOTA=c.ID_CUOTA AND p.ESTADO='ACTIVO'),0) AS PAGADO FROM dbo.CRONOGRAMA_PREVENTA c WHERE c.ID_CUOTA=@idCuota");
-          const r2 = cr2.recordset[0];
-          saldada = !!r2 && round2(toNum(r2.MONTO_PROGRAMADO) - toNum(r2.PAGADO)) <= 0.009;
-        }
+      if (!plan.length && idEsp) plan = [idEsp.startsWith('PV|') ? idEsp : 'DEU|' + idEsp];
+      let saldada = true;
+      if (!plan.length) {
+        saldada = detalleCobro.length > 0 && detalleCobro.every(d => d.saldoRestante <= 0.009);
       } else {
-        saldada = detalleCobro.length > 0 && (idEsp ? detalleCobro.some(d => String(d.idDeuda) === idEsp && d.saldoRestante <= 0.009) : detalleCobro.every(d => d.saldoRestante <= 0.009));
+        for (const lk of plan) {
+          if (lk.startsWith('PV|')) {
+            const idCuotaEsp = lk.split('|')[2] || '';
+            let rest = pvRestantePorCuota.has(idCuotaEsp) ? pvRestantePorCuota.get(idCuotaEsp) : null;
+            if (rest == null) {
+              const cr2 = await new sql.Request(tx).input('idCuota', sql.NVarChar(50), idCuotaEsp)
+                .query("SELECT TOP 1 c.MONTO_PROGRAMADO, ISNULL((SELECT SUM(p.IMPORTE) FROM dbo.PAGOS_PREVENTA p WHERE p.ID_CUOTA=c.ID_CUOTA AND p.ESTADO='ACTIVO'),0) AS PAGADO FROM dbo.CRONOGRAMA_PREVENTA c WHERE c.ID_CUOTA=@idCuota");
+              const r2 = cr2.recordset[0];
+              rest = r2 ? round2(toNum(r2.MONTO_PROGRAMADO) - toNum(r2.PAGADO)) : 0;
+            }
+            if (rest > 0.009) { saldada = false; break; }
+          } else {
+            const idD = lk.replace(/^DEU\|/, '');
+            const det = detalleCobro.find(d => String(d.idDeuda) === idD);
+            let rest = det ? det.saldoRestante : null;
+            if (rest == null) {
+              const r2 = (await new sql.Request(tx).input('id', sql.NVarChar(100), idD).query('SELECT TOP 1 SALDO_PENDIENTE FROM dbo.DEUDAS WHERE ID_DEUDA=@id')).recordset[0];
+              rest = r2 ? round2(toNum(r2.SALDO_PENDIENTE)) : 0;
+            }
+            if (rest > 0.009) { saldada = false; break; }
+          }
+        }
       }
       estadoEntrega = saldada ? 'PAGADO' : 'SOLO_COBRO';
     }

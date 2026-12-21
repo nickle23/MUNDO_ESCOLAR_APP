@@ -61,6 +61,7 @@ function mapEntrega(r) {
     detalleCobroDeuda: r.DETALLE_COBRO_DEUDA || '',
     estadoEntrega: String(r.ESTADO_ENTREGA || 'PENDIENTE').toUpperCase(),
     esSoloCobro: !!r.ES_SOLO_COBRO, idDeudaCobro: String(r.ID_DEUDA_COBRO || ''),
+    idsCobro: (() => { try { const a = JSON.parse(r.IDS_COBRO || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } })(),
     idDeudaGenerada: String(r.ID_DEUDA_GENERADA || ''),
     ultimaEdicion: r.ULTIMA_EDICION,
     editadoPor: r.EDITADO_POR || '',

@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v225";
+  const APP_VERSION = "v226";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -1012,7 +1012,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     list.innerHTML = prevs.map(pv => `<div class="muted small" style="margin:6px 0 2px"><strong>${esc(pv.codigo || "PRE VENTAS")}</strong> · ${esc(pv.nombre || "")} — saldo ${money(pv.total)}</div>` + pv.cuotas.map(c => `
       <div class="debt-row">
         <div class="row1"><strong>Cuota #${esc(c.numCuota)}</strong><span class="badge st-CREDITO" id="cdpv-badge-${esc(c.idCuota)}">Saldo: ${money(c.saldo)}</span></div>
-        <div class="row2">Vence: ${esc(fmtFechaCorta(c.fechaVencimiento) || "-")}${c.vencida ? ` · <strong>VENCIDA</strong>` : ""} · Programado: ${money(c.montoProgramado)} · Abonado: ${money(c.pagado)}</div>
+        <div class="row2">Vence: ${esc(fmtFechaCorta(c.fechaVencimiento) || "-")}${c.vencida ? ` · <strong>VENCIDA</strong>` : ""} · Programado: ${money(c.montoProgramado)} · Abonado: ${money(c.pagado)}${(Array.isArray(state.current?.idsCobro) ? state.current.idsCobro.map(String) : []).includes(`PV|${pv.idPreventa}|${c.idCuota}`) ? ` · <span class="badge st-PENDIENTE">En ruta</span>` : ""}</div>
         <div class="debt-pay">
           <label class="check"><input type="checkbox" class="cdpv-sel" data-id="${esc(c.idCuota)}" data-pv="${esc(pv.idPreventa)}" ${disabled ? "disabled" : ""} /> Abonar</label>
           <input type="number" step="0.01" min="0" max="${esc(c.saldo)}" class="cdpv-monto" data-id="${esc(c.idCuota)}" data-pv="${esc(pv.idPreventa)}" data-max="${esc(c.saldo)}" placeholder="Monto" ${disabled ? "disabled" : ""} />
@@ -1083,6 +1083,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
 
   function renderDebts(data) {
     const items = (data && data.items || []).filter(d => Number(d.saldoPendiente || 0) > 0);
+    const planCobro = Array.isArray(state.current?.idsCobro) ? state.current.idsCobro.map(String) : [];
     const isDebtMode = state.returnTo === "deudores";
     const routeReadOnly = isViewingHistory() && !isDebtMode;
     const canDebt = (isDebtMode ? !!state.puedeCobrarDeudas : puedeCobrarEnRuta()) && !routeReadOnly;
@@ -1129,7 +1130,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     qs("#cobro-deudas-list").innerHTML = items.map(d => `
       <div class="debt-row" data-deuda="${esc(d.idDeuda)}">
         <div class="row1"><strong>Deuda ${esc(d.idDeuda)}</strong><span class="badge st-CREDITO" id="cd-badge-${esc(d.idDeuda)}">Saldo: ${money(d.saldoPendiente)}</span></div>
-        <div class="row2">Vence: ${esc(fmtFechaCorta(d.fechaVencimiento) || "-")}${d.vendedorNombre ? ` · Vendedor: <strong>${esc(d.vendedorNombre)}</strong>` : ""}</div>
+        <div class="row2">Vence: ${esc(fmtFechaCorta(d.fechaVencimiento) || "-")}${d.vendedorNombre ? ` · Vendedor: <strong>${esc(d.vendedorNombre)}</strong>` : ""}${planCobro.includes("DEU|" + d.idDeuda) ? ` · <span class="badge st-PENDIENTE">En ruta</span>` : ""}</div>
         <div class="debt-pay">
           <label class="check"><input type="checkbox" class="cd-sel" data-id="${esc(d.idDeuda)}" ${disabled ? "disabled" : ""} /> Abonar</label>
           <input type="number" step="0.01" min="0" max="${esc(d.saldoPendiente)}" class="cd-monto" data-id="${esc(d.idDeuda)}" data-max="${esc(d.saldoPendiente)}" placeholder="Monto" ${disabled ? "disabled" : ""} />
@@ -1768,7 +1769,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       cliente: row.querySelector(".ar-cliente")?.value || "", idCliente: row.dataset.clientId || row.querySelector(".ar-idcliente")?.value || "",
       direccion: row.querySelector(".ar-dir")?.value || "", zona: row.querySelector(".ar-zona")?.value || "", vend: row.querySelector(".ar-vend")?.value || "",
       observacion: row.querySelector(".ar-obs")?.value || "", baseBultos: row.querySelector(".ar-base-bultos")?.value ?? "", baseMonto: row.querySelector(".ar-base-monto")?.value ?? "",
-      esSoloCobro: row.dataset.soloCobro === "1", idDeudaCobro: row.querySelector(".ar-iddeuda")?.value || "",
+      esSoloCobro: row.dataset.soloCobro === "1", cobrosSeleccion: [...row.querySelectorAll(".ar-cobro-chk:checked")].map(x => x.value),
       deudaMomento: row.querySelector(".ar-deuda-momento")?.checked ? { monto: row.querySelector(".ar-deuda-monto")?.value || "", concepto: row.querySelector(".ar-deuda-concepto")?.value || "" } : null,
       agregados: qsa(".ar-ag-row", row).map(ar => ({ desc: ar.querySelector(".ar-ag-desc")?.value || "", bultos: ar.querySelector(".ar-ag-b")?.value ?? "", monto: ar.querySelector(".ar-ag-m")?.value ?? "" }))
     }));
@@ -2125,6 +2126,27 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     empleado: { pane: "#form-pane-empleado", title: "Nuevo empleado", sub: "Registra al empleado con su jornada y horario programado.", focus: "#adm-e-nombre" },
     ruta: { pane: "#form-pane-ruta", title: "Nueva ruta", sub: "Completa la cabecera y agrega los pedidos. Al crear, la ruta aparecerá en Resumen.", focus: "#adm-r-usuario" },
   };
+  // ===== Aviso de datos sin guardar: cualquier modal de registro marca su "suciedad" con input/change =====
+  const _modalesSucios = new Set();
+  ["input", "change"].forEach(evName => document.addEventListener(evName, (ev) => {
+    const m = ev.target?.closest?.(".modal");
+    if (m && m.id && m.id !== "descartar-modal") _modalesSucios.add(m.id);
+  }, true));
+  let _descartarResolve = null;
+  function confirmarDescarte(titulo, texto) {
+    const m = qs("#descartar-modal");
+    if (!m) return Promise.resolve(window.confirm((titulo || "¿Descartar lo que llenaste?") + "\n\n" + (texto || "")));
+    const t = qs("#descartar-modal-title"); if (t) t.textContent = titulo || "¿Descartar lo que llenaste?";
+    const p = qs("#descartar-modal-text"); if (p) p.textContent = texto || "Si cierras ahora, perderás lo que escribiste. Puedes seguir editando o descartar los cambios.";
+    showLayer("descartar-modal");
+    setTimeout(() => qs("#btn-descartar-ok")?.focus({ preventScroll: true }), 80);
+    return new Promise(res => { _descartarResolve = res; });
+  }
+  function cerrarDescarte(res) {
+    hideLayer("descartar-modal");
+    if (_descartarResolve) { const r = _descartarResolve; _descartarResolve = null; r(!!res); }
+  }
+
   function openFormModal(type, opts = {}) {
     const cfg = FORM_PANES[type]; if (!cfg) return;
     // Abrir de nuevo ESTE panel descarta su version minimizada; otro panel minimizado (p. ej. la ruta) se conserva
@@ -2135,6 +2157,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     const t = qs("#form-modal-title"); if (t) t.textContent = opts.title || cfg.title;
     const s = qs("#form-modal-sub"); if (s) s.textContent = opts.subtitle !== undefined ? opts.subtitle : cfg.sub;
     clearFormMsg();
+    _modalesSucios.delete("form-modal");
     showLayer("form-modal");
     const body = qs("#form-modal-body"); if (body) body.scrollTop = 0;
     setTimeout(() => {
@@ -2142,7 +2165,17 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       if (el) { try { el.focus({ preventScroll: true }); } catch { try { el.focus(); } catch {} } }
     }, 80);
   }
-  function closeFormModal() { hideLayer("form-modal"); }
+  // Cierra el formulario; si hay datos escritos y no se fuerza (p. ej. tras guardar), primero pregunta
+  async function closeFormModal(opts = {}) {
+    const forzar = opts === true || opts?.force === true;
+    if (!forzar && _modalesSucios.has("form-modal")) {
+      const descartar = await confirmarDescarte("¿Cerrar y perder lo que llenaste?", "Hay datos sin guardar en este formulario. Si cierras ahora se perderán. Puedes seguir editando o descartar los cambios.");
+      if (!descartar) return false;
+    }
+    _modalesSucios.delete("form-modal");
+    hideLayer("form-modal");
+    return true;
+  }
   function setFormMsg(text, kind = "msg") {
     const el = qs("#form-modal-msg");
     if (!el) return;
@@ -2181,14 +2214,22 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     ["#alta-c-nombre", "#alta-c-dni", "#alta-c-tel", "#alta-c-dir", "#alta-c-zona", "#alta-v-nombre", "#alta-v-dni", "#alta-v-tel", "#alta-u-nombre", "#alta-u-pin", "#alta-u-dni", "#alta-u-tel"].forEach(id => { const el = qs(id); if (el) el.value = ""; });
     Object.entries(cfg.pre || {}).forEach(([id, v]) => { const el = qs(id); if (el && v) el.value = v; });
     ["#alta-c-msg", "#alta-v-msg", "#alta-u-msg"].forEach(id => { const m = qs(id); if (m) { m.textContent = ""; m.className = "msg"; } });
+    _modalesSucios.delete(cfg.modal);
     showLayer(cfg.modal);
     setTimeout(() => { try { qs(cfg.focus)?.focus({ preventScroll: true }); } catch (e) {} }, 80);
     return new Promise(res => { _altaResolve = res; });
   }
-  function cerrarAltaRapida(res = null) {
-    if (_altaTipo) { const m = qs(`#alta-${_altaTipo}-modal`); if (m) hideLayer(m.id); }
+  async function cerrarAltaRapida(res = null) {
+    const idModal = _altaTipo ? `alta-${_altaTipo}-modal` : null;
+    // Al cerrar sin guardar (X, fondo, Esc) con datos escritos: primero avisa
+    if (idModal && res === null && _modalesSucios.has(idModal)) {
+      const descartar = await confirmarDescarte("¿Cerrar y perder lo que llenaste?", "Escribiste datos en este registro rápido. Si cierras ahora se perderán. Puedes seguir editando o descartar los cambios.");
+      if (!descartar) return false;
+    }
+    if (idModal) { const m = qs("#" + idModal); if (m) hideLayer(m.id); _modalesSucios.delete(idModal); }
     _altaTipo = "";
     if (_altaResolve) { const r = _altaResolve; _altaResolve = null; r(res); }
+    return true;
   }
 
   function openPinConfirm({ title = "Confirmar contraseña", text = "", sub = "Esta acción es definitiva.", okLabel = "Confirmar" } = {}) {
@@ -2256,6 +2297,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     finally { showLoading(false); }
   }
   function closeTopModal() {
+    if (isLayerOpen("descartar-modal")) return cerrarDescarte(false);
     if (isLayerOpen("pin-modal")) return closePinModal(null);
     if (isLayerOpen("cal-modal")) return closeCalModal();
     if (isLayerOpen("alta-cliente-modal") || isLayerOpen("alta-vendedor-modal") || isLayerOpen("alta-usuario-modal")) return cerrarAltaRapida(null);
@@ -2349,13 +2391,17 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
 
   // Etiqueta legible del enlace de cobro guardado en una entrega (PV|preventa|cuota -> "cuota PRE VENTAS ...")
   function etiquetaCobroEntrega(e) {
+    const lista = Array.isArray(e?.idsCobro) ? e.idsCobro.map(String).filter(Boolean) : [];
     const enc = String(e?.idDeudaCobro || "").trim();
-    if (!enc) return "deuda";
-    if (enc.startsWith("PV|")) {
-      const det = Array.isArray(e.detalleCobroDeuda) ? e.detalleCobroDeuda.find(x => x && x.tipo === "PREVENTA" && String(x.idCuota) === String(enc.split("|")[2] || "")) : null;
+    if (!lista.length && enc) lista.push(enc.startsWith("PV|") || enc.startsWith("DEU|") ? enc : "DEU|" + enc);
+    if (!lista.length) return "deuda";
+    if (lista.length > 1) return `${lista.length} deudas/cuotas`;
+    const unico = lista[0];
+    if (unico.startsWith("PV|")) {
+      const det = Array.isArray(e.detalleCobroDeuda) ? e.detalleCobroDeuda.find(x => x && x.tipo === "PREVENTA" && String(x.idCuota) === String(unico.split("|")[2] || "")) : null;
       return `cuota PRE VENTAS${det ? ` #${det.numCuota}` : ""}`;
     }
-    return enc;
+    return unico.replace(/^DEU\|/, "");
   }
 
   async function loadAdminRouteDetail(idRuta) {
@@ -2412,7 +2458,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
             <div><label>Cliente</label><div class="ar-search-wrap"><input id="adm-ne-cliente" placeholder="Escribe el nombre del cliente…" autocomplete="off"><div id="adm-ne-suggestions" class="ar-suggestions hidden"></div></div></div>
             <div><label>Dirección</label><input id="adm-ne-dir"></div>
             <div><label>Zona</label><input id="adm-ne-zona" placeholder="Zona / barrio"></div>
-            <div><label>Vendedor</label><div class="dni-field"><select id="adm-ne-vend"></select><button type="button" class="btn btn-light btn-small" id="adm-ne-vend-nuevo">+ Registrar vendedor</button></div></div>
+            <div class="span2-movil"><label>Vendedor</label><div class="dni-field"><select id="adm-ne-vend"></select><button type="button" class="btn btn-light btn-small" id="adm-ne-vend-nuevo">+ Registrar vendedor</button></div></div>
             <div><label>Observación</label><input id="adm-ne-obs" placeholder="Opcional (acotación por pedido)"></div>
             <div><label>Bultos original</label><input id="adm-ne-bb" type="number" step="0.01" min="0" placeholder="0"></div>
             <div><label>Monto original (S/)</label><input id="adm-ne-bm" type="number" step="0.01" min="0" placeholder="0.00"></div>
@@ -2476,7 +2522,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
                 <div><label>Observación</label><input id="adm-ie-obs-${rid}" value="${esc(e.observacion||"")}" /></div>
                 ${e.esSoloCobro ? "" : `<div><label>Bultos original</label><input id="adm-ie-bb-${rid}" type="number" step="0.01" min="0" value="${esc(baseB)}" /></div><div><label>Monto original S/</label><input id="adm-ie-bm-${rid}" type="number" step="0.01" min="0" value="${esc(baseM)}" /></div>`}
               </div>
-              ${e.esSoloCobro ? `<div class="msg muted mt">Cobro (solo cobro): sin productos ni monto de pedido. La visita es solo para cobrar la deuda${e.idDeudaCobro ? ` <strong>${esc(e.idDeudaCobro)}</strong>` : ""}; el cobro se registra al abrir el pedido.</div>` : `<div class="mt"><div class="detail-head" style="margin-bottom:6px"><label style="margin:0">Agregados</label><button class="btn-back" type="button" data-adm-ie-add-ag="${rid}">+ Agregado</button></div><div id="adm-ie-ag-${rid}" class="list"></div></div><div class="muted small mt" id="adm-ie-total-${rid}"></div>`}
+              ${e.esSoloCobro ? `<div class="msg muted mt">Cobro (solo cobro): sin productos ni monto de pedido. La visita es solo para cobrar <strong>${esc(etiquetaCobroEntrega(e))}</strong>; el cobro se registra al abrir el pedido.</div>` : `<div class="mt"><div class="detail-head" style="margin-bottom:6px"><label style="margin:0">Agregados</label><button class="btn-back" type="button" data-adm-ie-add-ag="${rid}">+ Agregado</button></div><div id="adm-ie-ag-${rid}" class="list"></div></div><div class="muted small mt" id="adm-ie-total-${rid}"></div>`}
               ${num(e.ajusteMonto) ? `<div class="muted small mt">Monto inicial: <strong>${money(roundMoney(num(e.montoCobrar) - num(e.ajusteMonto)))}</strong> · ${e.ajusteTipo === 'CORRECCION' ? 'Corrección de precio' : 'Descuento/reclamo'} ${num(e.ajusteMonto) > 0 ? '+' : '−'}${money(Math.abs(num(e.ajusteMonto)))}${e.ajusteMotivo ? ` — Motivo: ${esc(e.ajusteMotivo)}` : ""} · Monto final: <strong>${money(e.montoCobrar)}</strong></div>` : ""}
               <div class="item-actions mt"><button class="btn btn-primary btn-small" data-adm-ie-save="${rid}">Guardar pedido</button><button class="btn btn-light btn-small" data-adm-ie-cancel="${rid}">Cancelar</button></div>
               <div class="msg" id="adm-ie-msg-${rid}"></div>
@@ -3190,7 +3236,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       }
       if (msg) { msg.textContent = "Usuario guardado: " + res.idUsuario; msg.className = "msg ok"; }
       resetUsuarioForm();
-      closeFormModal();
+      closeFormModal({ force: true });
       toast("Usuario guardado");
       await loadAdminUsuarios({ silent:true });
     } catch (e) { if (msg) { msg.textContent = e.message||String(e); msg.className = "msg err"; } toast(e.message||String(e), 4000); }
@@ -3280,7 +3326,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       if (!res || !res.ok) throw new Error(res?.error || "No se pudo guardar vendedor.");
       if (msg) { msg.textContent = "Vendedor guardado: " + res.idVendedor; msg.className="msg ok"; }
       resetVendedorForm();
-      closeFormModal();
+      closeFormModal({ force: true });
       toast("Vendedor guardado");
       await loadAdminVendedores({ silent:true });
       await loadAdminClientes({ silent:true });
@@ -3734,7 +3780,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       if (!res || !res.ok) throw new Error(res?.error || "No se pudo guardar el empleado.");
       if (msg) { msg.textContent = "Empleado guardado: " + res.idEmpleado; msg.className = "msg ok"; }
       resetEmpleadoForm();
-      closeFormModal();
+      closeFormModal({ force: true });
       toast("Empleado guardado");
       await loadAsistencias({ silent: true });
     } catch (e) { if (msg) { msg.textContent = e.message || String(e); msg.className = "msg err"; } toast(e.message || String(e), 4000); }
@@ -3870,9 +3916,9 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   function openNewVendedorForm() { resetVendedorForm(); openFormModal("vendedor"); }
   function adminEntregaRowHasData(row) {
     if (!row) return false;
-    const values = [".ar-cliente", ".ar-idcliente", ".ar-dir", ".ar-zona", ".ar-obs", ".ar-base-monto", ".ar-base-bultos", ".ar-iddeuda", ".ar-deuda-monto", ".ar-deuda-concepto"]
+    const values = [".ar-cliente", ".ar-idcliente", ".ar-dir", ".ar-zona", ".ar-obs", ".ar-base-monto", ".ar-base-bultos", ".ar-deuda-monto", ".ar-deuda-concepto"]
       .map(sel => String(row.querySelector(sel)?.value || "").trim());
-    return values.some(Boolean) || !!row.querySelector(".ar-ag-row") || !!row.querySelector(".ar-deuda-momento")?.checked;
+    return values.some(Boolean) || !!row.querySelector(".ar-ag-row") || !!row.querySelector(".ar-cobro-chk:checked") || !!row.querySelector(".ar-deuda-momento")?.checked;
   }
   function pruneEmptyAdminEntregaRows() {
     const box = qs("#admin-ruta-entregas"); if (!box) return;
@@ -3952,7 +3998,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       }
       if (msg) { msg.textContent = "Cliente guardado: " + res.idCliente; msg.className = "msg ok"; }
       resetClienteForm();
-      closeFormModal();
+      closeFormModal({ force: true });
       toast("Cliente guardado");
       await loadAdminClientes({ silent:true });
     } catch (e) { if (msg) { msg.textContent = e.message||String(e); msg.className = "msg err"; } toast(e.message||String(e), 4000); }
@@ -4101,39 +4147,42 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     } catch (e) { /* sin datos: se muestra como sin deudas */ }
     return null;
   }
-  async function refreshRowDeudas(row, keepValue = "") {
+  async function refreshRowDeudas(row, keepValues = []) {
     if (!row || row.dataset.soloCobro !== "1") return;
-    const sel = row.querySelector(".ar-iddeuda"); if (!sel) return;
+    const list = row.querySelector(".ar-cobros-list"); if (!list) return;
     const info = row.querySelector(".ar-deuda-info");
-    const saldoEl = row.querySelector(".ar-deuda-saldo");
     const idCl = String(row.querySelector(".ar-idcliente")?.value || row.dataset.clientId || "").trim();
-    let prev = keepValue || sel.value || "";
-    if (prev && !String(prev).startsWith("DEU|") && !String(prev).startsWith("PV|")) prev = "DEU|" + prev; // compat: borradores antiguos con id suelto
+    const prevRaw = Array.isArray(keepValues) ? keepValues : (keepValues ? [String(keepValues)] : [...row.querySelectorAll(".ar-cobro-chk:checked")].map(x => x.value));
+    // Compatibilidad con borradores antiguos: un id suelto era una deuda de pedido
+    const prev = prevRaw.map(v => { const s = String(v || ""); return s && !s.startsWith("DEU|") && !s.startsWith("PV|") ? "DEU|" + s : s; }).filter(Boolean);
     if (!idCl) {
-      sel.innerHTML = '<option value="">Todas las deudas del cliente</option>';
-      sel.disabled = true;
-      if (saldoEl) saldoEl.value = "";
+      list.innerHTML = '<span class="muted small">Primero elige el cliente registrado.</span>';
       if (info) info.textContent = "Primero elige el cliente registrado para ver sus deudas.";
       return;
     }
-    sel.disabled = !!row.querySelector(".ar-deuda-momento")?.checked;
-    if (info) info.textContent = "Cargando deudas del cliente…";
+    list.innerHTML = '<span class="muted small">Cargando deudas y cuotas del cliente…</span>';
     const dv = await cargarDeudasVigentesCliente(idCl);
     if (String(row.querySelector(".ar-idcliente")?.value || row.dataset.clientId || "").trim() !== idCl) return;
     const pedidos = dv?.pedidos || [];
     const prevs = dv?.preventas || [];
-    let html = '<option value="">Todas las deudas del cliente</option>';
-    if (pedidos.length) html += `<optgroup label="Deudas de pedidos (rutas)">` + pedidos.map(d => `<option value="DEU|${esc(d.idDeuda)}">${esc(d.idDeuda)} · ${money(d.saldo)}${d.fechaVencimiento ? ` · vence ${esc(fmtFechaCorta(d.fechaVencimiento))}` : ""}</option>`).join("") + `</optgroup>`;
-    for (const pv of prevs) {
-      html += `<optgroup label="${esc(pv.codigo || "PRE VENTAS")} · ${esc(pv.nombre || "")}">` + pv.cuotas.map(c => `<option value="PV|${esc(pv.idPreventa)}|${esc(c.idCuota)}">Cuota #${esc(c.numCuota)} · ${money(c.saldo)}${c.fechaVencimiento ? ` · vence ${esc(fmtFechaCorta(c.fechaVencimiento))}` : ""}${c.vencida ? ` · VENCIDA` : ""}</option>`).join("") + `</optgroup>`;
-    }
-    sel.innerHTML = html;
-    if (prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
-    const tot = roundMoney(num(dv?.totalPedidos) + num(dv?.totalPreventa));
-    if (saldoEl) saldoEl.value = money(tot);
-    if (info) info.textContent = !!row.querySelector(".ar-deuda-momento")?.checked
-      ? "Al crear la ruta se registrará esta deuda a nombre del cliente y el cobro quedará enlazado a ella."
-      : (tot > 0 ? `Deuda total: ${money(tot)} (pedidos ${money(dv.totalPedidos)} · PRE VENTAS ${money(dv.totalPreventa)}). Elige una deuda/cuota específica o deja "Todas" y en la visita se cobrará lo que el cliente pague.` : "Este cliente no tiene deudas vigentes (ni de pedidos ni de PRE VENTAS). Si vas a cobrar una deuda recordada, marca la opción de abajo.");
+    let html = "";
+    if (pedidos.length) html += `<div class="muted small" style="margin:4px 0 2px"><strong>Deudas de pedidos</strong></div>` + pedidos.map(d => `
+      <label class="check check-field ar-cobro-item"><input type="checkbox" class="ar-cobro-chk" value="DEU|${esc(d.idDeuda)}" ${prev.includes("DEU|" + d.idDeuda) ? "checked" : ""} /> <span><strong>${esc(d.idDeuda)}</strong> · ${money(d.saldo)}${d.fechaVencimiento ? ` · vence ${esc(fmtFechaCorta(d.fechaVencimiento))}` : ""}${d.idRutaOrigen ? ` · ${esc(d.idRutaOrigen)}` : ""}</span></label>`).join("");
+    for (const pv of prevs) html += `<div class="muted small" style="margin:6px 0 2px"><strong>${esc(pv.codigo || "PRE VENTAS")}</strong> · ${esc(pv.nombre || "")}</div>` + pv.cuotas.map(c => `
+      <label class="check check-field ar-cobro-item"><input type="checkbox" class="ar-cobro-chk" value="PV|${esc(pv.idPreventa)}|${esc(c.idCuota)}" ${prev.includes(`PV|${pv.idPreventa}|${c.idCuota}`) ? "checked" : ""} /> <span>Cuota #${esc(c.numCuota)} · ${money(c.saldo)}${c.fechaVencimiento ? ` · vence ${esc(fmtFechaCorta(c.fechaVencimiento))}` : ""}${c.vencida ? " · <strong>VENCIDA</strong>" : ""}</span></label>`).join("");
+    list.innerHTML = html || '<span class="muted small">Sin deudas vigentes ni cuotas por cobrar.</span>';
+    const disabled = !!row.querySelector(".ar-deuda-momento")?.checked;
+    const infoCobros = () => {
+      if (!info) return;
+      if (disabled) { info.textContent = "Al crear la ruta se registrará esta deuda a nombre del cliente y el cobro quedará enlazado a ella."; return; }
+      const nSel = row.querySelectorAll(".ar-cobro-chk:checked").length;
+      const tot = roundMoney(num(dv?.totalPedidos) + num(dv?.totalPreventa));
+      info.textContent = nSel
+        ? `${nSel} deuda(s)/cuota(s) seleccionada(s) para esta visita. El repartidor podrá amortizar una parte o el total de cada una.`
+        : (tot > 0 ? `Deuda total: ${money(tot)} (pedidos ${money(dv.totalPedidos)} · PRE VENTAS ${money(dv.totalPreventa)}). Si no seleccionas ninguna, se cobrará lo que el cliente pague.` : "Este cliente no tiene deudas vigentes (ni de pedidos ni de PRE VENTAS). Si vas a cobrar una deuda recordada, marca la opción de abajo.");
+    };
+    row.querySelectorAll(".ar-cobro-chk").forEach(ch => { ch.disabled = disabled; ch.addEventListener("change", infoCobros); });
+    infoCobros();
   }
   function addAdminCobranzaRow(opts = {}) {
     const box = qs("#admin-ruta-entregas"); if (!box) return null;
@@ -4172,15 +4221,16 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         <div><label>ID Cliente (auto)</label><input class="ar-idcliente" placeholder="Se asigna automático" value="${esc(data.idCliente||"")}" readonly></div>
         <div><label>Dirección</label><input class="ar-dir" placeholder="Dirección" value="${esc(data.direccion||"")}"></div>
         <div><label>Zona</label><input class="ar-zona" placeholder="Zona" value="${esc(data.zona||"")}"></div>
-        <div><label>Vendedor</label><div class="dni-field"><select class="ar-vend">${getVendedorOptions(data.vend || data.vendedorNombre || '')}</select><button type="button" class="btn btn-light btn-small ar-vend-nuevo" title="Registrar un vendedor nuevo en su modalito">+ Registrar</button></div></div>
+        <div class="span2-movil"><label>Vendedor</label><div class="dni-field"><select class="ar-vend">${getVendedorOptions(data.vend || data.vendedorNombre || '')}</select><button type="button" class="btn btn-light btn-small ar-vend-nuevo" title="Registrar un vendedor nuevo en su modalito">+ Registrar</button></div></div>
         <div><label>Observación</label><input class="ar-obs" placeholder="Opcional (acotación del pedido)" value="${esc(data.observacion||"")}"></div>
         ${soloCobroRow ? "" : `<div><label>Bultos pedido original</label><input class="ar-base-bultos" type="number" step="0.01" min="0" placeholder="0" value="${esc(data.baseBultos ?? data.totB ?? "")}"></div><div><label>Monto original (S/)</label><input class="ar-base-monto" type="number" step="0.01" min="0" placeholder="0.00" value="${esc(data.baseMonto ?? data.montoCobrar ?? "")}"></div>`}
       </div>
       ${soloCobroRow ? `<div class="ar-cobranza-block mt">
-        <div class="grid2">
-          <div><label>Deuda a cobrar</label><select class="ar-iddeuda"><option value="">Todas las deudas del cliente</option></select></div>
-          <div><label>Saldo total del cliente</label><input class="ar-deuda-saldo" readonly placeholder="Elige un cliente"></div>
+        <div class="detail-head" style="margin-bottom:4px">
+          <label style="margin:0">Deudas / cuotas a cobrar en la visita</label>
+          <span class="item-actions" style="margin-top:0"><button type="button" class="btn-back ar-cobro-todas">Marcar todas</button><button type="button" class="btn-back ar-cobro-ninguna">Limpiar</button></span>
         </div>
+        <div class="ar-cobros-list list"><span class="muted small">Primero elige el cliente registrado.</span></div>
         <div class="muted small ar-deuda-info" style="margin-top:4px">Primero elige el cliente registrado para ver sus deudas.</div>
         <label class="check check-field mt"><input type="checkbox" class="ar-deuda-momento" ${data.deudaMomento ? "checked" : ""} /> <span>Es una <strong>deuda NO registrada</strong> (recordada en el momento)</span></label>
         <div class="ar-deuda-momento-fields grid2 mt ${data.deudaMomento ? "" : "hidden"}">
@@ -4253,7 +4303,10 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     if (soloCobroRow) {
       const momChk = row.querySelector(".ar-deuda-momento");
       momChk?.addEventListener("change", () => { row.querySelector(".ar-deuda-momento-fields")?.classList.toggle("hidden", !momChk.checked); refreshRowDeudas(row); });
-      refreshRowDeudas(row, data.idDeudaCobro || "");
+      row.querySelector(".ar-cobro-todas")?.addEventListener("click", () => { row.querySelectorAll(".ar-cobro-chk").forEach(ch => { if (!ch.disabled) ch.checked = true; }); row.querySelector(".ar-cobro-chk")?.dispatchEvent(new Event("change", { bubbles: true })); });
+      row.querySelector(".ar-cobro-ninguna")?.addEventListener("click", () => { row.querySelectorAll(".ar-cobro-chk").forEach(ch => { ch.checked = false; }); row.querySelector(".ar-cobro-chk")?.dispatchEvent(new Event("change", { bubbles: true })); });
+      const keep = Array.isArray(data.cobrosSeleccion) ? data.cobrosSeleccion : (data.idDeudaCobro ? [data.idDeudaCobro] : []);
+      refreshRowDeudas(row, keep);
     }
     recalc();
     box.appendChild(row);
@@ -4340,17 +4393,13 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
           const momentoF = !!r.querySelector(".ar-deuda-momento")?.checked;
           const montoMomF = roundMoney(num(r.querySelector(".ar-deuda-monto")?.value));
           const conceptoMomF = (r.querySelector(".ar-deuda-concepto")?.value || "").trim();
-          const valDeudaF = momentoF ? "" : (r.querySelector(".ar-iddeuda")?.value || "");
-          let idDeudaF = "", cobroPvF = null;
-          if (valDeudaF.startsWith("PV|")) { const ppF = valDeudaF.split("|"); cobroPvF = { idPreventa: ppF[1] || "", idCuota: ppF[2] || "" }; }
-          else if (valDeudaF.startsWith("DEU|")) idDeudaF = valDeudaF.slice(4);
-          else idDeudaF = valDeudaF;
-          if (momentoF && !(montoMomF > 0)) throw new Error(`Cobranza #${idxFila + 1} (${clienteF}): ingresa el monto de la deuda recordada (mayor que cero).`);
+          const cobrosSelF = momentoF ? [] : [...r.querySelectorAll(".ar-cobro-chk:checked")].map(x => x.value);
+          if (momentoF && !(montoMomF > 0)) throw new Error(`Cobro #${idxFila + 1} (${clienteF}): ingresa el monto de la deuda recordada (mayor que cero).`);
           return {
             cliente: clienteF, idCliente: idClienteF, direccion: direccionF, zona: zonaF, vend: vendF,
             baseBultos: 0, baseMonto: 0,
-            observacion: obsF || (momentoF ? `SOLO COBRO · Deuda del momento S/ ${montoMomF.toFixed(2)}${conceptoMomF ? ` · ${conceptoMomF}` : ""}` : cobroPvF ? `SOLO COBRO · Cuota PRE VENTAS` : (idDeudaF ? `SOLO COBRO · Deuda ${idDeudaF}` : "SOLO COBRO · Cobrar deudas del cliente")),
-            agregados: [], esSoloCobro: true, idDeudaCobro: idDeudaF, ...(cobroPvF ? { cobroPreventa: cobroPvF } : {}),
+            observacion: obsF || (momentoF ? `SOLO COBRO · Deuda del momento S/ ${montoMomF.toFixed(2)}${conceptoMomF ? ` · ${conceptoMomF}` : ""}` : (cobrosSelF.length ? `SOLO COBRO · ${cobrosSelF.length} deuda(s)/cuota(s)` : "SOLO COBRO · Cobrar deudas del cliente")),
+            agregados: [], esSoloCobro: true, cobrosSeleccion: cobrosSelF,
             ...(momentoF ? { deudaMomento: { monto: montoMomF, concepto: conceptoMomF } } : {})
           };
         }
@@ -4389,7 +4438,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       const nCobranzasRuta = entregas.filter(e => e.esSoloCobro).length;
       toast(`Ruta creada: ${res.idRuta} (${nPedidosRuta} pedido(s)${nCobranzasRuta ? ` · ${nCobranzasRuta} cobro(s)` : ""})`, 3200);
       clearAdminRutaForm();
-      closeFormModal();
+      closeFormModal({ force: true });
       await loadAdminSection("rutas");
       loadCalendar("adm", { force: true });
     } catch (e) { if (msg) { msg.textContent = e.message||String(e); msg.className = "msg err"; } }
@@ -5195,10 +5244,20 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const s = qs("#pv-modal-sub"); if (s) s.textContent = sub || "";
     const b = qs("#pv-modal-body"); if (b) b.innerHTML = `<div class="form-section"><div class="form-grid">${html}</div></div>`;
     const m = qs("#pv-modal-msg"); if (m) { m.textContent = ""; m.className = "msg"; }
+    _modalesSucios.delete("pv-modal");
     showLayer("pv-modal");
     setTimeout(() => { try { qs("#pv-modal-body input, #pv-modal-body select")?.focus({ preventScroll: true }); } catch (e) {} }, 80);
   }
-  function pvCerrarForm() { hideLayer("pv-modal"); state.pv.modal = null; }
+  async function pvCerrarForm(opts = {}) {
+    const forzar = opts === true || opts?.force === true;
+    if (!forzar && _modalesSucios.has("pv-modal")) {
+      const descartar = await confirmarDescarte("¿Cerrar y perder lo que llenaste?", "Hay datos sin guardar en este formulario de PRE VENTAS. Si cierras ahora se perderán. Puedes seguir editando o descartar los cambios.");
+      if (!descartar) return false;
+    }
+    _modalesSucios.delete("pv-modal");
+    hideLayer("pv-modal"); state.pv.modal = null;
+    return true;
+  }
   async function pvGuardarModal() {
     const fn = state.pv.modal?.saveFn; if (!fn) return;
     const msg = qs("#pv-modal-msg");
@@ -5206,7 +5265,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       showLoading(true);
       if (msg) { msg.textContent = ""; msg.className = "msg"; }
       await fn();
-      pvCerrarForm();
+      await pvCerrarForm({ force: true });
       await pvRefrescar();
     } catch (e) {
       if (msg) { msg.textContent = e.message || String(e); msg.className = "msg err"; }
@@ -6067,7 +6126,16 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
 
   // ===== Registrar deuda anterior (modal: admin busca cliente; repartidor desde Deudores, cliente fijo) =====
   let _dmClienteId = "";
-  function closeDeudaModal() { hideLayer("deuda-modal"); }
+  async function closeDeudaModal(opts = {}) {
+    const forzar = opts === true || opts?.force === true;
+    if (!forzar && _modalesSucios.has("deuda-modal")) {
+      const descartar = await confirmarDescarte("¿Cerrar y perder lo que llenaste?", "Hay datos sin guardar en el registro de deuda. Si cierras ahora se perderán. Puedes seguir editando o descartar los cambios.");
+      if (!descartar) return false;
+    }
+    _modalesSucios.delete("deuda-modal");
+    hideLayer("deuda-modal");
+    return true;
+  }
   async function openDeudaModal(opts = {}) {
     if (!qs("#deuda-modal")) return;
     _dmClienteId = String(opts.idCliente || "");
@@ -6099,6 +6167,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       if (inp) { inp.value = ""; inp.readOnly = false; }
       if (hid) hid.value = "";
     }
+    _modalesSucios.delete("deuda-modal");
     showLayer("deuda-modal");
     setTimeout(() => { (montoEl || inp)?.focus({ preventScroll: true }); }, 80);
     if (!_dmClienteId && state.isAdmin && (!adminClientesCache || !adminClientesCache.length)) { try { await loadAdminClientes({ silent: true }); } catch (e) {} }
@@ -6347,6 +6416,8 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     qs("#btn-login").addEventListener("click", handleLogin);
     qs("#pin").addEventListener("keydown", (e) => { if (e.key === "Enter") handleLogin(); });
     qs("#btn-logout").addEventListener("click", logout);
+    qsa("[data-descartar-cancel]").forEach(el => el.addEventListener("click", () => cerrarDescarte(false)));
+    qs("#btn-descartar-ok")?.addEventListener("click", () => cerrarDescarte(true));
     qsa("[data-modal-close]").forEach(el => el.addEventListener("click", closeModal));
     qsa("[data-form-close]").forEach(el => el.addEventListener("click", closeFormModal));
     // PRE VENTAS: lista, espacio de trabajo y modal de formularios
@@ -6547,9 +6618,9 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     qs("#adm-u-rol")?.addEventListener("change", aplicarRolSecciones);
     const adminSaveCli = qs("#btn-admin-save-cliente"); if (adminSaveCli) adminSaveCli.addEventListener("click", saveAdminCliente);
     const adminSaveVend = qs("#btn-admin-save-vendedor"); if (adminSaveVend) adminSaveVend.addEventListener("click", saveAdminVendedor);
-    const cancelCli = qs("#btn-admin-cancel-cliente"); if (cancelCli) cancelCli.addEventListener("click", () => { resetClienteForm(); closeFormModal(); });
-    const cancelUser = qs("#btn-admin-cancel-user"); if (cancelUser) cancelUser.addEventListener("click", () => { resetUsuarioForm(); closeFormModal(); });
-    const cancelVend = qs("#btn-admin-cancel-vendedor"); if (cancelVend) cancelVend.addEventListener("click", () => { resetVendedorForm(); closeFormModal(); });
+    const cancelCli = qs("#btn-admin-cancel-cliente"); if (cancelCli) cancelCli.addEventListener("click", async () => { if (!(await closeFormModal())) return; resetClienteForm(); });
+    const cancelUser = qs("#btn-admin-cancel-user"); if (cancelUser) cancelUser.addEventListener("click", async () => { if (!(await closeFormModal())) return; resetUsuarioForm(); });
+    const cancelVend = qs("#btn-admin-cancel-vendedor"); if (cancelVend) cancelVend.addEventListener("click", async () => { if (!(await closeFormModal())) return; resetVendedorForm(); });
     bindEnterToSave(qs("#form-pane-cliente"), "#btn-admin-save-cliente");
     bindEnterToSave(qs("#form-pane-usuario"), "#btn-admin-save-user");
     bindEnterToSave(qs("#form-pane-vendedor"), "#btn-admin-save-vendedor");
@@ -6558,7 +6629,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const adminReloadVend = qs("#btn-admin-reload-vendedores"); if (adminReloadVend) adminReloadVend.addEventListener("click", () => loadAdminVendedores());
     const btnNewEmpleado = qs("#btn-asist-new-empleado"); if (btnNewEmpleado) btnNewEmpleado.addEventListener("click", openNewEmpleadoForm);
     const adminSaveEmp = qs("#btn-admin-save-empleado"); if (adminSaveEmp) adminSaveEmp.addEventListener("click", saveAdminEmpleado);
-    const cancelEmp = qs("#btn-admin-cancel-empleado"); if (cancelEmp) cancelEmp.addEventListener("click", () => { resetEmpleadoForm(); closeFormModal(); });
+    const cancelEmp = qs("#btn-admin-cancel-empleado"); if (cancelEmp) cancelEmp.addEventListener("click", async () => { if (!(await closeFormModal())) return; resetEmpleadoForm(); });
     bindEnterToSave(qs("#form-pane-empleado"), "#btn-admin-save-empleado");
     const asistFecha = qs("#asist-fecha"); if (asistFecha) asistFecha.addEventListener("change", () => { openAsistDiaModal(); loadAsistReporte({ silent: true }).catch(() => {}); });
     const btnAsistAbrirDia = qs("#btn-asist-abrir-dia"); if (btnAsistAbrirDia) btnAsistAbrirDia.addEventListener("click", openAsistDiaModal);
@@ -6785,7 +6856,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         const res = await API.registrarDeudaManual({ pin: state.session.pin, idCliente: _dmClienteId, idVendedor: idVend, monto: montoDm, fechaOrigen: qs("#dm-fecha-origen")?.value || "", vencimiento: qs("#dm-fecha-vence")?.value || "", observacion: qs("#dm-obs")?.value || "", idRutaOrigen: state.route?.idRuta || "" });
         if (!res || !res.ok) throw new Error(res?.error || "No se pudo registrar la deuda.");
         toast("Deuda registrada: " + money(montoDm) + (res.vendedor ? ` · Vendedor: ${res.vendedor}` : ""));
-        closeDeudaModal();
+        await closeDeudaModal({ force: true });
         if (state.isAdmin) { await loadAdminDeudas({ silent: true }); loadAdminDashboard({ silent: true }); }
         else await loadDeudores();
       } catch (e) { if (msgDm) { msgDm.textContent = e.message || String(e); msgDm.className = "msg err"; } }

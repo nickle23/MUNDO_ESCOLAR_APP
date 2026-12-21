@@ -57,6 +57,19 @@ async function validarDeudaCobro(makeReq, idDeudaCobro, idCliente) {
   if (!r.recordset[0]) throw new Error('La deuda indicada para cobrar no existe, no pertenece al cliente o ya está saldada. Elige otra deuda o deja "Todas las deudas del cliente".');
 }
 
+// Enlaces de cobro de una entrega: array nuevo (cobrosSeleccion/idsCobro) o los campos antiguos de uno solo.
+// Formato normalizado: DEU|<idDeuda> o PV|<idPreventa>|<idCuota>
+function linksCobroIn(e) {
+  const arr = Array.isArray(e?.cobrosSeleccion) ? e.cobrosSeleccion : (Array.isArray(e?.idsCobro) ? e.idsCobro : null);
+  if (arr) return [...new Set(arr.map(v => cleanStr(v, 150)).filter(Boolean))];
+  const out = [];
+  const single = cleanStr(e?.idDeudaCobro, 120);
+  if (single) out.push(single.startsWith('DEU|') || single.startsWith('PV|') ? single : 'DEU|' + single);
+  const cp = e?.cobroPreventa;
+  if (cp && cp.idPreventa && cp.idCuota) out.push(`PV|${cleanStr(cp.idPreventa, 50)}|${cleanStr(cp.idCuota, 50)}`);
+  return [...new Set(out)];
+}
+
 // Enlace de cobro a una cuota PRE VENTAS: se guarda en ID_DEUDA_COBRO como PV|<idPreventa>|<idCuota>
 async function resolverCobroPreventa(makeReq, pool, user, pvLink, idCliente) {
   const idPreventa = cleanStr(pvLink?.idPreventa, 50), idCuota = cleanStr(pvLink?.idCuota, 50);
@@ -338,7 +351,7 @@ export async function adminRouteDetail(params) {
       cobroDeudaEfectivo: toNum(r.COBRO_DEUDA_EFECTIVO), cobroDeudaYape: toNum(r.COBRO_DEUDA_YAPE), cobroDeudaTransferencia: toNum(r.COBRO_DEUDA_TRANSFERENCIA),
       venceDeuda: toDateStr(r.VENCE_DEUDA), idDeudaGenerada: String(r.ID_DEUDA_GENERADA || ''),
       estadoEntrega: r.ESTADO_ENTREGA, observacion: r.OBSERVACION || '', vend,
-      esSoloCobro: !!r.ES_SOLO_COBRO, idDeudaCobro: String(r.ID_DEUDA_COBRO || ''), detalleCobroDeuda: (() => { try { const d = JSON.parse(r.DETALLE_COBRO_DEUDA || '[]'); return Array.isArray(d) ? d : []; } catch (e) { return []; } })(),
+      esSoloCobro: !!r.ES_SOLO_COBRO, idDeudaCobro: String(r.ID_DEUDA_COBRO || ''), idsCobro: (() => { try { const d = JSON.parse(r.IDS_COBRO || '[]'); return Array.isArray(d) ? d : []; } catch (e) { return []; } })(), detalleCobroDeuda: (() => { try { const d = JSON.parse(r.DETALLE_COBRO_DEUDA || '[]'); return Array.isArray(d) ? d : []; } catch (e) { return []; } })(),
       agregadosJson: r.AGREGADOS_JSON || null
     };
   });
@@ -954,7 +967,7 @@ export async function adminCreateRuta(params) {
     const ag = parseAgregados(e.agregados ?? e.AGREGADOS_JSON);
     const totals = calcAgregadosTotals(baseB, baseM, ag.items);
     const esSoloCobro = e.esSoloCobro === true || String(e.esSoloCobro) === '1' || String(e.esSoloCobro).toLowerCase() === 'true';
-    const idDeudaCobro = cleanStr(e.idDeudaCobro, 100) || null;
+    const linksIn = esSoloCobro ? linksCobroIn(e) : [];
     const totB = esSoloCobro ? 0 : totals.totalBultos;
     const monto = esSoloCobro ? 0 : totals.totalMonto;
     const vend = cleanStr(e.vend, 100);
@@ -962,13 +975,10 @@ export async function adminCreateRuta(params) {
     if (!clienteNombre) throw new Error(`Entrega #${i + 1}: falta cliente.`);
     if (monto < 0 || totB < 0) throw new Error(`Entrega #${i + 1} (${clienteNombre}): bultos/monto no pueden ser negativos.`);
     const dmIn = e.deudaMomento && typeof e.deudaMomento === 'object' ? e.deudaMomento : null;
-    const pvLinkIn = (e.cobroPreventa && typeof e.cobroPreventa === 'object') ? e.cobroPreventa : null;
     const montoMomento = (esSoloCobro && dmIn) ? round2(toNum(dmIn.monto)) : 0;
     if (dmIn && !esSoloCobro) throw new Error(`Entrega #${i + 1} (${clienteNombre}): la deuda del momento solo aplica en cobros de ruta.`);
     if (esSoloCobro && !cleanStr(e.idCliente, 50)) throw new Error(`Entrega #${i + 1} (${clienteNombre}): en un cobro de ruta elige un cliente registrado de la lista.`);
-    if (dmIn && esSoloCobro && idDeudaCobro) throw new Error(`Entrega #${i + 1} (${clienteNombre}): elige una deuda registrada o marca la deuda del momento, no ambas.`);
-    if (pvLinkIn && !esSoloCobro) throw new Error(`Entrega #${i + 1} (${clienteNombre}): la cuota PRE VENTAS solo aplica en cobros de ruta.`);
-    if (pvLinkIn && esSoloCobro && (idDeudaCobro || dmIn)) throw new Error(`Entrega #${i + 1} (${clienteNombre}): elige una deuda registrada, una cuota PRE VENTAS o la deuda del momento; no ambas.`);
+    if (dmIn && esSoloCobro && linksIn.length) throw new Error(`Entrega #${i + 1} (${clienteNombre}): elige deudas/cuotas registradas o marca la deuda del momento, no ambas.`);
     if (dmIn && esSoloCobro && !(montoMomento > 0)) throw new Error(`Entrega #${i + 1} (${clienteNombre}): ingresa el monto de la deuda recordada (mayor que cero).`);
 
     if (!idCliente) {
@@ -1008,12 +1018,27 @@ export async function adminCreateRuta(params) {
       }
     }
 
-    if (esSoloCobro && idDeudaCobro) await validarDeudaCobro(() => pool.request(), idDeudaCobro, idCliente);
-    const pvInfo = pvLinkIn ? await resolverCobroPreventa(() => pool.request(), pool, user, pvLinkIn, idCliente) : null;
+    // Validar cada deuda/cuota seleccionada (existe, es del cliente, sigue vigente) y normalizar su enlace
+    const linksValidos = [];
+    for (const l of linksIn) {
+      if (l.startsWith('PV|')) {
+        const partes = l.split('|');
+        const info = await resolverCobroPreventa(() => pool.request(), pool, user, { idPreventa: partes[1], idCuota: partes[2] }, idCliente);
+        linksValidos.push(info.encoded);
+      } else {
+        const idD = l.replace(/^DEU\|/, '');
+        await validarDeudaCobro(() => pool.request(), idD, idCliente);
+        linksValidos.push('DEU|' + idD);
+      }
+    }
+    const linksUnicos = [...new Set(linksValidos)];
+    const idDeudaCobro = linksUnicos[0] ? (linksUnicos[0].startsWith('DEU|') ? linksUnicos[0].slice(4) : linksUnicos[0]) : null;
     if (esSoloCobro && !dmIn) {
-      const soloKey = `${idCliente}|${pvInfo ? pvInfo.encoded : (idDeudaCobro || 'TODAS')}`;
-      if (soloKeysRuta.has(soloKey)) throw new Error(`Entrega #${i + 1} (${clienteNombre}): ya agregaste un cobro para este cliente${(idDeudaCobro || pvInfo) ? ' y esta deuda' : ' (todas sus deudas)'} en esta ruta.`);
-      soloKeysRuta.add(soloKey);
+      for (const lk of linksUnicos) {
+        const soloKey = `${idCliente}|${lk}`;
+        if (soloKeysRuta.has(soloKey)) throw new Error(`Entrega #${i + 1} (${clienteNombre}): ya agregaste un cobro para esta misma deuda/cuota de este cliente en esta ruta.`);
+        soloKeysRuta.add(soloKey);
+      }
     }
 
     prepared.push({
@@ -1021,8 +1046,8 @@ export async function adminCreateRuta(params) {
       rowNum: i + 1,
       direccion,
       zona: cleanStr(e.zona, 150),
-      clienteNombre, idCliente, totB, monto, vend, obs: pvInfo ? `${obs ? obs + ' · ' : ''}Cuota PRE VENTAS ${pvInfo.codigo} #${pvInfo.numCuota}` : obs,
-      esSoloCobro, idDeudaCobro: pvInfo ? pvInfo.encoded : idDeudaCobro,
+      clienteNombre, idCliente, totB, monto, vend, obs: linksUnicos.length > 1 ? `${obs ? obs + ' · ' : ''}Cobro de ${linksUnicos.length} deudas/cuotas` : obs,
+      esSoloCobro, idDeudaCobro, idsCobroJson: linksUnicos.length ? JSON.stringify(linksUnicos) : null,
       deudaMomentoMonto: montoMomento, deudaMomentoConcepto: cleanStr(dmIn?.concepto, 300),
       agregadosJson: esSoloCobro ? null : ((ag.items.length || ag.base) ? JSON.stringify({ base: { bultos: totals.baseBultos, monto: totals.baseMonto }, items: totals.items }) : null)
     });
@@ -1043,8 +1068,9 @@ export async function adminCreateRuta(params) {
 
     const hasZonaEnt = (await new sql.Request(tx).query("SELECT COL_LENGTH('dbo.ENTREGAS','ZONA') AS c")).recordset[0]?.c != null;
     const hasSoloEnt = (await new sql.Request(tx).query("SELECT COL_LENGTH('dbo.ENTREGAS','ES_SOLO_COBRO') AS c")).recordset[0]?.c != null;
-    const colsSolo = hasSoloEnt ? ',ES_SOLO_COBRO,ID_DEUDA_COBRO' : '';
-    const valsSolo = hasSoloEnt ? ',@esSolo,@idDeudaCobro' : '';
+    const hasIdsCobro = (await new sql.Request(tx).query("SELECT COL_LENGTH('dbo.ENTREGAS','IDS_COBRO') AS c")).recordset[0]?.c != null;
+    const colsSolo = (hasSoloEnt ? ',ES_SOLO_COBRO,ID_DEUDA_COBRO' : '') + (hasIdsCobro ? ',IDS_COBRO' : '');
+    const valsSolo = (hasSoloEnt ? ',@esSolo,@idDeudaCobro' : '') + (hasIdsCobro ? ',@idsCobro' : '');
     const clientesSaldoRuta = new Set();
     for (const e of prepared) {
       if (e.esSoloCobro && e.deudaMomentoMonto > 0) {
@@ -1074,6 +1100,7 @@ export async function adminCreateRuta(params) {
         .input('estado', sql.NVarChar(30), e.esSoloCobro ? 'SOLO_COBRO' : 'PENDIENTE')
         .input('agregados', sql.NVarChar(sql.MAX), e.agregadosJson);
       if (hasSoloEnt) er.input('esSolo', sql.Bit, e.esSoloCobro ? 1 : 0).input('idDeudaCobro', sql.NVarChar(100), e.idDeudaCobro || null);
+      if (hasIdsCobro) er.input('idsCobro', sql.NVarChar(sql.MAX), e.idsCobroJson || null);
       await er.query(hasZonaEnt
         ? `INSERT INTO dbo.ENTREGAS (ID_ENTREGA,ID_RUTA,ROW_NUM,DIRECCION,ZONA,CLIENTE,ID_CLIENTE,TOT_B,TOT_MONT,MONTO_COBRAR,VEND,OBSERVACION,AGREGADOS_JSON,ESTADO_ENTREGA${colsSolo})
            VALUES (@idEntrega,@idRuta,@rowNum,@direccion,@zona,@cliente,@idCliente,@totB,@totMont,@montoCobrar,@vend,@obs,@agregados,@estado${valsSolo})`
@@ -1176,7 +1203,7 @@ export async function adminAddEntrega(params) {
   const ag = parseAgregados(e.agregados ?? e.AGREGADOS_JSON);
   const totals = calcAgregadosTotals(baseB, baseM, ag.items);
   const esSoloCobro = e.esSoloCobro === true || String(e.esSoloCobro) === '1' || String(e.esSoloCobro).toLowerCase() === 'true';
-  const idDeudaCobro = cleanStr(e.idDeudaCobro, 100) || null;
+  const linksIn = esSoloCobro ? linksCobroIn(e) : [];
   const totB = esSoloCobro ? 0 : totals.totalBultos;
   const monto = esSoloCobro ? 0 : totals.totalMonto;
   const vend = cleanStr(e.vend, 100);
@@ -1214,18 +1241,29 @@ export async function adminAddEntrega(params) {
   }
 
   if (esSoloCobro && !cleanStr(e.idCliente, 50)) throw new Error('En un cobro de ruta elige un cliente registrado de la lista.');
-  if (esSoloCobro && idDeudaCobro) await validarDeudaCobro(() => pool.request(), idDeudaCobro, idCliente);
-  const pvLinkInAdd = (e.cobroPreventa && typeof e.cobroPreventa === 'object') ? e.cobroPreventa : null;
-  if (pvLinkInAdd && !esSoloCobro) throw new Error('La cuota PRE VENTAS solo aplica en cobros de ruta.');
-  if (pvLinkInAdd && idDeudaCobro) throw new Error('Elige una deuda registrada, una cuota PRE VENTAS o la deuda del momento; no ambas.');
-  const pvInfoAdd = pvLinkInAdd ? await resolverCobroPreventa(() => pool.request(), pool, user, pvLinkInAdd, idCliente) : null;
-  const linkCobroAdd = pvInfoAdd ? pvInfoAdd.encoded : idDeudaCobro;
-  if (esSoloCobro && linkCobroAdd) {
+  const linksValidosAdd = [];
+  for (const l of linksIn) {
+    if (l.startsWith('PV|')) {
+      const partes = l.split('|');
+      const info = await resolverCobroPreventa(() => pool.request(), pool, user, { idPreventa: partes[1], idCuota: partes[2] }, idCliente);
+      linksValidosAdd.push(info.encoded);
+    } else {
+      const idD = l.replace(/^DEU\|/, '');
+      await validarDeudaCobro(() => pool.request(), idD, idCliente);
+      linksValidosAdd.push('DEU|' + idD);
+    }
+  }
+  const linksUnicosAdd = [...new Set(linksValidosAdd)];
+  const idDeudaCobro = linksUnicosAdd[0] ? (linksUnicosAdd[0].startsWith('DEU|') ? linksUnicosAdd[0].slice(4) : linksUnicosAdd[0]) : null;
+  if (esSoloCobro && linksUnicosAdd.length) {
     const hasSoloDup = (await pool.request().query("SELECT COL_LENGTH('dbo.ENTREGAS','ES_SOLO_COBRO') AS c")).recordset[0]?.c != null;
+    const hasIdsDup = (await pool.request().query("SELECT COL_LENGTH('dbo.ENTREGAS','IDS_COBRO') AS c")).recordset[0]?.c != null;
     if (hasSoloDup) {
-      const dupC = await pool.request().input('idRuta', sql.NVarChar(100), idRuta).input('idCliente', sql.NVarChar(50), idCliente).input('idDeudaCobro', sql.NVarChar(100), linkCobroAdd)
-        .query("SELECT TOP 1 ID_ENTREGA FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta AND ISNULL(ES_SOLO_COBRO,0)=1 AND ID_CLIENTE=@idCliente AND ISNULL(ID_DEUDA_COBRO,'')=@idDeudaCobro");
-      if (dupC.recordset[0]) throw new Error('Esta ruta ya tiene un cobro para cobrar esa misma deuda de este cliente.');
+      for (const lk of linksUnicosAdd) {
+        const dupC = await pool.request().input('idRuta', sql.NVarChar(100), idRuta).input('idCliente', sql.NVarChar(50), idCliente).input('lk', sql.NVarChar(150), lk)
+          .query(`SELECT TOP 1 ID_ENTREGA FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta AND ISNULL(ES_SOLO_COBRO,0)=1 AND ID_CLIENTE=@idCliente AND (ISNULL(ID_DEUDA_COBRO,'')=@lk${hasIdsDup ? " OR EXISTS (SELECT 1 FROM OPENJSON(ISNULL(IDS_COBRO,'[]')) j WHERE j.value=@lk)" : ""})`);
+        if (dupC.recordset[0]) throw new Error('Esta ruta ya tiene un cobro para cobrar esa misma deuda/cuota de este cliente.');
+      }
     }
   }
 
@@ -1243,10 +1281,10 @@ export async function adminAddEntrega(params) {
   const montoMomento = dmIn ? round2(toNum(dmIn.monto)) : 0;
   let idDeudaMomento = null;
   let obsFinal = obs;
-  if (pvInfoAdd) obsFinal = (obsFinal ? obsFinal + ' · ' : '') + `Cuota PRE VENTAS ${pvInfoAdd.codigo} #${pvInfoAdd.numCuota}`;
+  if (linksUnicosAdd.length > 1) obsFinal = (obsFinal ? obsFinal + ' · ' : '') + `Cobro de ${linksUnicosAdd.length} deudas/cuotas`;
   if (dmIn && (montoMomento > 0 || dmIn.monto !== undefined)) {
     if (!esSoloCobro) throw new Error('La deuda del momento solo aplica en pedidos solo cobro.');
-    if (idDeudaCobro || pvInfoAdd) throw new Error('Elige una deuda registrada, una cuota PRE VENTAS o la deuda del momento; no ambas.');
+    if (linksUnicosAdd.length) throw new Error('Elige deudas/cuotas registradas o marca la deuda del momento, no ambas.');
     if (!(montoMomento > 0)) throw new Error('Ingresa el monto de la deuda recordada (mayor que cero).');
     if (!idCliente) throw new Error('Selecciona primero el cliente para registrar la deuda del momento.');
     if (!idDeudaCobro) {
@@ -1267,9 +1305,11 @@ export async function adminAddEntrega(params) {
       obsFinal = (obs ? obs + ' · ' : '') + `Deuda del momento ${idDeudaMomento} S/ ${montoMomento.toFixed(2)}`;
     }
   }
-  const idDeudaCobroFinal = idDeudaCobro || (pvInfoAdd ? pvInfoAdd.encoded : null) || idDeudaMomento;
+  const idDeudaCobroFinal = idDeudaCobro || idDeudaMomento;
+  const idsCobroJsonAdd = linksUnicosAdd.length ? JSON.stringify(linksUnicosAdd) : null;
   const hasZonaEnt = (await pool.request().query("SELECT COL_LENGTH('dbo.ENTREGAS','ZONA') AS c")).recordset[0]?.c != null;
   const hasSoloEnt = (await pool.request().query("SELECT COL_LENGTH('dbo.ENTREGAS','ES_SOLO_COBRO') AS c")).recordset[0]?.c != null;
+  const hasIdsCobroAdd = (await pool.request().query("SELECT COL_LENGTH('dbo.ENTREGAS','IDS_COBRO') AS c")).recordset[0]?.c != null;
   const rq = pool.request()
     .input('idEntrega', sql.NVarChar(100), idEntrega)
     .input('idRuta', sql.NVarChar(100), idRuta)
@@ -1286,8 +1326,9 @@ export async function adminAddEntrega(params) {
     .input('estado', sql.NVarChar(30), esSoloCobro ? 'SOLO_COBRO' : 'PENDIENTE')
     .input('agregados', sql.NVarChar(sql.MAX), agregadosJson);
   if (hasSoloEnt) rq.input('esSolo', sql.Bit, esSoloCobro ? 1 : 0).input('idDeudaCobro', sql.NVarChar(100), idDeudaCobroFinal);
-  const colsSoloAdd = hasSoloEnt ? ',ES_SOLO_COBRO,ID_DEUDA_COBRO' : '';
-  const valsSoloAdd = hasSoloEnt ? ',@esSolo,@idDeudaCobro' : '';
+  if (hasIdsCobroAdd) rq.input('idsCobro', sql.NVarChar(sql.MAX), idsCobroJsonAdd);
+  const colsSoloAdd = (hasSoloEnt ? ',ES_SOLO_COBRO,ID_DEUDA_COBRO' : '') + (hasIdsCobroAdd ? ',IDS_COBRO' : '');
+  const valsSoloAdd = (hasSoloEnt ? ',@esSolo,@idDeudaCobro' : '') + (hasIdsCobroAdd ? ',@idsCobro' : '');
   await rq.query(hasZonaEnt
     ? `INSERT INTO dbo.ENTREGAS (ID_ENTREGA,ID_RUTA,ROW_NUM,DIRECCION,ZONA,CLIENTE,ID_CLIENTE,TOT_B,TOT_MONT,MONTO_COBRAR,VEND,OBSERVACION,AGREGADOS_JSON,ESTADO_ENTREGA${colsSoloAdd})
        VALUES (@idEntrega,@idRuta,@rowNum,@direccion,@zona,@cliente,@idCliente,@totB,@totMont,@montoCobrar,@vend,@obs,@agregados,@estado${valsSoloAdd})`
