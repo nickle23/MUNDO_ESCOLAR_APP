@@ -874,6 +874,18 @@
         <div class="grid2">
           <div><label>Cliente *</label><div class="ar-search-wrap"><input id="dm-cliente" placeholder="Escribe el nombre del cliente…" autocomplete="off"><div id="dm-suggestions" class="ar-suggestions hidden"></div></div></div>
           <div><label>ID Cliente</label><input id="dm-idcliente" readonly placeholder="Se asigna al elegir"></div>
+          <div id="dm-nuevo-wrap" class="hidden" style="grid-column:1/-1">
+            <button class="btn btn-light btn-small" id="dm-nuevo-toggle" type="button">+ Registrar cliente nuevo aquí</button>
+            <div id="dm-nuevo" class="hidden mt" style="border:1px solid var(--border);border-radius:var(--radius);padding:10px">
+              <div class="form-grid">
+                <div class="span2"><label for="dm-nc-nombre">Nombre completo *</label><input id="dm-nc-nombre" placeholder="Ej: María Fernández" /></div>
+                <div><label for="dm-nc-dni">DNI *</label><div class="dni-field"><input id="dm-nc-dni" inputmode="numeric" maxlength="8" placeholder="8 dígitos" /><button class="btn btn-light btn-small" type="button" data-dni-cero="dm-nc-dni">Sin DNI</button></div></div>
+                <div><label for="dm-nc-tel">Teléfono</label><input id="dm-nc-tel" placeholder="Opcional" /></div>
+                <div class="span2"><label for="dm-nc-dir">Dirección</label><input id="dm-nc-dir" placeholder="Opcional" /></div>
+                <div><label for="dm-nc-zona">Zona / barrio</label><input id="dm-nc-zona" placeholder="Opcional" /></div>
+              </div>
+            </div>
+          </div>
           <div><label>Monto de la deuda (S/) *</label><input id="dm-monto" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0.00"></div>
           <div><label>Observación</label><input id="dm-obs" placeholder="Opcional (ej.: saldo anterior en papel)"></div>
           <div><label>Fecha de origen</label><input id="dm-fecha-origen" type="date"></div>
