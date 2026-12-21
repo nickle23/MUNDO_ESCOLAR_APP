@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v220";
+  const APP_VERSION = "v221";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -5449,7 +5449,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   async function pvFormDespacho() {
     const r = await API.preventaCreditos({ pin: state.session.pin, idPreventa: state.pv.id });
     const creds = (r?.creditos || []).filter(c => c.estado !== "ANULADO" && c.saldoDespacho > 0.009);
-    const html = `<div class="span2"><label>Crédito (cliente · marca) *</label><select id="pv-f-credito"><option value="">Selecciona…</option>${creds.map(c => `<option value="${esc(c.idCredito)}" data-aprobado="${c.montoAprobado}" data-despachado="${c.despachado}" data-saldo="${c.saldoDespacho}">${esc(c.clienteNombre)} · ${esc(c.marca)} · aprobado ${money(c.montoAprobado)} · por despachar ${money(c.saldoDespacho)}</option>`).join("")}</select>${creds.length ? "" : '<div class="muted small mt">No hay créditos con saldo por despachar. Registra el crédito por marca primero.</div>'}</div>
+    const html = `<div class="span2"><label>Crédito (cliente · marca) *</label><select id="pv-f-credito"><option value="">Selecciona…</option>${creds.map(c => `<option value="${esc(c.idCredito)}" data-cliente="${esc(c.idCliente || "")}" data-aprobado="${c.montoAprobado}" data-despachado="${c.despachado}" data-saldo="${c.saldoDespacho}">${esc(c.clienteNombre)} · ${esc(c.marca)} · aprobado ${money(c.montoAprobado)} · por despachar ${money(c.saldoDespacho)}</option>`).join("")}</select>${creds.length ? "" : '<div class="muted small mt">No hay créditos con saldo por despachar. Registra el crédito por marca primero.</div>'}</div>
       <div><label>Fecha *</label><input id="pv-f-fecha" type="date" value="${todayISO()}"></div>
       <div><label>Monto (S/) *</label><input id="pv-f-monto" type="number" step="0.01" min="0.01" inputmode="decimal"></div>
       <div class="span-full"><label>Observación</label><input id="pv-f-obs" placeholder="Ej: guía 001-235, 3 cajas"></div>
@@ -5473,16 +5473,23 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     qs("#pv-f-credito")?.addEventListener("change", hintDesp);
     qs("#pv-f-monto")?.addEventListener("input", hintDesp);
     hintDesp();
-    // Muestra a qué despacho (número por fecha) se sumará este registro
+    // Muestra a qué despacho (grupo por fecha del cliente) se sumará este registro
     const hintGrupo = () => {
       const f = qs("#pv-f-fecha")?.value || "";
       const box = qs("#pv-desp-grupo-hint"); if (!box) return;
-      const des = state.pv.raw?.despachos || [];
+      const selCr = qs("#pv-f-credito")?.selectedOptions?.[0];
+      const idCli = selCr?.getAttribute("data-cliente") || "";
+      if (!idCli) { box.textContent = "Elige el crédito (cliente · marca) para ver a qué despacho se sumará por fecha."; return; }
+      if (!f) { box.textContent = ""; return; }
+      const des = (state.pv.raw?.despachos || []).filter(d => String(d.idCliente) === String(idCli));
       const g = des.find(d => d.fecha === f);
-      const maxN = des.reduce((a, d) => Math.max(a, Number(d.numero || 0)), 0);
-      box.innerHTML = !f ? "" : (g ? `Ese día ya tiene el <strong>Despacho #${g.numero}</strong>: este registro se agrupará con él.` : `Será un despacho nuevo: <strong>#${maxN + 1}</strong> del ${esc(pvD(f))}.`);
+      if (g) { box.innerHTML = `Ese día ya tiene el <strong>DESPACHO ${Number(g.numeroGrupo ?? g.numero ?? 0)}</strong> de este cliente: este registro se agrupará con él.`; return; }
+      const fechasCli = [...new Set(des.map(d => d.fecha).filter(Boolean))].sort();
+      const pos = fechasCli.filter(x => x < f).length + 1;
+      box.innerHTML = `Será un despacho nuevo: <strong>DESPACHO ${pos}</strong> del ${esc(pvD(f))} para este cliente.`;
     };
     qs("#pv-f-fecha")?.addEventListener("change", hintGrupo);
+    qs("#pv-f-credito")?.addEventListener("change", hintGrupo);
     hintGrupo();
   }
   async function pvAnularDespacho(idDespacho) {
@@ -5520,6 +5527,20 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     } catch (e) { toast(e.message || String(e), 4500); }
     finally { showLoading(false); }
   }
+  // Despachos del estado agrupados por fecha: misma fecha = mismo DESPACHO N (correlativo ascendente); subtotal cuando el grupo tiene varios registros
+  function pvFilasDespachosEstado(lista) {
+    const filas = [];
+    const ordenadas = [...(lista || [])].sort((a, b) => String(a.fecha || "").localeCompare(String(b.fecha || "")) || (Number(a.numeroGrupo ?? a.numero ?? 0) - Number(b.numeroGrupo ?? b.numero ?? 0)));
+    let i = 0;
+    while (i < ordenadas.length) {
+      const g = Number(ordenadas[i].numeroGrupo ?? ordenadas[i].numero ?? 0);
+      const grupo = [];
+      while (i < ordenadas.length && Number(ordenadas[i].numeroGrupo ?? ordenadas[i].numero ?? 0) === g) { grupo.push(ordenadas[i]); i++; }
+      for (const d of grupo) filas.push(d);
+      if (grupo.length > 1) filas.push({ __subtotalDespacho: true, numeroGrupo: g, fecha: grupo[0].fecha, monto: roundMoney(grupo.filter(x => x.estado === "ACTIVO").reduce((a, x) => a + num(x.monto), 0)), estado: "", marca: `Subtotal DESPACHO ${g} (${grupo.length} registros)` });
+    }
+    return filas;
+  }
   function pvRenderEstadoCuenta(r) {
     const box = qs("#pv-ec-out"); if (!box) return;
     const t = r.totales || {};
@@ -5543,7 +5564,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       <div class="card"><h3>Créditos por marca</h3>${pvTabla(["Marca", "N° pedido", "Solicitado", "Aprobado", "Despachado", "Estado"], r.creditos.map(c => [esc(c.marca), esc(c.numPedido || "—"), money(c.solicitado), money(c.aprobado), money(c.despachado), esc(c.estado)]), ["", "", "r", "r", "r", ""])}</div>
       <div class="card"><h3>Cronograma y abonos</h3>${pvTabla(["#", "Vence", "Programado", "Abonado", "Saldo", "Estado"], r.cuotas.map(c => [String(c.numCuota), pvD(c.fechaVencimiento), money(c.montoProgramado), money(c.pagado), money(c.saldo), pvBadgeCuota(c.estado)]), ["", "", "r", "r", "r", ""])}</div>
       <div class="card"><h3>Pagos</h3>${pvTabla(["Fecha", "Cuota", "Método", "N° op.", "Importe", "Estado"], r.pagos.map(p => [pvD(p.fechaPago), "#" + p.numCuota, esc(p.metodo), esc(p.numOperacion || "—"), money(p.importe), p.estado === "ANULADO" ? `<span class="badge st-RECHAZADO">ANULADO</span>` : `<span class="badge st-PAGADO">ACTIVO</span>`]), ["", "", "", "", "r", ""])}</div>
-      <div class="card"><h3>Despachos</h3>${pvTabla(["N°", "Fecha", "Marca", "Monto", "Estado"], r.despachos.map(d => [String(d.numero), pvD(d.fecha), esc(d.marca), money(d.monto), d.estado === "ANULADO" ? `<span class="badge st-RECHAZADO">ANULADO</span>` : `<span class="badge st-PAGADO">ACTIVO</span>`]), ["", "", "", "r", ""])}</div>`;
+      <div class="card"><h3>Despachos</h3>${pvTabla(["Despacho", "Fecha", "Marca", "Monto", "Estado"], pvFilasDespachosEstado(r.despachos).map(d => d.__subtotalDespacho ? ["", `<strong>${pvD(d.fecha)}</strong>`, `<strong>${esc(d.marca)}</strong>`, `<strong>${money(d.monto)}</strong>`, ""] : [`DESPACHO ${Number(d.numeroGrupo ?? d.numero ?? 0)}`, pvD(d.fecha), esc(d.marca), money(d.monto), d.estado === "ANULADO" ? `<span class="badge st-RECHAZADO">ANULADO</span>` : `<span class="badge st-PAGADO">ACTIVO</span>`]), ["", "", "", "r", ""])}</div>`;
     qs("#pv-ec-imprimir")?.addEventListener("click", () => pvImprimirEstadoCuenta(r));
     qs("#pv-ec-excel")?.addEventListener("click", () => pvExcelEstadoCuenta(r));
     qs("#pv-ec-ficha")?.addEventListener("click", () => pvFichaCompromiso(r));
@@ -5561,7 +5582,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       <h2>Créditos por marca</h2>${pvTablaImpresion(["Marca", "N° pedido", "Solicitado", "Aprobado", "Despachado", "Estado"], r.creditos.map(c => [c.marca, c.numPedido || "—", "S/ " + c.solicitado.toFixed(2), "S/ " + c.aprobado.toFixed(2), "S/ " + c.despachado.toFixed(2), c.estado]), ["", "", "r", "r", "r", ""])}
       <h2>Cronograma</h2>${pvTablaImpresion(["#", "Vence", "Programado", "Abonado", "Saldo", "Estado"], r.cuotas.map(c => [c.numCuota, pvD(c.fechaVencimiento), "S/ " + c.montoProgramado.toFixed(2), "S/ " + c.pagado.toFixed(2), "S/ " + c.saldo.toFixed(2), c.estado]), ["", "", "r", "r", "r", ""])}
       <h2>Pagos</h2>${pvTablaImpresion(["Fecha", "Cuota", "Método", "N° op.", "Importe", "Estado"], r.pagos.map(p => [pvD(p.fechaPago), "#" + p.numCuota, p.metodo, p.numOperacion || "—", "S/ " + p.importe.toFixed(2), p.estado]), ["", "", "", "", "r", ""])}
-      <h2>Despachos</h2>${pvTablaImpresion(["N°", "Fecha", "Marca", "Monto despachado", "Estado"], r.despachos.map(d => [d.numero, pvD(d.fecha), d.marca, "S/ " + d.monto.toFixed(2), d.estado]), ["", "", "", "r", ""])}
+      <h2>Despachos</h2>${pvTablaImpresion(["Despacho", "Fecha", "Marca", "Monto despachado", "Estado"], pvFilasDespachosEstado(r.despachos).map(d => d.__subtotalDespacho ? ["", pvD(d.fecha), d.marca, "S/ " + d.monto.toFixed(2), ""] : [`DESPACHO ${Number(d.numeroGrupo ?? d.numero ?? 0)}`, pvD(d.fecha), d.marca, "S/ " + d.monto.toFixed(2), d.estado]), ["", "", "", "r", ""])}
       <h2>Pendiente por despachar por marca</h2>${pvTablaImpresion(["Marca", "Crédito aprobado", "Despachado", "Pendiente por despachar"], (() => {
         const map = {};
         for (const c of r.creditos) { if (String(c.estado).toUpperCase() === 'ANULADO') continue; const k = c.marca || '—'; map[k] = map[k] || { aprobado: 0, despachado: 0 }; map[k].aprobado += c.aprobado; }
@@ -5577,7 +5598,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     filas.push(["CREDITOS POR MARCA"], ["Marca", "N pedido", "Solicitado", "Aprobado", "Despachado", "Estado"], ...r.creditos.map(c => [c.marca, c.numPedido, c.solicitado, c.aprobado, c.despachado, c.estado]), []);
     filas.push(["CRONOGRAMA"], ["#", "Vence", "Programado", "Abonado", "Saldo", "Estado"], ...r.cuotas.map(c => [c.numCuota, c.fechaVencimiento, c.montoProgramado, c.pagado, c.saldo, c.estado]), []);
     filas.push(["PAGOS"], ["Fecha", "Cuota", "Metodo", "N op", "Importe", "Estado"], ...r.pagos.map(p => [p.fechaPago, p.numCuota, p.metodo, p.numOperacion, p.importe, p.estado]), []);
-    filas.push(["DESPACHOS"], ["N", "Fecha", "Marca", "Monto", "Estado"], ...r.despachos.map(d => [d.numero, d.fecha, d.marca, d.monto, d.estado]));
+    filas.push(["DESPACHOS"], ["Despacho", "Fecha", "Marca", "Monto", "Estado"], ...pvFilasDespachosEstado(r.despachos).map(d => d.__subtotalDespacho ? ["", d.fecha, d.marca, d.monto, ""] : [Number(d.numeroGrupo ?? d.numero ?? 0), d.fecha, d.marca, d.monto, d.estado]));
     pvCSV(`estado-cuenta-${r.cliente.idCliente}-${todayISO()}.csv`, filas);
   }
   function pvFichaCompromiso(r) {
@@ -5685,7 +5706,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     if (tipo === "vencidas") return { titulo: PV_REPORTES.vencidas, headers: ["Cliente", "#", "Vence", "Saldo", "Estado"], aligns: ["", "", "", "r", ""], rows: cuotas.filter(c => c.vencida).map(c => [c.clienteNombre, String(c.numCuota), pvD(c.fechaVencimiento), money(c.saldo), c.estado]) };
     if (tipo === "cobranzas") return { titulo: PV_REPORTES.cobranzas, headers: ["Fecha", "Cliente", "Cuota", "Método", "N° op.", "Importe", "Estado"], aligns: ["", "", "", "", "", "r", ""], rows: pagos.map(p => [pvD(p.fechaPago), p.clienteNombre, "#" + p.numCuota, p.metodo, p.numOperacion || "—", money(p.importe), p.estado]) };
     if (tipo === "metodos") { const m = {}; pagos.filter(p => p.estado === "ACTIVO").forEach(p => { m[p.metodo] = (m[p.metodo] || 0) + p.importe; }); return { titulo: PV_REPORTES.metodos, headers: ["Método", "Total"], aligns: ["", "r"], rows: Object.entries(m).map(([k, v]) => [k, money(v)]) }; }
-    if (tipo === "despachos") return { titulo: PV_REPORTES.despachos, headers: ["N°", "Fecha", "Cliente", "Marca", "Monto", "Estado"], aligns: ["", "", "", "", "r", ""], rows: despachos.map(x => [String(x.numero), pvD(x.fecha), x.clienteNombre, x.marca, money(x.monto), x.estado]) };
+    if (tipo === "despachos") return { titulo: PV_REPORTES.despachos, headers: ["Despacho", "Fecha", "Cliente", "Marca", "Monto", "Estado"], aligns: ["", "", "", "", "r", ""], rows: [...despachos].sort((a, b) => String(a.fecha || "").localeCompare(String(b.fecha || "")) || (Number(a.numeroGrupo ?? a.numero ?? 0) - Number(b.numeroGrupo ?? b.numero ?? 0))).map(x => [`DESPACHO ${Number(x.numeroGrupo ?? x.numero ?? 0)}`, pvD(x.fecha), x.clienteNombre, x.marca, money(x.monto), x.estado]) };
     if (tipo === "saldos" || tipo === "deudores") return { titulo: PV_REPORTES[tipo], headers: ["Cliente", "Aprobado", "Abonado", "Saldo"], aligns: ["", "r", "r", "r"], rows: clientes.filter(c => tipo === "saldos" ? c.saldo !== 0 : c.saldo > 0.009).map(c => [c.nombre, money(c.aprobado), money(c.pagado), money(c.saldo)]) };
     if (tipo === "aldia") return { titulo: PV_REPORTES.aldia, headers: ["Cliente", "Aprobado", "Abonado", "Saldo"], aligns: ["", "r", "r", "r"], rows: clientes.filter(c => c.saldo <= 0.009).map(c => [c.nombre, money(c.aprobado), money(c.pagado), money(c.saldo)]) };
     return { titulo: "Reporte", headers: ["Concepto"], rows: [] };

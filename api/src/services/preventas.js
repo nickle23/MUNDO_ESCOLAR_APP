@@ -565,13 +565,35 @@ export async function preventaPagoAnular(params) {
 }
 
 // ===== DESPACHOS (por crédito/marca, independientes de las cobranzas) =====
+// Número visible de despacho: grupo por FECHA dentro del cliente (misma fecha = mismo DESPACHO N, correlativo por fecha ascendente).
+// Se calcula desde las fechas reales en cada lectura, para que ningún dato antiguo desordenado vuelva a mostrar 2 1 4 5 3.
+function agruparDespachosPorFecha(rows, porCliente = true) {
+  const orden = [...rows].sort((a, b) => {
+    if (porCliente && String(a.idCliente || '') !== String(b.idCliente || '')) return String(a.idCliente || '').localeCompare(String(b.idCliente || ''));
+    const fa = String(a.fecha || ''), fb = String(b.fecha || '');
+    if (fa !== fb) return fa < fb ? -1 : 1;
+    return String(a.idDespacho || '').localeCompare(String(b.idDespacho || ''));
+  });
+  let n = 0, cliAnt = null, fechaAnt = null;
+  for (const r of orden) {
+    const cli = porCliente ? String(r.idCliente || '') : '';
+    if (cli !== cliAnt) { cliAnt = cli; n = 0; fechaAnt = null; }
+    if (String(r.fecha || '') !== fechaAnt) { n++; fechaAnt = String(r.fecha || ''); }
+    r.numeroGrupo = n;
+  }
+  return rows;
+}
+
 export async function preventaDespachos(params) {
   const { pool, idPreventa } = await ctxPreventa(params);
   const r = await pool.request().input('id', sql.NVarChar(50), idPreventa).query(`
     SELECT d.*, cr.MARCA, cr.MONTO_APROBADO, cli.NOMBRE AS CLIENTE_NOMBRE
     FROM dbo.DESPACHOS_PREVENTA d INNER JOIN dbo.CREDITOS_PREVENTA cr ON cr.ID_CREDITO=d.ID_CREDITO INNER JOIN dbo.CLIENTES cli ON cli.ID_CLIENTE=d.ID_CLIENTE
     WHERE d.ID_PREVENTA=@id ORDER BY d.FECHA_DESPACHO DESC, d.NUMERO_CORRELATIVO DESC`);
-  return { ok: true, despachos: r.recordset.map(x => ({ idDespacho: x.ID_DESPACHO, idCredito: x.ID_CREDITO, marca: x.MARCA || '', montoAprobado: round2(toNum(x.MONTO_APROBADO)), idCliente: x.ID_CLIENTE, clienteNombre: x.CLIENTE_NOMBRE || '', numero: Number(x.NUMERO_CORRELATIVO || 0), fecha: toDateStr(x.FECHA_DESPACHO), monto: round2(toNum(x.MONTO)), observacion: x.OBSERVACION || '', estado: x.ESTADO || 'ACTIVO', motivoAnulacion: x.MOTIVO_ANULACION || '', registradoPor: x.REGISTRADO_POR || '' })) };
+  const lista = r.recordset.map(x => ({ idDespacho: x.ID_DESPACHO, idCredito: x.ID_CREDITO, marca: x.MARCA || '', montoAprobado: round2(toNum(x.MONTO_APROBADO)), idCliente: x.ID_CLIENTE, clienteNombre: x.CLIENTE_NOMBRE || '', numeroPreventa: Number(x.NUMERO_CORRELATIVO || 0), numero: Number(x.NUMERO_CORRELATIVO || 0), fecha: toDateStr(x.FECHA_DESPACHO), monto: round2(toNum(x.MONTO)), observacion: x.OBSERVACION || '', estado: x.ESTADO || 'ACTIVO', motivoAnulacion: x.MOTIVO_ANULACION || '', registradoPor: x.REGISTRADO_POR || '' }));
+  agruparDespachosPorFecha(lista, true);
+  for (const d of lista) d.numero = d.numeroGrupo;
+  return { ok: true, despachos: lista };
 }
 
 export async function preventaDespachoRegistrar(params) {
@@ -594,8 +616,12 @@ export async function preventaDespachoRegistrar(params) {
     .input('num', sql.Int, num).input('f', sql.Date, fecha).input('m', sql.Decimal(18, 2), monto).input('obs', sql.NVarChar(500), obs || null).input('usr', sql.NVarChar(150), user.nombre || user.id)
     .query('INSERT INTO dbo.DESPACHOS_PREVENTA (ID_DESPACHO,ID_PREVENTA,ID_CREDITO,ID_CLIENTE,NUMERO_CORRELATIVO,FECHA_DESPACHO,MONTO,OBSERVACION,REGISTRADO_POR) VALUES (@id,@pv,@cr,@cli,@num,@f,@m,@obs,@usr)');
   await renumerarDespachos(pool, idPreventa);
-  await auditar(pool, user, idPreventa, 'DESPACHO_REGISTRADO', `Despacho #${num} S/ ${monto.toFixed(2)} · ${cr.MARCA} · ${cr.ID_CLIENTE}`, null, { monto, fecha, numero: num });
-  return { ok: true, idDespacho: id, numero: num, saldoDespacho: round2(toNum(cr.MONTO_APROBADO) - despachado - monto) };
+  // El número visible es el grupo por fecha del cliente (1 = su primera fecha de despacho)
+  const fechasCli = (await pool.request().input('pv', sql.NVarChar(50), idPreventa).input('cli', sql.NVarChar(50), cr.ID_CLIENTE)
+    .query('SELECT DISTINCT FECHA_DESPACHO AS f FROM dbo.DESPACHOS_PREVENTA WHERE ID_PREVENTA=@pv AND ID_CLIENTE=@cli ORDER BY FECHA_DESPACHO ASC')).recordset.map(x => toDateStr(x.f));
+  const grupoCliente = fechasCli.indexOf(fecha) + 1 || num;
+  await auditar(pool, user, idPreventa, 'DESPACHO_REGISTRADO', `Despacho #${grupoCliente} (por fecha, del cliente) S/ ${monto.toFixed(2)} · ${cr.MARCA} · ${cr.ID_CLIENTE}`, null, { monto, fecha, numero: grupoCliente });
+  return { ok: true, idDespacho: id, numero: grupoCliente, saldoDespacho: round2(toNum(cr.MONTO_APROBADO) - despachado - monto) };
 }
 
 // Editar un despacho activo (p. ej. se despacho menos): validado contra el credito y auditado con antes/despues
@@ -656,7 +682,9 @@ export async function preventaEstadoCuenta(params) {
     FROM dbo.CREDITOS_PREVENTA cr WHERE cr.ID_PREVENTA=@pv AND cr.ID_PVC=@pvc ORDER BY cr.MARCA ASC`)).recordset.map(x => ({ idCredito: x.ID_CREDITO, marca: x.MARCA, numPedido: x.NUM_PEDIDO || '', solicitado: round2(toNum(x.MONTO_SOLICITADO)), aprobado: round2(toNum(x.MONTO_APROBADO)), despachado: round2(toNum(x.DESPACHADO)), estado: x.ESTADO, fechaPedido: toDateStr(x.FECHA_PEDIDO), fechaEntrega: toDateStr(x.FECHA_ENTREGA), observacion: x.OBSERVACION || '' }));
   const cuotas = await cuotasDePreventa(pool, idPreventa, idCliente);
   const pagos = (await pool.request().input('pv', sql.NVarChar(50), idPreventa).input('cli', sql.NVarChar(50), idCliente).query('SELECT p.*, c.NUM_CUOTA FROM dbo.PAGOS_PREVENTA p INNER JOIN dbo.CRONOGRAMA_PREVENTA c ON c.ID_CUOTA=p.ID_CUOTA WHERE p.ID_PREVENTA=@pv AND p.ID_CLIENTE=@cli ORDER BY p.FECHA_PAGO ASC, p.CREADO_EN ASC')).recordset.map(x => ({ idPago: x.ID_PAGO, idCuota: x.ID_CUOTA, numCuota: Number(x.NUM_CUOTA || 0), fechaPago: toDateStr(x.FECHA_PAGO), importe: round2(toNum(x.IMPORTE)), metodo: x.METODO, numOperacion: x.NUM_OPERACION || '', observacion: x.OBSERVACION || '', estado: x.ESTADO, motivoAnulacion: x.MOTIVO_ANULACION || '', registradoPor: x.REGISTRADO_POR || '' }));
-  const despachos = (await pool.request().input('pv', sql.NVarChar(50), idPreventa).input('cli', sql.NVarChar(50), idCliente).query('SELECT d.*, cr.MARCA FROM dbo.DESPACHOS_PREVENTA d INNER JOIN dbo.CREDITOS_PREVENTA cr ON cr.ID_CREDITO=d.ID_CREDITO WHERE d.ID_PREVENTA=@pv AND d.ID_CLIENTE=@cli ORDER BY d.FECHA_DESPACHO ASC, d.NUMERO_CORRELATIVO ASC')).recordset.map(x => ({ idDespacho: x.ID_DESPACHO, idCredito: x.ID_CREDITO, marca: x.MARCA || '', numero: Number(x.NUMERO_CORRELATIVO || 0), fecha: toDateStr(x.FECHA_DESPACHO), monto: round2(toNum(x.MONTO)), estado: x.ESTADO, motivoAnulacion: x.MOTIVO_ANULACION || '', observacion: x.OBSERVACION || '' }));
+  const despachos = (await pool.request().input('pv', sql.NVarChar(50), idPreventa).input('cli', sql.NVarChar(50), idCliente).query('SELECT d.*, cr.MARCA FROM dbo.DESPACHOS_PREVENTA d INNER JOIN dbo.CREDITOS_PREVENTA cr ON cr.ID_CREDITO=d.ID_CREDITO WHERE d.ID_PREVENTA=@pv AND d.ID_CLIENTE=@cli ORDER BY d.FECHA_DESPACHO ASC, d.NUMERO_CORRELATIVO ASC')).recordset.map(x => ({ idDespacho: x.ID_DESPACHO, idCredito: x.ID_CREDITO, idCliente, marca: x.MARCA || '', numeroPreventa: Number(x.NUMERO_CORRELATIVO || 0), numero: Number(x.NUMERO_CORRELATIVO || 0), fecha: toDateStr(x.FECHA_DESPACHO), monto: round2(toNum(x.MONTO)), estado: x.ESTADO, motivoAnulacion: x.MOTIVO_ANULACION || '', observacion: x.OBSERVACION || '' }));
+  agruparDespachosPorFecha(despachos, true);
+  for (const d of despachos) d.numero = d.numeroGrupo;
   const sol = round2(creditos.filter(c => c.estado !== 'ANULADO').reduce((a, c) => a + c.solicitado, 0));
   const apr = round2(creditos.filter(c => c.estado !== 'ANULADO').reduce((a, c) => a + c.aprobado, 0));
   const desp = round2(despachos.filter(d => d.estado === 'ACTIVO').reduce((a, d) => a + d.monto, 0));
