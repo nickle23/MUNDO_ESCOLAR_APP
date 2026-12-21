@@ -170,6 +170,10 @@ export async function preventaGuardar(params) {
   if (!ESTADOS_PREVENTA.includes(estado)) throw new Error('Estado inválido: usa PLANIFICADA, ACTIVA, FINALIZADA o CERRADA.');
   const ex = idPreventa ? (await pool.request().input('id', sql.NVarChar(50), idPreventa).query('SELECT TOP 1 * FROM dbo.PREVENTAS WHERE ID_PREVENTA=@id')).recordset[0] : null;
   if (idPreventa && !ex) throw new Error('Preventa no encontrada.');
+  // Una preventa cerrada es solo consulta: se edita únicamente después de reabrirla (proceso controlado con PIN)
+  if (ex && ['CERRADA', 'FINALIZADA'].includes(String(ex.ESTADO || '').toUpperCase())) throw new Error(`La preventa está ${ex.ESTADO}: solo consulta. Reábrela con PIN desde "Reabrir preventa" antes de editarla.`);
+  // El cierre es un proceso controlado (PIN + auditoría): nunca se cambia el estado a CERRADA/FINALIZADA desde este formulario
+  if (['CERRADA', 'FINALIZADA'].includes(estado)) throw new Error('Para cerrar una preventa usa el botón "Cerrar preventa" (controlado, con PIN y auditoría).');
   let codigo = ex?.CODIGO || '';
   if (!codigo) {
     const anio = (fechaInicio || todayISO()).slice(0, 4);
@@ -193,21 +197,47 @@ export async function preventaGuardar(params) {
   return { ok: true, idPreventa, codigo };
 }
 
+// Pendientes de una preventa: cuotas por cobrar, saldo de crédito y saldo por despachar
+async function pendientesPreventa(pool, idPreventa) {
+  const r = (await pool.request().input('id', sql.NVarChar(50), idPreventa).query(`
+    SELECT
+      (SELECT COUNT(*) FROM dbo.CRONOGRAMA_PREVENTA c WHERE c.ID_PREVENTA=@id AND c.MONTO_PROGRAMADO > ISNULL((SELECT SUM(CASE WHEN p.ESTADO='ACTIVO' THEN p.IMPORTE ELSE 0 END) FROM dbo.PAGOS_PREVENTA p WHERE p.ID_CUOTA=c.ID_CUOTA),0) + 0.009) AS CUOTAS,
+      (SELECT ISNULL(SUM(CASE WHEN c.MONTO_PROGRAMADO > ISNULL(x.pag,0) + 0.009 THEN c.MONTO_PROGRAMADO - ISNULL(x.pag,0) ELSE 0 END),0) FROM dbo.CRONOGRAMA_PREVENTA c OUTER APPLY (SELECT SUM(CASE WHEN p.ESTADO='ACTIVO' THEN p.IMPORTE ELSE 0 END) AS pag FROM dbo.PAGOS_PREVENTA p WHERE p.ID_CUOTA=c.ID_CUOTA) x WHERE c.ID_PREVENTA=@id) AS SALDO_CUOTAS,
+      (SELECT ISNULL(SUM(MONTO_APROBADO),0) FROM dbo.CREDITOS_PREVENTA WHERE ID_PREVENTA=@id AND ESTADO<>'ANULADO') AS APROBADO,
+      (SELECT ISNULL(SUM(IMPORTE),0) FROM dbo.PAGOS_PREVENTA WHERE ID_PREVENTA=@id AND ESTADO='ACTIVO') AS COBRADO,
+      (SELECT ISNULL(SUM(MONTO),0) FROM dbo.DESPACHOS_PREVENTA WHERE ID_PREVENTA=@id AND ESTADO='ACTIVO') AS DESPACHADO`)).recordset[0] || {};
+  const aprobado = round2(toNum(r.APROBADO)), cobrado = round2(toNum(r.COBRADO)), despachado = round2(toNum(r.DESPACHADO));
+  return { cuotas: Number(r.CUOTAS || 0), saldoCuotas: round2(toNum(r.SALDO_CUOTAS)), porCobrar: round2(Math.max(0, aprobado - cobrado)), porDespachar: round2(Math.max(0, aprobado - despachado)) };
+}
+function resumenPendientes(p) {
+  const partes = [];
+  if (p.cuotas > 0) partes.push(`${p.cuotas} cuota(s) por cobrar (S/ ${p.saldoCuotas.toFixed(2)})`);
+  if (p.porCobrar > 0.009) partes.push(`S/ ${p.porCobrar.toFixed(2)} de crédito aprobado sin cobrar`);
+  if (p.porDespachar > 0.009) partes.push(`S/ ${p.porDespachar.toFixed(2)} aprobado sin despachar`);
+  return partes.join(" · ");
+}
+
 export async function preventaCerrar(params) {
   const { user, pool, maestro, pv, idPreventa } = await ctxPreventa(params, { escribir: false });
   if (!maestro) throw new Error('Solo el admin maestro puede cerrar una preventa.');
   await verificarPin(pool, user, params.confirmPin ?? params.password);
   const nuevo = cleanStr(params.estado, 20).toUpperCase() || 'CERRADA';
   if (!['CERRADA', 'FINALIZADA'].includes(nuevo)) throw new Error('Para cerrar usa CERRADA o FINALIZADA.');
+  if (['CERRADA', 'FINALIZADA'].includes(String(pv.ESTADO || '').toUpperCase())) throw new Error(`La preventa ya está ${pv.ESTADO}.`);
+  const pend = await pendientesPreventa(pool, idPreventa);
+  const forzar = params.forzar === true || String(params.forzar) === '1' || String(params.forzar).toLowerCase() === 'true';
+  const txtPend = resumenPendientes(pend);
+  if (txtPend && !forzar) throw new Error(`La preventa todavía tiene pendientes: ${txtPend}. Si de verdad deseas cerrarla, confirma "Cerrar de todas formas" (queda auditado).`);
   await pool.request().input('id', sql.NVarChar(50), idPreventa).input('est', sql.NVarChar(20), nuevo)
     .query('UPDATE dbo.PREVENTAS SET ESTADO=@est, ACTUALIZADO_EN=SYSUTCDATETIME() WHERE ID_PREVENTA=@id');
-  await auditar(pool, user, idPreventa, 'PREVENTA_CERRADA', `Preventa ${pv.CODIGO} pasó de ${pv.ESTADO} a ${nuevo}`, { estado: pv.ESTADO }, { estado: nuevo });
-  return { ok: true, estado: nuevo };
+  await auditar(pool, user, idPreventa, 'PREVENTA_CERRADA', `Preventa ${pv.CODIGO} pasó de ${pv.ESTADO} a ${nuevo}${txtPend ? ` CON PENDIENTES (forzado): ${txtPend}` : ' sin pendientes'}`, { estado: pv.ESTADO }, { estado: nuevo, pendientes: pend });
+  return { ok: true, estado: nuevo, pendientes: pend };
 }
 
 export async function preventaReabrir(params) {
   const { user, pool, maestro, pv, idPreventa } = await ctxPreventa(params, { escribir: false });
   if (!maestro) throw new Error('Solo el admin maestro puede reabrir una preventa.');
+  if (!['CERRADA', 'FINALIZADA'].includes(String(pv.ESTADO || '').toUpperCase())) return { ok: true, estado: pv.ESTADO, yaAbierta: true };
   await verificarPin(pool, user, params.confirmPin ?? params.password);
   await pool.request().input('id', sql.NVarChar(50), idPreventa)
     .query("UPDATE dbo.PREVENTAS SET ESTADO='ACTIVA', ACTUALIZADO_EN=SYSUTCDATETIME() WHERE ID_PREVENTA=@id");
@@ -221,7 +251,7 @@ export async function preventaDetalle(params) {
   const tot = await totalesPreventa(pool, idPreventa);
   // Control por cliente (como la hoja de Excel): aprobado, programado, cobrado, despachado, saldo y cuotas vencidas
   const ctrlR = await pool.request().input('id', sql.NVarChar(50), idPreventa).input('hoy', sql.Date, todayISO()).query(`
-    SELECT pc.ID_CLIENTE, cli.NOMBRE, cli.DNI, pc.LINEA_CREDITO,
+    SELECT pc.ID_CLIENTE, cli.NOMBRE, cli.DNI, pc.LINEA_CREDITO, pc.ACTIVO,
       ISNULL((SELECT SUM(cr.MONTO_APROBADO) FROM dbo.CREDITOS_PREVENTA cr WHERE cr.ID_PVC=pc.ID_PVC AND cr.ESTADO<>'ANULADO'),0) AS APROBADO,
       ISNULL((SELECT SUM(c.MONTO_PROGRAMADO) FROM dbo.CRONOGRAMA_PREVENTA c WHERE c.ID_PVC=pc.ID_PVC),0) AS PROGRAMADO,
       ISNULL((SELECT SUM(pg.IMPORTE) FROM dbo.PAGOS_PREVENTA pg WHERE pg.ID_PREVENTA=pc.ID_PREVENTA AND pg.ID_CLIENTE=pc.ID_CLIENTE AND pg.ESTADO='ACTIVO'),0) AS PAGADO,
@@ -229,10 +259,10 @@ export async function preventaDetalle(params) {
       ISNULL((SELECT COUNT(*) FROM dbo.CRONOGRAMA_PREVENTA c WHERE c.ID_PVC=pc.ID_PVC AND c.FECHA_VENCIMIENTO IS NOT NULL AND c.FECHA_VENCIMIENTO < @hoy
         AND (SELECT ISNULL(SUM(CASE WHEN p2.ESTADO='ACTIVO' THEN p2.IMPORTE ELSE 0 END),0) FROM dbo.PAGOS_PREVENTA p2 WHERE p2.ID_CUOTA=c.ID_CUOTA) < c.MONTO_PROGRAMADO - 0.009),0) AS VENCIDAS
     FROM dbo.PREVENTA_CLIENTES pc INNER JOIN dbo.CLIENTES cli ON cli.ID_CLIENTE=pc.ID_CLIENTE
-    WHERE pc.ID_PREVENTA=@id AND pc.ACTIVO=1 ORDER BY cli.NOMBRE ASC`);
+    WHERE pc.ID_PREVENTA=@id ORDER BY pc.ACTIVO DESC, cli.NOMBRE ASC`);
   const controlPorCliente = ctrlR.recordset.map(x => {
     const aprobado = round2(toNum(x.APROBADO)), programado = round2(toNum(x.PROGRAMADO)), pagado = round2(toNum(x.PAGADO)), despachado = round2(toNum(x.DESPACHADO));
-    return { idCliente: x.ID_CLIENTE, nombre: x.NOMBRE || '', dni: x.DNI || '', lineaCredito: round2(toNum(x.LINEA_CREDITO)), aprobado, programado, pagado, despachado, saldo: round2(aprobado - pagado), vencidas: Number(x.VENCIDAS || 0) };
+    return { idCliente: x.ID_CLIENTE, nombre: x.NOMBRE || '', dni: x.DNI || '', activo: !!x.ACTIVO, lineaCredito: round2(toNum(x.LINEA_CREDITO)), aprobado, programado, pagado, despachado, saldo: round2(aprobado - pagado), vencidas: Number(x.VENCIDAS || 0) };
   });
   const cuotas = await cuotasDePreventa(pool, idPreventa);
   const cuotasPend = cuotas.filter(c => c.estado !== 'PAGADO' && c.estado !== 'SOBREPAGO').length;
@@ -270,11 +300,14 @@ export async function preventaClienteAgregar(params) {
   if (!cli) throw new Error('Cliente no encontrado.');
   const linea = montoVal(params.lineaCredito, 'línea de crédito');
   const vendedor = cleanStr(params.vendedor, 100);
-  const existe = (await pool.request().input('pv', sql.NVarChar(50), idPreventa).input('cli', sql.NVarChar(50), idCliente).query('SELECT TOP 1 ID_PVC, ACTIVO FROM dbo.PREVENTA_CLIENTES WHERE ID_PREVENTA=@pv AND ID_CLIENTE=@cli')).recordset[0];
+  const existe = (await pool.request().input('pv', sql.NVarChar(50), idPreventa).input('cli', sql.NVarChar(50), idCliente).query('SELECT TOP 1 ID_PVC, ACTIVO, LINEA_CREDITO FROM dbo.PREVENTA_CLIENTES WHERE ID_PREVENTA=@pv AND ID_CLIENTE=@cli')).recordset[0];
   if (existe) {
-    await pool.request().input('id', sql.NVarChar(50), existe.ID_PVC).input('linea', sql.Decimal(18, 2), linea).input('vend', sql.NVarChar(100), vendedor || null)
+    if (Number(existe.ACTIVO || 0) === 1) throw new Error('Ese cliente ya está en esta preventa: edítalo en la lista si deseas cambiar su línea de crédito o vendedor.');
+    // Reactivar conservando su línea si no se indica una nueva (nunca se borra sin querer)
+    const lineaFinal = linea > 0 ? linea : round2(toNum(existe.LINEA_CREDITO));
+    await pool.request().input('id', sql.NVarChar(50), existe.ID_PVC).input('linea', sql.Decimal(18, 2), lineaFinal).input('vend', sql.NVarChar(100), vendedor || null)
       .query('UPDATE dbo.PREVENTA_CLIENTES SET ACTIVO=1, LINEA_CREDITO=@linea, VENDEDOR=COALESCE(NULLIF(@vend,\'\'),VENDEDOR), ACTUALIZADO_EN=SYSUTCDATETIME() WHERE ID_PVC=@id');
-    await auditar(pool, user, idPreventa, 'CLIENTE_REACTIVADO', `Cliente ${cli.NOMBRE} (${idCliente}) reactivado en la preventa`);
+    await auditar(pool, user, idPreventa, 'CLIENTE_REACTIVADO', `Cliente ${cli.NOMBRE} (${idCliente}) reactivado en la preventa con línea S/ ${lineaFinal.toFixed(2)}`);
     return { ok: true, idPvc: existe.ID_PVC, reactivado: true };
   }
   const idPvc = nid('PVC');
@@ -336,6 +369,9 @@ export async function preventaCreditoGuardar(params) {
   if (idCredito && !ex) throw new Error('Crédito no encontrado en esta preventa.');
   if (ex && String(ex.ESTADO).toUpperCase() === 'ANULADO') throw new Error('El crédito está anulado y no se puede editar.');
   if (ex) {
+    // El crédito no puede quedar aprobado por menos de lo que ya se despachó
+    const desp = round2(toNum((await pool.request().input('id', sql.NVarChar(50), idCredito).query("SELECT ISNULL(SUM(MONTO),0) AS t FROM dbo.DESPACHOS_PREVENTA WHERE ID_CREDITO=@id AND ESTADO='ACTIVO'")).recordset[0]?.t));
+    if (apr < round2(desp - 0.011)) throw new Error(`El monto aprobado (S/ ${apr.toFixed(2)}) no puede ser menor a lo ya despachado (S/ ${desp.toFixed(2)}).`);
     await pool.request().input('id', sql.NVarChar(50), idCredito).input('marca', sql.NVarChar(150), marca).input('np', sql.NVarChar(50), numPedido || null)
       .input('sol', sql.Decimal(18, 2), sol).input('apr', sql.Decimal(18, 2), apr).input('fp', sql.Date, fechaPedido).input('fe', sql.Date, fechaEntrega)
       .input('est', sql.NVarChar(20), estado).input('obs', sql.NVarChar(500), obs || null)

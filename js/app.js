@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v200";
+  const APP_VERSION = "v201";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -4557,7 +4557,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
           <div class="item-addr"><strong>${esc(p.codigo)}</strong> · ${pvD(p.fechaInicio)} al ${pvD(p.fechaFin)}${p.descripcion ? ` · ${esc(p.descripcion)}` : ""}</div></div>
           <div class="item-actions">
             <button class="btn btn-primary btn-small" data-pv-abrir="${esc(p.idPreventa)}" type="button">Ingresar</button>
-            ${state.pv.maestro ? `<button class="btn btn-light btn-small" data-pv-editar="${esc(p.idPreventa)}" type="button">Editar</button>` : ""}
+            ${state.pv.maestro && !cerrada ? `<button class="btn btn-light btn-small" data-pv-editar="${esc(p.idPreventa)}" type="button">Editar</button>` : ""}
             <button class="btn btn-light btn-small" data-pv-rep="${esc(p.idPreventa)}" type="button">Reportes</button>
             ${state.pv.maestro ? (cerrada ? `<button class="btn btn-danger btn-small" data-pv-reabrir="${esc(p.idPreventa)}" type="button">Reabrir</button>` : `<button class="btn btn-danger btn-small" data-pv-cerrar="${esc(p.idPreventa)}" type="button">Cerrar</button>`) : ""}
             ${state.pv.maestro ? `<button class="btn btn-danger btn-small" data-pv-eliminar="${esc(p.idPreventa)}" type="button">Eliminar</button>` : ""}
@@ -4615,19 +4615,25 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   function pvRenderWsActions() {
     const d = state.pv.detalle; const box = qs("#pv-ws-actions"); if (!d || !box) return;
     const cerrada = ["CERRADA", "FINALIZADA"].includes(String(d.preventa.estado).toUpperCase());
-    box.innerHTML = `${state.pv.maestro ? `<button class="btn btn-light btn-small" data-pv-editar="${esc(d.preventa.idPreventa)}" type="button">Editar preventa</button>` : ""}${state.pv.maestro ? (cerrada ? `<button class="btn btn-danger btn-small" data-pv-reabrir="${esc(d.preventa.idPreventa)}" type="button">Reabrir preventa</button>` : `<button class="btn btn-danger btn-small" data-pv-cerrar="${esc(d.preventa.idPreventa)}" type="button">Cerrar preventa</button>`) : ""}`;
+    box.innerHTML = `${state.pv.maestro && !cerrada ? `<button class="btn btn-light btn-small" data-pv-editar="${esc(d.preventa.idPreventa)}" type="button">Editar preventa</button>` : ""}${state.pv.maestro ? (cerrada ? `<button class="btn btn-danger btn-small" data-pv-reabrir="${esc(d.preventa.idPreventa)}" type="button">Reabrir preventa</button>` : `<button class="btn btn-danger btn-small" data-pv-cerrar="${esc(d.preventa.idPreventa)}" type="button">Cerrar preventa</button>`) : ""}`;
     qsa("[data-pv-editar]", box).forEach(b => b.addEventListener("click", () => pvFormPreventa(d.preventa)));
     qsa("[data-pv-cerrar]", box).forEach(b => b.addEventListener("click", () => pvCerrarPreventa(d.preventa.idPreventa, "CERRADA")));
     qsa("[data-pv-reabrir]", box).forEach(b => b.addEventListener("click", () => pvReabrirPreventa(d.preventa.idPreventa)));
   }
 
   async function pvCerrarPreventa(id, estado) {
-    const pin = await openPinConfirm({ title: "Cerrar preventa", text: `La preventa quedará ${estado} y solo se podrá consultar. No se elimina nada.`, okLabel: "Cerrar preventa" });
+    const pin = await openPinConfirm({ title: "Cerrar preventa", text: `La preventa quedará ${estado} y solo se podrá consultar. No se elimina nada.\n\nSi aún queda dinero por cobrar o mercadería por despachar, el sistema te lo dirá antes de cerrar.`, okLabel: "Cerrar preventa" });
     if (!pin) return;
     try {
       showLoading(true);
-      const res = await API.preventaCerrar({ pin: state.session.pin, idPreventa: id, confirmPin: pin, estado });
-      if (!res || !res.ok) throw new Error(res?.error || "No se pudo cerrar la preventa.");
+      let res = await API.preventaCerrar({ pin: state.session.pin, idPreventa: id, confirmPin: pin, estado });
+      if (!res || !res.ok) {
+        const msg = res?.error || "No se pudo cerrar la preventa.";
+        if (/pendientes/i.test(msg) && confirm(msg + "\n\n¿Cerrar de todas formas?")) {
+          res = await API.preventaCerrar({ pin: state.session.pin, idPreventa: id, confirmPin: pin, estado, forzar: true });
+          if (!res || !res.ok) throw new Error(res?.error || "No se pudo cerrar la preventa.");
+        } else throw new Error(msg);
+      }
       toast("Preventa cerrada");
       await loadPreventas({ silent: true });
       if (String(state.pv.id) === String(id)) await abrirPreventa(id);
@@ -4750,7 +4756,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       <div class="span2"><label>Descripción</label><input id="pv-f-desc" value="${esc(p?.descripcion || "")}" placeholder="Opcional"></div>
       <div><label>Fecha de inicio</label><input id="pv-f-fi" type="date" value="${esc(p?.fechaInicio || todayISO())}"></div>
       <div><label>Fecha de finalización</label><input id="pv-f-ff" type="date" value="${esc(p?.fechaFin || todayISO())}"></div>
-      <div><label>Estado</label><select id="pv-f-estado">${["PLANIFICADA", "ACTIVA", "FINALIZADA", "CERRADA"].map(e => `<option value="${e}"${String(p?.estado || "PLANIFICADA").toUpperCase() === e ? " selected" : ""}>${e}</option>`).join("")}</select></div>
+      <div><label>Estado</label><select id="pv-f-estado">${["PLANIFICADA", "ACTIVA"].map(e => `<option value="${e}"${String(p?.estado || "PLANIFICADA").toUpperCase() === e ? " selected" : ""}>${e}</option>`).join("")}</select><p class="muted small" style="margin:4px 0 0">Para cerrarla usa <strong>Cerrar preventa</strong> (con PIN).</p></div>
       <div class="span-full"><label>Observaciones</label><input id="pv-f-obs" value="${esc(p?.observaciones || "")}" placeholder="Opcional"></div>`;
     pvAbrirForm("preventa", esEd ? "Editar preventa" : "Nueva preventa", "Las fechas son del evento comercial; no son vencimientos de cuotas.", html, async () => {
       const res = await API.preventaGuardar({ pin: state.session.pin, idPreventa: p?.idPreventa || "", nombre: qs("#pv-f-nombre")?.value || "", descripcion: qs("#pv-f-desc")?.value || "", fechaInicio: qs("#pv-f-fi")?.value || "", fechaFin: qs("#pv-f-ff")?.value || "", estado: qs("#pv-f-estado")?.value || "PLANIFICADA", observaciones: qs("#pv-f-obs")?.value || "" });
@@ -4789,7 +4795,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       </div>
       <div class="card mt" style="margin-bottom:0"><h3>Control por cliente</h3>
         ${pvTabla(["Cliente", "Línea", "Aprobado", "Programado", "Cobrado", "Despachado", "Saldo", "Vencidas", "Semáforo"],
-        (d.controlPorCliente || []).map(c => [`<strong>${esc(c.nombre)}</strong><div class="muted small">${esc(c.idCliente)}${c.dni ? " · DNI " + esc(c.dni) : ""}</div>`, money(c.lineaCredito), money(c.aprobado), money(c.programado), money(c.pagado), money(c.despachado), money(c.saldo), c.vencidas ? `<span class="text-danger"><strong>${c.vencidas}</strong></span>` : "0", pvSemaforo(c)]),
+        (d.controlPorCliente || []).map(c => [`<strong>${esc(c.nombre)}</strong>${c.activo === false ? ' <span class="badge st-RECHAZADO">INACTIVO</span>' : ""}<div class="muted small">${esc(c.idCliente)}${c.dni ? " · DNI " + esc(c.dni) : ""}</div>`, money(c.lineaCredito), money(c.aprobado), money(c.programado), money(c.pagado), money(c.despachado), money(c.saldo), c.vencidas ? `<span class="text-danger"><strong>${c.vencidas}</strong></span>` : "0", pvSemaforo(c)]),
         ["", "r", "r", "r", "r", "r", "r", "r", ""])}
         <div class="muted small mt">Semáforo: <span class="badge st-RECHAZADO">Vencidas</span> cuotas pasadas sin pagar · <span class="badge st-PARCIAL">Programa excede</span> cronograma mayor al crédito aprobado · <span class="badge st-PENDIENTE">Por despachar</span> crédito aprobado sin despachar · <span class="badge st-PAGADO">Al día</span></div>
       </div>`;
