@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v206";
+  const APP_VERSION = "v207";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -4695,7 +4695,29 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   function pvIrASeccion(sec, idCliente, nombre) {
     state.pv.filtroCli = idCliente || "";
     state.pv.filtroCliNom = nombre || "";
+    if (idCliente && sec !== "clientes") { pvAbrirSubSeccion(sec); return; }
     pvSeccion(sec);
+  }
+  // Dentro de Clientes: elegido el cliente, aqui se elige QUE ver de el (cuenta, creditos, cuotas, cobros, despachos)
+  function pvAbrirSubSeccion(sec) {
+    qsa(".pv-sec").forEach(el => el.classList.toggle("hidden", el.id !== `pv-sec-${sec}`));
+    qsa("#pv-nav [data-pv-sec]").forEach(b => b.classList.toggle("active", b.getAttribute("data-pv-sec") === "clientes"));
+    const m = qs("#pv-sec-modal"); if (!m) return;
+    const t = qs("#pv-sec-modal-title"); if (t) t.textContent = `Clientes · ${PV_SECCIONES[sec] || sec}`;
+    const s = qs("#pv-sec-modal-sub"); if (s) s.textContent = state.pv.filtroCliNom || state.pv.filtroCli || "";
+    pvMsg("", "msg", "#pv-msg2");
+    showLayer("pv-sec-modal");
+    pvCargarSeccion(sec).catch(e => pvMsg(e.message || String(e), "msg err", "#pv-msg2"));
+  }
+  // Accesos que no son opcion principal (reportes/configuracion) se abren desde Resumen en su modal
+  function pvAbrirExtra(sec) {
+    qsa(".pv-sec").forEach(el => el.classList.toggle("hidden", el.id !== `pv-sec-${sec}`));
+    const m = qs("#pv-sec-modal"); if (!m) return;
+    const t = qs("#pv-sec-modal-title"); if (t) t.textContent = PV_SECCIONES[sec] || sec;
+    const s = qs("#pv-sec-modal-sub"); if (s && state.pv.detalle?.preventa) s.textContent = `${state.pv.detalle.preventa.nombre} · ${state.pv.detalle.preventa.codigo}`;
+    pvMsg("", "msg", "#pv-msg2");
+    showLayer("pv-sec-modal");
+    pvCargarSeccion(sec).catch(e => pvMsg(e.message || String(e), "msg err", "#pv-msg2"));
   }
   async function pvRefrescar() {
     state.pv.rep = null;
@@ -4820,6 +4842,10 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         (d.controlPorCliente || []).map(c => [`<strong>${esc(c.nombre)}</strong>${c.activo === false ? ' <span class="badge st-RECHAZADO">INACTIVO</span>' : ""}<div class="muted small">${esc(c.idCliente)}${c.dni ? " · DNI " + esc(c.dni) : ""}</div>`, money(c.lineaCredito), money(c.aprobado), money(c.programado), money(c.pagado), money(c.despachado), money(c.saldo), c.vencidas ? `<span class="text-danger"><strong>${c.vencidas}</strong></span>` : "0", pvSemaforo(c)]),
         ["", "r", "r", "r", "r", "r", "r", "r", ""])}
         <div class="muted small mt">Semáforo: <span class="badge st-RECHAZADO">Vencidas</span> cuotas pasadas sin pagar · <span class="badge st-PARCIAL">Programa excede</span> cronograma mayor al crédito aprobado · <span class="badge st-PENDIENTE">Por despachar</span> crédito aprobado sin despachar · <span class="badge st-PAGADO">Al día</span></div>
+      </div>
+      <div class="item-actions mt">
+        <button class="btn btn-light" data-pv-extra="reportes" type="button">Reportes de la preventa</button>
+        <button class="btn btn-light" data-pv-extra="configuracion" type="button">Configuración de la preventa</button>
       </div>`;
   }
 
@@ -4835,10 +4861,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       ${pvTabla(["Cliente", "DNI", "Contacto", "Vendedor", "Línea", "Solicitado", "Aprobado", "Abonado", "Saldo", "Acciones"],
       lista.map(c => [`<strong>${esc(c.nombre)}</strong><div class="muted small">${esc(c.idCliente)}${c.activo ? "" : " · INACTIVO"}</div>`, esc(c.dni || "—"), `${esc(c.telefono || "—")}<div class="muted small">${esc(c.direccion || "")}</div>`, esc(c.vendedor || "—"), money(c.lineaCredito), money(c.solicitado), money(c.aprobado), money(c.pagado), money(c.saldo),
         `<div class="pv-acciones-fila">
-          <button class="btn btn-light btn-small" data-pv-ir="creditos" data-cli="${esc(c.idCliente)}" data-cli-nom="${esc(c.nombre)}" type="button">Créditos</button>
-          <button class="btn btn-light btn-small" data-pv-ir="cronogramas" data-cli="${esc(c.idCliente)}" data-cli-nom="${esc(c.nombre)}" type="button">Cuotas</button>
-          <button class="btn btn-light btn-small" data-pv-ir="cobranzas" data-cli="${esc(c.idCliente)}" data-cli-nom="${esc(c.nombre)}" type="button">Cobros</button>
-          <button class="btn btn-light btn-small" data-pv-ir="estados" data-cli="${esc(c.idCliente)}" data-cli-nom="${esc(c.nombre)}" type="button">Estado</button>
+          <button class="btn btn-primary btn-small" data-pv-ir="estados" data-cli="${esc(c.idCliente)}" data-cli-nom="${esc(c.nombre)}" type="button">Abrir</button>
           ${pvPuedeEscribir() ? `<button class="btn btn-light btn-small" data-pv-edit-cli="${esc(c.idPvc)}" type="button">Editar</button><button class="btn btn-danger btn-small" data-pv-quitar-cli="${esc(c.idPvc)}" type="button">Quitar</button>` : ""}
         </div>`]),
       ["", "", "", "", "r", "r", "r", "r", "r", ""])}
@@ -5860,7 +5883,10 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       renderPvCalendario(); renderPreventasLista();
     }));
     qs("#btn-pv-filtro-limpiar")?.addEventListener("click", () => { state.pv.filtro = { desde: "", hasta: "" }; renderPvCalendario(); renderPreventasLista(); });
-    qsa("#pv-nav [data-pv-sec]").forEach(b => b.addEventListener("click", () => pvSeccion(b.getAttribute("data-pv-sec"))));
+    qsa("#pv-nav [data-pv-sec]").forEach(b => b.addEventListener("click", () => {
+      if (b.getAttribute("data-pv-sec") === "clientes") { state.pv.filtroCli = ""; state.pv.filtroCliNom = ""; }
+      pvSeccion(b.getAttribute("data-pv-sec"));
+    }));
     qsa("[data-pv-close]").forEach(el => el.addEventListener("click", pvCerrarForm));
     qs("#pv-modal-save")?.addEventListener("click", pvGuardarModal);
     qsa("[data-pvsec-close]").forEach(el => el.addEventListener("click", pvCerrarSeccionModal));
@@ -5884,7 +5910,9 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       const b = ev.target.closest ? ev.target.closest("[data-pv-ir]") : null;
       if (b) { pvIrASeccion(b.getAttribute("data-pv-ir"), b.getAttribute("data-cli") || "", b.getAttribute("data-cli-nom") || ""); return; }
       const v = ev.target.closest ? ev.target.closest("[data-pv-volver-rel]") : null;
-      if (v) { state.pv.filtroCli = ""; state.pv.filtroCliNom = ""; pvSeccion(v.getAttribute("data-pv-volver-rel")); return; }
+      if (v) { state.pv.filtroCli = ""; state.pv.filtroCliNom = ""; pvSeccion("clientes"); return; }
+      const x = ev.target.closest ? ev.target.closest("[data-pv-extra]") : null;
+      if (x) { pvAbrirExtra(x.getAttribute("data-pv-extra")); return; }
       const q = ev.target.closest ? ev.target.closest("[data-pv-quitar-filtro]") : null;
       if (q) { state.pv.filtroCli = ""; state.pv.filtroCliNom = ""; pvSeccion(q.getAttribute("data-pv-quitar-filtro")); }
     });
