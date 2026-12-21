@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v227";
+  const APP_VERSION = "v228";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -1026,8 +1026,16 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       if (!e.target.checked) inp.value = "";
       updateCalcs();
     }));
+    qsa(".cdpv-sel").forEach(ch => ch.addEventListener("change", (e) => {
+      const id = e.target.getAttribute("data-id");
+      const inp = qs(`.cdpv-monto[data-id="${CSS.escape(id)}"]`);
+      if (!inp) return;
+      inp.dataset.manual = "";
+      if (!e.target.checked) inp.value = "";
+      updateCalcs();
+    }));
     qsa(".cdpv-monto").forEach(inp => {
-      inp.addEventListener("input", (e) => { const id = e.target.getAttribute("data-id"); const ch = qs(`.cdpv-sel[data-id="${CSS.escape(id)}"]`); if (ch) ch.checked = num(e.target.value) > 0; e.target.dataset.manual = "1"; updateCalcs(); });
+      inp.addEventListener("input", (e) => { e.target.dataset.manual = "1"; updateCalcs(); });
       inp.addEventListener("blur", (e) => { const max = num(e.target.getAttribute("data-max")); let v = roundMoney(num(e.target.value)); if (v > max) v = max; if (v < 0) v = 0; e.target.value = v > 0 ? v.toFixed(2) : ""; updateCalcs(); });
     });
     updateCalcs();
@@ -1035,50 +1043,37 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
 
   function autoAllocateDebts() {
     const inputs = qsa(".cd-monto");
-    const total = roundMoney(num(qs("#cd-efectivo").value) + num(qs("#cd-yape").value) + num(qs("#cd-transferencia").value));
-    // Respetar montos manuales; repartir el resto en orden (más antiguo primero)
+    const pvInputs = qsa(".cdpv-monto");
+    const total = roundMoney(num(qs("#cd-efectivo")?.value) + num(qs("#cd-yape")?.value) + num(qs("#cd-transferencia")?.value));
+    // Las casillas SELECCIONAN qué deudas/cuotas se cobran: si hay alguna marcada, el pago se reparte
+    // solo entre las marcadas (más antiguas primero). Si no hay ninguna, se reparte entre todas.
+    const selDeu = new Set(qsa(".cd-sel:checked").map(x => x.getAttribute("data-id")));
+    const selPv = new Set(qsa(".cdpv-sel:checked").map(x => x.getAttribute("data-id")));
+    const haySeleccion = selDeu.size > 0 || selPv.size > 0;
+    const participa = (inp, sel) => !haySeleccion || sel.has(inp.getAttribute("data-id"));
     // El monto sin deuda registrada tambien descuenta del resto repartible (no se duplica contra las deudas existentes)
     let manualSum = roundMoney(num(qs("#cd-sindeuda-monto")?.value));
-    // Las cuotas PRE VENTAS manuales tambien descuentan del resto (orden: deudas de pedidos primero, luego cuotas)
-    qsa(".cdpv-monto").forEach(inp => { if (inp.dataset.manual === "1") manualSum = roundMoney(manualSum + Math.min(roundMoney(num(inp.value)), num(inp.getAttribute("data-max")))); });
-    const autoInputs = [];
-    inputs.forEach(inp => {
+    const autoDeu = [], autoPv = [];
+    const clasificar = (inp, sel, auto) => {
       const max = num(inp.getAttribute("data-max"));
+      if (!participa(inp, sel)) { inp.dataset.manual = ""; inp.value = ""; return; }
       if (inp.dataset.manual === "1") {
-        let v = roundMoney(num(inp.value));
-        if (v > max) v = max;
-        if (v < 0) v = 0;
-        // OJO: no reescribir inp.value aqui (se ejecuta en cada tecla y rompia la escritura manual, ej. "10." -> "10.00"); el formato se normaliza al salir del campo (blur)
-        const ch = qs(`.cd-sel[data-id="${inp.getAttribute("data-id")}"]`);
-        if (ch) ch.checked = v > 0;
+        let v = roundMoney(num(inp.value)); if (v > max) v = max; if (v < 0) v = 0;
+        // OJO: no reescribir inp.value aqui (se ejecuta en cada tecla y rompe la escritura manual, ej. "10." -> "10.00"); el formato se normaliza al salir del campo (blur)
         manualSum = roundMoney(manualSum + v);
-      } else {
-        autoInputs.push(inp);
-      }
-    });
+      } else auto.push(inp);
+    };
+    inputs.forEach(inp => clasificar(inp, selDeu, autoDeu));
+    pvInputs.forEach(inp => clasificar(inp, selPv, autoPv));
     let remaining = Math.max(0, roundMoney(total - manualSum));
-    autoInputs.forEach(inp => {
+    const repartir = (inp) => {
       const max = num(inp.getAttribute("data-max"));
       const v = roundMoney(Math.min(max, remaining));
       inp.value = v > 0 ? v.toFixed(2) : "";
-      const ch = qs(`.cd-sel[data-id="${inp.getAttribute("data-id")}"]`);
-      if (ch) ch.checked = v > 0;
       remaining = roundMoney(remaining - v);
-    });
-    // Cuotas PRE VENTAS: manuales se respetan (ya descontadas arriba); el resto del pago se reparte a las mas antiguas
-    qsa(".cdpv-monto").forEach(inp => {
-      const max = num(inp.getAttribute("data-max"));
-      const id = inp.getAttribute("data-id");
-      if (inp.dataset.manual === "1") {
-        let v = roundMoney(num(inp.value)); if (v > max) v = max; if (v < 0) v = 0;
-        const ch = qs(`.cdpv-sel[data-id="${CSS.escape(id)}"]`); if (ch) ch.checked = v > 0;
-      } else {
-        const v = roundMoney(Math.min(max, remaining));
-        inp.value = v > 0 ? v.toFixed(2) : "";
-        const ch = qs(`.cdpv-sel[data-id="${CSS.escape(id)}"]`); if (ch) ch.checked = v > 0;
-        remaining = roundMoney(remaining - v);
-      }
-    });
+    };
+    autoDeu.forEach(repartir);
+    autoPv.forEach(repartir);
   }
 
   function renderDebts(data) {
@@ -1141,12 +1136,12 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
         </div>
       </div>`).join("");
 
+    // La casilla solo SELECCIONA: el monto se reparte desde lo que el cliente paga (o se escribe a mano)
     qsa(".cd-sel").forEach(ch => ch.addEventListener("change", (e) => {
       const id = e.target.getAttribute("data-id");
       const inp = qs(`.cd-monto[data-id="${id}"]`);
       if (!inp) return;
-      inp.dataset.manual = "1";
-      if (e.target.checked && !inp.value) inp.value = inp.getAttribute("data-max") || "";
+      inp.dataset.manual = "";
       if (!e.target.checked) inp.value = "";
       updateCalcs();
     }));
@@ -1387,7 +1382,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     const faltaEl = qs("#calc-deuda-falta");
     if (faltaEl) {
       if (selTotal > 0 && exceso > 0) {
-        faltaEl.textContent = `Exceso: ${money(exceso)}`;
+        faltaEl.textContent = `Exceso: ${money(exceso)} (no se cobra: regístralo como monto sin deuda o devuélvelo como vuelto)`;
         faltaEl.className = "text-danger";
       } else {
         faltaEl.textContent = money(faltaCuadrar);
