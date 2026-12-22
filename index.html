@@ -182,7 +182,7 @@
           <button class="admin-nav-btn" data-admin-sec="usuarios"><svg class="nav-ico" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="5" r="2.6"/><path d="M3 13.2c.5-2.6 2.5-4 5-4s4.5 1.4 5 4"/></svg> Usuarios</button>
           <button class="admin-nav-btn" data-admin-sec="vendedores"><svg class="nav-ico" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.5h12v7.5H2zM6 5.5V4a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.5M2 9h12"/></svg> Vendedores</button>
           <button class="admin-nav-btn" data-admin-sec="clientes"><svg class="nav-ico" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="5.5" r="2.2"/><path d="M1.8 13c.4-2.3 1.9-3.5 3.7-3.5S8.8 10.7 9.2 13"/><circle cx="11.4" cy="5.8" r="1.8"/><path d="M10 9.8c1.9 0 3.3 1.1 3.7 3.2"/></svg> Clientes</button>
-          <button class="admin-nav-btn" data-admin-sec="deudas" title="Deudas y movimientos"><svg class="nav-ico" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3.5h12v9H2zM2 6.5h12"/><circle cx="10.8" cy="10" r="1.1"/></svg> Deudas/Movimientos</button>
+          <button class="admin-nav-btn" data-admin-sec="deudas" title="Deudas y movimientos"><svg class="nav-ico" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3.5h12v9H2zM2 6.5h12"/><circle cx="10.8" cy="10" r="1.1"/></svg> Deudas</button>
           <button class="admin-nav-btn hidden" id="nav-asistencias" data-admin-sec="asistencias"><svg class="nav-ico" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="12" height="11" rx="1.5"/><path d="M2 6.5h12M5.5 1.8v2.4M10.5 1.8v2.4"/><path d="m5.6 10.6 1.5 1.5 3-3"/></svg> Asistencias</button>
           <button class="admin-nav-btn hidden" id="nav-nuevo" data-admin-sec="nuevo"><svg class="nav-ico" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6.2 11 2.5v11L2 9.8zM11 5.5l3-1v7l-3-1"/><path d="M4 10v3.2h2.4V10.8"/></svg> PRE VENTAS</button>
         </div>
@@ -764,7 +764,39 @@
                 <p class="muted small" id="cobro-subtitle">Ingresa el pago (Efectivo/Yape/Transferencia). La app lo reparte automáticamente a las deudas más antiguas; si quieres, ajusta el monto de una deuda o de una cuota PRE VENTAS.</p>
                 <div id="cobro-no-deudas" class="debt-alert ok hidden">CLIENTE NO REGISTRA DEUDAS PENDIENTES</div>
                 <div id="cobro-deuda-body">
-                  <div class="grid2 mt" id="cd-destino-wrap">
+                  <div class="cobro-paso"><span class="cobro-paso-n">1</span> ¿Qué paga el cliente?</div>
+                  <div class="grid3">
+                    <div>
+                      <label for="cd-efectivo">Efectivo (S/)</label>
+                      <input id="cd-efectivo" type="number" step="0.01" min="0" inputmode="decimal" />
+                    </div>
+                    <div>
+                      <label for="cd-yape">Yape (S/)</label>
+                      <input id="cd-yape" type="number" step="0.01" min="0" inputmode="decimal" />
+                    </div>
+                    <div>
+                      <label for="cd-transferencia">Transferencia (S/)</label>
+                      <input id="cd-transferencia" type="number" step="0.01" min="0" inputmode="decimal" />
+                    </div>
+                  </div>
+                  <p class="muted small" style="margin:4px 0 0">Escribe lo que se <strong>aplica</strong> a las deudas (no lo que el cliente entrega). Si entrega de más, usa “Cliente paga con” y registra el cambio.</p>
+                  <div class="grid2 mt">
+                    <div class="calc-row-input">
+                      <label for="cd-recibido">Cliente paga con (efectivo)</label>
+                      <input id="cd-recibido" type="number" step="0.01" min="0" inputmode="decimal" placeholder="Ej: 20" />
+                    </div>
+                    <div id="calc-deuda-vuelto-wrap" class="hidden text-success">Cambio a devolver: <strong id="calc-deuda-vuelto">S/ 0.00</strong></div>
+                  </div>
+                  <div id="cd-vuelto-wrap" class="mt hidden">
+                    <p class="muted small" style="margin:0 0 4px">El cambio se entrega al cliente: registra por qué medio para que la caja cuadre.</p>
+                    <div class="grid2">
+                      <div><label for="cd-vuelto-via">Vuelto entregado por *</label><select id="cd-vuelto-via"><option value="">Sin vuelto registrado</option><option value="EFECTIVO">Efectivo (repartidor)</option><option value="YAPE">Yape (repartidor)</option><option value="TRANSFERENCIA">Transferencia (repartidor)</option><option value="OFICINA_YAPE">Oficina (Yape al cliente)</option><option value="OFICINA_EFECTIVO">Oficina (efectivo)</option></select></div>
+                      <div><label for="cd-vuelto-nota">Nota del vuelto (opcional)</label><input id="cd-vuelto-nota" placeholder="Ej.: oficina yapeó al cliente, no tenía sencillo" /></div>
+                    </div>
+                  </div>
+
+                  <div class="cobro-paso mt"><span class="cobro-paso-n">2</span> ¿A qué deuda se aplica?</div>
+                  <div class="grid2" id="cd-destino-wrap">
                     <div>
                       <label for="cd-destino-abono">Abono dirigido a</label>
                       <select id="cd-destino-abono">
@@ -779,21 +811,6 @@
                   </div>
                   <p class="muted small" style="margin:4px 0 6px">Elige a qué deuda aplicar el pago. Si no eliges, se reparte a lo más antiguo (pedidos y luego cuotas). Un monto escrito a mano siempre se respeta.</p>
                   <div id="cobro-deudas-list" class="muted">Sin deudas pendientes.</div>
-                  <p class="muted small" style="margin:6px 0 0">Escribe lo que se <strong>aplica</strong> a las deudas (no lo que el cliente entrega). Si entrega de más, usa “Cliente paga con” y registra el cambio abajo.</p>
-                  <div class="grid3 mt">
-                    <div>
-                      <label for="cd-efectivo">Efectivo (S/)</label>
-                      <input id="cd-efectivo" type="number" step="0.01" min="0" inputmode="decimal" />
-                    </div>
-                    <div>
-                      <label for="cd-yape">Yape (S/)</label>
-                      <input id="cd-yape" type="number" step="0.01" min="0" inputmode="decimal" />
-                    </div>
-                    <div>
-                      <label for="cd-transferencia">Transferencia (S/)</label>
-                      <input id="cd-transferencia" type="number" step="0.01" min="0" inputmode="decimal" />
-                    </div>
-                  </div>
                   <div id="cobro-pv-block" class="mt hidden">
                     <h4 style="margin:0 0 4px">Cuotas PRE VENTAS por cobrar</h4>
                     <p class="muted small" style="margin:0 0 6px">Cuotas vigentes del cliente en PRE VENTAS. El mismo pago de arriba se reparte aquí también (primero las deudas de pedidos, luego las cuotas más antiguas).</p>
@@ -804,22 +821,11 @@
                     <input id="cd-sindeuda-monto" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0.00" />
                     <p class="muted small" style="margin-top:4px">Si el cliente paga algo que no figura como deuda, ingrésalo aquí: se registra y se cobra en el acto, con su movimiento en su historial.</p>
                   </div>
-                  <div class="calc mt">
+                  <div class="cobro-paso mt"><span class="cobro-paso-n">3</span> Totales</div>
+                  <div class="calc">
                     <div>Total a abonar: <strong id="calc-deuda-seleccionado">S/ 0.00</strong></div>
                     <div>Total ingresado: <strong id="calc-cobro-deuda">S/ 0.00</strong></div>
                     <div>Falta por cuadrar: <strong id="calc-deuda-falta">S/ 0.00</strong></div>
-                    <div class="calc-row-input">
-                      <label for="cd-recibido">Cliente paga con (efectivo)</label>
-                      <input id="cd-recibido" type="number" step="0.01" min="0" inputmode="decimal" placeholder="Ej: 20" />
-                    </div>
-                    <div id="calc-deuda-vuelto-wrap" class="hidden text-success">Cambio a devolver: <strong id="calc-deuda-vuelto">S/ 0.00</strong></div>
-                    <div id="cd-vuelto-wrap" class="mt hidden">
-                      <p class="muted small" style="margin:0 0 4px">El cambio se entrega al cliente: registra por qué medio para que la caja cuadre.</p>
-                      <div class="grid2">
-                        <div><label for="cd-vuelto-via">Vuelto entregado por *</label><select id="cd-vuelto-via"><option value="">Sin vuelto registrado</option><option value="EFECTIVO">Efectivo (repartidor)</option><option value="YAPE">Yape (repartidor)</option><option value="TRANSFERENCIA">Transferencia (repartidor)</option><option value="OFICINA_YAPE">Oficina (Yape al cliente)</option><option value="OFICINA_EFECTIVO">Oficina (efectivo)</option></select></div>
-                        <div><label for="cd-vuelto-nota">Nota del vuelto (opcional)</label><input id="cd-vuelto-nota" placeholder="Ej.: oficina yapeó al cliente, no tenía sencillo" /></div>
-                      </div>
-                    </div>
                   </div>
                 </div>
               </div>

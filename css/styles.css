@@ -1137,3 +1137,27 @@ body.dark .cmd-item.active { color: #cfe6ff; }
 .acc-collapsed > h3 { margin-bottom: 0; }
 .acc-collapsed .acc-toggle svg { transform: rotate(-90deg); }
 .acc-hidden { display: none !important; }
+
+/* ===== v247: ningun nombre de boton se sale de su caja ===== */
+.top-actions > * { flex: 0 0 auto; }
+.topbar .btn, .topbar .theme-toggle { white-space: nowrap; }
+@media (max-width: 640px) {
+  .cmd-btn-txt { display: none; }
+  #btn-cmd { min-width: 40px; justify-content: center; }
+}
+@media (max-width: 400px) {
+  .topbar { padding: 8px; gap: 6px; }
+  .topbar .btn, .topbar .theme-toggle { padding: 6px; font-size: 11.5px; }
+  .admin-nav-btn, .route-nav-btn { font-size: 11px; padding: 8px 4px; overflow-wrap: anywhere; }
+}
+
+/* ===== v248: tarjeta de cobro en pasos numerados (mas clara de llenar) ===== */
+.cobro-paso { display: flex; align-items: center; gap: 8px; font-weight: 700; color: var(--text-strong); font-size: 12.5px; text-transform: uppercase; letter-spacing: .03em; margin: 2px 0 6px; }
+.cobro-paso-n { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: var(--primary); color: #fff; font-size: 11px; font-weight: 700; flex: 0 0 auto; }
+body.dark .cobro-paso-n { color: #0c1b2a; }
+#cobro-deuda-body .calc { background: var(--bg-subtle); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+#cobro-deuda-body .debt-row { background: var(--card); }
+
+@media (max-width: 400px) {
+  .topbar .btn, .topbar .theme-toggle { padding: 6px 5px; font-size: 11px; letter-spacing: -0.01em; }
+}
