@@ -705,16 +705,23 @@
 
               <div class="card" id="pago-card">
                 <h3>Pago de esta entrega</h3>
-                <div class="grid3">
-                  <div>
+                <div class="muted small" style="margin-bottom:4px">¿Con qué método(s) paga el cliente? Elige uno o varios y aparecerá su monto.</div>
+                <div class="metodos-chips" id="p-metodos-chips">
+                  <button type="button" class="metodo-chip active" data-metodo="efectivo" aria-pressed="true">Efectivo</button>
+                  <button type="button" class="metodo-chip" data-metodo="yape" aria-pressed="false">Yape</button>
+                  <button type="button" class="metodo-chip" data-metodo="transferencia" aria-pressed="false">Transferencia</button>
+                  <span class="muted small" style="align-self:center">Total: <strong id="p-metodos-total">S/ 0.00</strong></span>
+                </div>
+                <div class="metodos-grid">
+                  <div id="p-efectivo-wrap">
                     <label for="p-efectivo">Efectivo (S/)</label>
                     <input id="p-efectivo" type="number" step="0.01" min="0" inputmode="decimal" />
                   </div>
-                  <div>
+                  <div id="p-yape-wrap" class="hidden">
                     <label for="p-yape">Yape (S/)</label>
                     <input id="p-yape" type="number" step="0.01" min="0" inputmode="decimal" />
                   </div>
-                  <div>
+                  <div id="p-transferencia-wrap" class="hidden">
                     <label for="p-transferencia">Transferencia (S/)</label>
                     <input id="p-transferencia" type="number" step="0.01" min="0" inputmode="decimal" />
                   </div>
@@ -765,16 +772,22 @@
                 <div id="cobro-no-deudas" class="debt-alert ok hidden">CLIENTE NO REGISTRA DEUDAS PENDIENTES</div>
                 <div id="cobro-deuda-body">
                   <div class="cobro-paso"><span class="cobro-paso-n">1</span> ¿Qué paga el cliente?</div>
-                  <div class="grid3">
-                    <div>
+                  <div class="metodos-chips" id="cd-metodos-chips">
+                    <button type="button" class="metodo-chip active" data-metodo="efectivo" aria-pressed="true">Efectivo</button>
+                    <button type="button" class="metodo-chip" data-metodo="yape" aria-pressed="false">Yape</button>
+                    <button type="button" class="metodo-chip" data-metodo="transferencia" aria-pressed="false">Transferencia</button>
+                    <span class="muted small" style="align-self:center">Total: <strong id="cd-metodos-total">S/ 0.00</strong></span>
+                  </div>
+                  <div class="metodos-grid">
+                    <div id="cd-efectivo-wrap">
                       <label for="cd-efectivo">Efectivo (S/)</label>
                       <input id="cd-efectivo" type="number" step="0.01" min="0" inputmode="decimal" />
                     </div>
-                    <div>
+                    <div id="cd-yape-wrap" class="hidden">
                       <label for="cd-yape">Yape (S/)</label>
                       <input id="cd-yape" type="number" step="0.01" min="0" inputmode="decimal" />
                     </div>
-                    <div>
+                    <div id="cd-transferencia-wrap" class="hidden">
                       <label for="cd-transferencia">Transferencia (S/)</label>
                       <input id="cd-transferencia" type="number" step="0.01" min="0" inputmode="decimal" />
                     </div>

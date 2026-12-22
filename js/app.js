@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v248";
+  const APP_VERSION = "v249";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -761,7 +761,8 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     tog("detail-estado-wrap", isDebtMode);
     const agCard = qs("#agregados-card"); if (agCard) agCard.classList.toggle("hidden", isDebtMode || !!state.current?.esSoloCobro || !state.isAdmin);
     const agRead = qs("#detail-agregados-readonly");
-    if (agRead) agRead.classList.toggle("hidden", isDebtMode || !!state.current?.esSoloCobro || !(!state.isAdmin && ((Array.isArray(state.current?.agregados)&&state.current.agregados.length) || num(state.current?.agregadosMonto)>0)));
+    // El desglose (original + agregados + totales) se ve siempre en un pedido normal del repartidor, aunque no tenga agregados
+    if (agRead) agRead.classList.toggle("hidden", isDebtMode || !!state.current?.esSoloCobro || !!state.isAdmin);
     tog("ajuste-wrap", isDebtMode || !!state.current?.esSoloCobro || noEntrega);
     tog("reprogramacion-wrap", isDebtMode || est !== "REPROGRAMADO");
     const fr = qs("#fecha-reprogramacion");
@@ -837,6 +838,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     // Cada visita arranca limpia: destino automático y solo las deudas asignadas
     const destSel = qs("#cd-destino-abono"); if (destSel) destSel.value = "AUTO";
     const otrasChk = qs("#cd-incluir-otras"); if (otrasChk) otrasChk.checked = false;
+    resetMetodoChips();
     state.returnTo = from;
     const dc=qs("#detail-cliente"); if(dc) dc.textContent = e.cliente || "(Sin cliente)";
     const dm=qs("#detail-meta"); if(dm) {
@@ -1339,6 +1341,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     const ya = num(qs("#p-yape")?.value);
     const tr = num(qs("#p-transferencia")?.value);
     const total = roundMoney(ef + ya + tr);
+    const pMetTot = qs("#p-metodos-total"); if (pMetTot) pMetTot.textContent = money(total);
     const saldo = noEntrega ? 0 : Math.max(0, roundMoney(monto - total));
 
     const calcMonto = qs("#calc-monto");
@@ -1389,6 +1392,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     const cdYa = num(cdYaEl && cdYaEl.value);
     const cdTr = num(cdTrEl && cdTrEl.value);
     const cobro = roundMoney(cdEf + cdYa + cdTr);
+    const cdMetTot = qs("#cd-metodos-total"); if (cdMetTot) cdMetTot.textContent = money(cobro);
     autoAllocateDebts();
 
     const cdMontoInputs = qsa(".cd-monto");
@@ -4824,6 +4828,29 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     applyTheme(t);
   }
 
+  // ===== Métodos de pago dinámicos: chips que muestran solo los montos elegidos =====
+  function initMetodoChips(chipsId, prefijo) {
+    const chips = qsa(`#${chipsId} .metodo-chip`);
+    if (!chips.length) return () => {};
+    const sync = () => {
+      chips.forEach(ch => {
+        const met = ch.getAttribute("data-metodo");
+        const on = ch.classList.contains("active");
+        ch.setAttribute("aria-pressed", String(on));
+        const wrap = qs(`#${prefijo}-${met}-wrap`);
+        if (wrap) wrap.classList.toggle("hidden", !on);
+        if (!on) { const inp = qs(`#${prefijo}-${met}`); if (inp) inp.value = ""; }
+      });
+    };
+    chips.forEach(ch => ch.addEventListener("click", () => { ch.classList.toggle("active"); sync(); updateCalcs(); }));
+    return sync;
+  }
+  let _syncMetodosPago = null, _syncMetodosCobro = null;
+  function resetMetodoChips() {
+    ["p-metodos-chips", "cd-metodos-chips"].forEach(id => qsa(`#${id} .metodo-chip`).forEach(ch => ch.classList.toggle("active", ch.getAttribute("data-metodo") === "efectivo")));
+    _syncMetodosPago?.(); _syncMetodosCobro?.();
+  }
+
   // ===== Buscador global de secciones y acciones (Ctrl+K), estilo Fiori =====
   let _cmdItems = [], _cmdIdx = 0;
   function cmdItems() {
@@ -7391,6 +7418,8 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       el.addEventListener("change", updateCalcs);
     });
     qs("#btn-save").addEventListener("click", saveCurrent);
+    _syncMetodosPago = initMetodoChips("p-metodos-chips", "p");
+    _syncMetodosCobro = initMetodoChips("cd-metodos-chips", "cd");
     // Destino del abono (pedidos / PRE VENTAS): al cambiarlo se redistribuye el monto ingresado
     qs("#cd-destino-abono")?.addEventListener("change", () => { qsa(".cd-monto, .cdpv-monto").forEach(x => { x.dataset.manual = ""; x.value = ""; }); updateCalcs(); });
     qs("#cd-incluir-otras")?.addEventListener("change", (ev) => {

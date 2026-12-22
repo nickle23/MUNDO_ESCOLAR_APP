@@ -1161,3 +1161,13 @@ body.dark .cobro-paso-n { color: #0c1b2a; }
 @media (max-width: 400px) {
   .topbar .btn, .topbar .theme-toggle { padding: 6px 5px; font-size: 11px; letter-spacing: -0.01em; }
 }
+
+/* ===== v249: metodos de pago dinamicos (chips) ===== */
+.metodos-chips { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 2px 0 8px; }
+.metodo-chip { border: 1px solid var(--border-strong); background: var(--card); color: var(--text); border-radius: 999px; padding: 6px 14px; font-weight: 600; font-size: 12.5px; cursor: pointer; transition: background-color .12s ease, border-color .12s ease, color .12s ease; }
+.metodo-chip:hover { border-color: var(--primary); color: var(--primary-dark); }
+.metodo-chip.active { background: var(--primary); border-color: var(--primary-dark); color: #fff; }
+.metodo-chip:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+body.dark .metodo-chip.active { color: #0c1b2a; }
+.metodos-grid { display: flex; flex-wrap: wrap; gap: 10px; }
+.metodos-grid > * { flex: 1 1 180px; min-width: 0; }
