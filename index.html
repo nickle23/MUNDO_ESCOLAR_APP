@@ -801,15 +801,15 @@
                       <label for="cd-destino-abono">Abono dirigido a</label>
                       <select id="cd-destino-abono">
                         <option value="AUTO">Automático (más antiguo primero)</option>
-                        <option value="PEDIDOS">Deuda de pedidos (fiado en ruta)</option>
-                        <option value="PREVENTA">Cuotas PRE VENTAS</option>
+                        <option value="PEDIDOS">Deuda Ruta</option>
+                        <option value="PREVENTA">Deuda Pre Venta</option>
                       </select>
                     </div>
                     <div style="display:flex;align-items:flex-end">
                       <label class="check check-field"><input type="checkbox" id="cd-incluir-otras" /> <span>Incluir otras deudas/cuotas del cliente</span></label>
                     </div>
                   </div>
-                  <p class="muted small" style="margin:4px 0 6px">Elige a qué deuda aplicar el pago. Si no eliges, se reparte a lo más antiguo (pedidos y luego cuotas). Un monto escrito a mano siempre se respeta.</p>
+                  <p class="muted small" style="margin:4px 0 6px">Elige a qué deuda aplicar el pago: <strong>Deuda Ruta</strong> (fiado de pedidos en ruta) o <strong>Deuda Pre Venta</strong> (cuotas de preventa). Si no eliges, se reparte a lo más antiguo. Un monto escrito a mano siempre se respeta.</p>
                   <div id="cobro-deudas-list" class="muted">Sin deudas pendientes.</div>
                   <div id="cobro-pv-block" class="mt hidden">
                     <h4 style="margin:0 0 4px">Cuotas PRE VENTAS por cobrar</h4>
