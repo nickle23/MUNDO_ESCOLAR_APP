@@ -87,9 +87,21 @@ export async function getDebtsForClients(pool, ids) {
 export async function getClientDebts(params) {
   const user = await requireAuth(params);
   const idCliente = String(params.idCliente || '').trim();
-  if (user.puedeVerDeudas === false) return { ok: true, idCliente, saldoTotal: 0, deudas: [], sinPermiso: true };
-  if (!idCliente) throw new Error('Falta el identificador del cliente.');
   const pool = await getPool();
+  // "Puede ver deudas" apagado: se respeta, SALVO que sea un repartidor con un cobro asignado de este cliente:
+  // en esa visita necesita ver exactamente las deudas que va a cobrar (de lo contrario la tarjeta de cobro queda vacía).
+  if (user.puedeVerDeudas === false) {
+    let asignadoACobro = false;
+    if (idCliente && String(user.rol || '').toUpperCase() !== 'ADMIN') {
+      try {
+        const rc = await pool.request().input('cli', sql.NVarChar(50), idCliente).input('u', sql.NVarChar(50), String(user.id || ''))
+          .query("SELECT TOP 1 1 AS ok FROM dbo.ENTREGAS e INNER JOIN dbo.INDICE_RUTAS r ON r.ID_RUTA=e.ID_RUTA WHERE e.ID_CLIENTE=@cli AND ISNULL(e.ES_SOLO_COBRO,0)=1 AND r.ID_USUARIO=@u");
+        asignadoACobro = !!rc.recordset[0];
+      } catch (e) { asignadoACobro = false; }
+    }
+    if (!asignadoACobro) return { ok: true, idCliente, saldoTotal: 0, deudas: [], sinPermiso: true };
+  }
+  if (!idCliente) throw new Error('Falta el identificador del cliente.');
   if (String(user.rol || '').toUpperCase() !== 'ADMIN' && !(await clienteEsDelRepartidor(pool, user, idCliente))) {
     throw new Error('Este cliente no está asignado a tus rutas.');
   }
