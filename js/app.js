@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v242";
+  const APP_VERSION = "v243";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -1055,19 +1055,13 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     };
     const todas = [];
     for (const pv of prevs) for (const c of pv.cuotas) todas.push({ pv, c });
+    // Estricto: con cuotas asignadas solo se muestran esas (nunca el resto de la preventa)
     const planCuotas = plan.length ? todas.filter(x => plan.includes(`PV|${x.pv.idPreventa}|${x.c.idCuota}`)) : todas;
-    const otras = plan.length ? todas.filter(x => !plan.includes(`PV|${x.pv.idPreventa}|${x.c.idCuota}`)) : [];
     const grupos = (arr) => { const map = new Map(); for (const x of arr) { if (!map.has(x.pv.idPreventa)) map.set(x.pv.idPreventa, { pv: x.pv, cuotas: [] }); map.get(x.pv.idPreventa).cuotas.push(x.c); } return [...map.values()]; };
     const htmlGrupo = (g) => `<div class="pv-grupo-cobro">${esc(g.pv.codigo || "PRE VENTAS")} · ${esc(g.pv.nombre || "")} · ${g.cuotas.length} cuota(s) · ${money(roundMoney(g.cuotas.reduce((a, c) => a + num(c.saldo), 0)))}</div>` + g.cuotas.map(c => fila(g.pv, c)).join("");
     list.innerHTML = grupos(planCuotas).map(htmlGrupo).join("")
-      + (plan.length && !planCuotas.length ? `<div class="muted small">Las cuotas asignadas a esta visita ya están saldadas.</div>` : "")
-      + (otras.length ? `<button type="button" class="btn btn-light btn-small mt" id="pv-otras-toggle">Mostrar otras cuotas del cliente (${otras.length})</button><div id="pv-otras-list" class="hidden"></div>` : "");
+      + (plan.length && !planCuotas.length ? `<div class="muted small">Las cuotas asignadas a esta visita ya están saldadas.</div>` : "");
     bind(list);
-    qs("#pv-otras-toggle")?.addEventListener("click", () => {
-      const box = qs("#pv-otras-list"); const btn = qs("#pv-otras-toggle"); if (!box || !btn) return;
-      if (box.classList.contains("hidden")) { box.innerHTML = grupos(otras).map(htmlGrupo).join(""); bind(box); box.classList.remove("hidden"); btn.textContent = `Ocultar otras cuotas del cliente (${otras.length})`; }
-      else { box.classList.add("hidden"); box.innerHTML = ""; btn.textContent = `Mostrar otras cuotas del cliente (${otras.length})`; }
-    });
     updateCalcs();
   }
 
@@ -1199,17 +1193,12 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
         });
       });
     };
-    const otras = planCobro.length ? items.filter(d => !planDeu.includes(String(d.idDeuda))) : [];
+    // Estricto: en una visita con deudas asignadas el repartidor SOLO ve esas; no se le ofrece el resto del cliente
     const cobroList = qs("#cobro-deudas-list");
     cobroList.innerHTML = asignadas.map(filaDeuda).join("")
-      + (planCobro.length ? `<div class="muted small mt">Esta visita: ${asignadas.length} deuda(s) asignada(s)${otras.length ? ` · el cliente tiene ${otras.length} más` : ""}.</div>` : "")
-      + (otras.length ? `<button type="button" class="btn btn-light btn-small mt" id="cd-otras-toggle">Mostrar otras deudas del cliente (${otras.length})</button><div id="cd-otras-list" class="hidden"></div>` : "");
+      + (planCobro.length ? `<div class="muted small mt">Esta visita: ${asignadas.length} deuda(s) asignada(s) por el administrador.</div>` : "")
+      + (planCobro.length && !asignadas.length ? `<div class="muted small">Las deudas asignadas a esta visita ya no tienen saldo pendiente.</div>` : "");
     bindDeuda(cobroList);
-    qs("#cd-otras-toggle")?.addEventListener("click", () => {
-      const box = qs("#cd-otras-list"); const btn = qs("#cd-otras-toggle"); if (!box || !btn) return;
-      if (box.classList.contains("hidden")) { box.innerHTML = otras.map(filaDeuda).join(""); bindDeuda(box); box.classList.remove("hidden"); btn.textContent = `Ocultar otras deudas del cliente (${otras.length})`; }
-      else { box.classList.add("hidden"); box.innerHTML = ""; btn.textContent = `Mostrar otras deudas del cliente (${otras.length})`; }
-    });
     updateCalcs();
   }
 
@@ -2464,6 +2453,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     if (isLayerOpen("info-modal")) return closeInfoModal();
     if (isLayerOpen("cuenta-modal")) return closeCuentaModal();
     if (isLayerOpen("deuda-modal")) return closeDeudaModal();
+    if (isLayerOpen("panel-modal")) return hideLayer("panel-modal");
     if (isLayerOpen("detail-modal")) return closeDetailModal();
     if (isLayerOpen("form-modal")) return closeFormModal();
     if (isLayerOpen("app-modal")) return closeModal();
@@ -2471,7 +2461,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
   function closeAllModals() {
     hideLayer("app-modal"); hideLayer("form-modal"); hideLayer("detail-modal"); hideLayer("cal-modal"); hideLayer("backup-modal"); hideLayer("cuenta-modal"); hideLayer("deuda-modal"); hideLayer("info-modal");
     hideLayer("asist-modal"); hideLayer("asist-dia-modal"); hideLayer("asist-reporte-modal"); hideLayer("feriados-modal"); hideLayer("empleados-modal");
-    hideLayer("pv-sec-modal"); hideLayer("pv-modal"); hideLayer("pv-ws-modal"); hideLayer("pv-filtro-modal"); hideLayer("fecha-modal");
+    hideLayer("pv-sec-modal"); hideLayer("pv-modal"); hideLayer("pv-ws-modal"); hideLayer("pv-filtro-modal"); hideLayer("fecha-modal"); hideLayer("panel-modal"); hideLayer("cmd-modal");
     cerrarAltaRapida(null);
     closePinModal(null);
     const vd = qs("#view-detail"); if (vd) vd.classList.add("hidden");
@@ -2553,8 +2543,21 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     return unico.replace(/^DEU\|/, "");
   }
 
+  // Abre en un MODAL CENTRADO el contenido que se va a editar (mueve el nodo: conserva sus eventos)
+  function abrirPanelModal(el, titulo, sub) {
+    const m = qs("#panel-modal"), body = qs("#panel-modal-body");
+    if (!m || !body || !el) return;
+    const t = qs("#panel-modal-title"); if (t) t.textContent = titulo || "Editar";
+    const s = qs("#panel-modal-sub"); if (s) s.textContent = sub || "";
+    el.classList.remove("hidden");
+    body.innerHTML = "";
+    body.appendChild(el);
+    showLayer("panel-modal");
+  }
+
   async function loadAdminRouteDetail(idRuta) {
     if (!state.session || !state.isAdmin) return;
+    hideLayer("panel-modal"); // lo que se estaba editando se recarga desde cero
     const box = qs("#admin-route-detail");
     if (!box) return;
     qsa("#app-modal .modal-panel > .order-bar").forEach(el => el.remove());
@@ -2700,7 +2703,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
         erSel.innerHTML = erOpts;
         erSel.value = curId;
       }
-      qs("#btn-admin-edit-ruta")?.addEventListener("click", () => { qs("#admin-edit-ruta-wrap", box)?.classList.toggle("hidden"); });
+      qs("#btn-admin-edit-ruta")?.addEventListener("click", () => abrirPanelModal(qs("#admin-edit-ruta-wrap", box), `Editar ruta ${r.idRuta || ""}`, "Fecha, repartidor y hoja de la ruta"));
       r.autoventa = res.autoventa || null;
       renderAdminAutoventa(res.autoventa, finalizada);
       try {
@@ -2766,7 +2769,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
         } catch (e) { toast(e.message || String(e), 4500); }
         finally { showLoading(false); }
       }));
-      qs("#adm-er-cancel")?.addEventListener("click", () => qs("#admin-edit-ruta-wrap", box)?.classList.add("hidden"));
+      qs("#adm-er-cancel")?.addEventListener("click", () => { qs("#admin-edit-ruta-wrap", box)?.classList.add("hidden"); hideLayer("panel-modal"); });
       qs("#adm-er-save")?.addEventListener("click", async () => {
         const msgE = qs("#adm-er-msg", box);
         const fechaE = qs("#adm-er-fecha", box)?.value || "";
@@ -2813,17 +2816,19 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
         const id = btn.getAttribute("data-admin-inline-ent");
         const tr = qs(`#adm-inline-row-${id}`); if(!tr) return;
         const ent = ents.find(x => String(x.idEntrega) === String(id));
-        tr.classList.toggle("hidden");
-        tr.dataset.abierto = tr.classList.contains("hidden") ? "" : "1";
-        if (!tr.classList.contains("hidden") && ent) {
+        // En vez de desglosar la tabla hacia abajo: el contenido se abre en el modal centrado
+        const panel = tr.querySelector(".adm-inline-panel");
+        if (!panel) return;
+        if (ent) {
           const list = qs(`#adm-ie-ag-${id}`); if (list) list.innerHTML = "";
           (Array.isArray(ent.agregados)?ent.agregados:[]).forEach(a=>addIeAgRow(id,a));
           const vendSel = qs(`#adm-ie-vend-${id}`); if (vendSel) { const pv = vendSel.value || ent.vend || ''; vendSel.innerHTML = getVendedorOptions(pv); if (pv) vendSel.value = pv; }
           calcIeTotal(id);
         }
+        abrirPanelModal(panel, `Editar pedido ${id}`, ent?.cliente || "");
       }));
       qsa("[data-adm-ie-add-ag]", box).forEach(btn => btn.addEventListener("click", ()=> addIeAgRow(btn.getAttribute("data-adm-ie-add-ag"), {}, { focus: true })));
-      qsa("[data-adm-ie-cancel]", box).forEach(btn => btn.addEventListener("click", ()=> { const id=btn.getAttribute("data-adm-ie-cancel"); qs(`#adm-inline-row-${id}`)?.classList.add("hidden"); }));
+      qsa("[data-adm-ie-cancel]", box).forEach(btn => btn.addEventListener("click", ()=> { const id=btn.getAttribute("data-adm-ie-cancel"); qs(`#adm-inline-row-${id}`)?.classList.add("hidden"); hideLayer("panel-modal"); }));
       qsa("[data-adm-ie-save]", box).forEach(btn => btn.addEventListener("click", async () => {
         const id = btn.getAttribute("data-adm-ie-save");
         const ent = ents.find(x => String(x.idEntrega) === String(id));
@@ -2910,7 +2915,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
         if (!confirm(`¿Finalizar la ruta ${r.idRuta}?\n\nLuego el repartidor no podrá editarla (solo lectura).`)) return;
         try { showLoading(true); const rr = await API.adminFinalizarRuta({ pin: state.session.pin, idRuta: r.idRuta }); if(!rr||!rr.ok) throw new Error(rr?.error||"No se pudo finalizar la ruta"); toast("Ruta finalizada"); await loadAdminRouteDetail(r.idRuta); await loadAdminDashboard({silent:true}); } catch(err){ toast(err.message||String(err),4000); } finally { showLoading(false); }
       });
-      const toggleNe = () => { if (!wrapNe) return; const opening = wrapNe.classList.contains("hidden"); wrapNe.classList.toggle("hidden"); if (opening) { wrapNe.scrollIntoView({ behavior: "smooth", block: "start" }); setTimeout(() => qs("#adm-ne-cliente")?.focus({ preventScroll: true }), 200); } };
+      const toggleNe = () => { if (!wrapNe) return; abrirPanelModal(wrapNe, "Nuevo pedido / cliente en la ruta", `${r.hoja || r.idRuta || ""} · ${r.conductor || ""}`); setTimeout(() => qs("#adm-ne-cliente")?.focus({ preventScroll: true }), 250); };
       qs("#btn-admin-add-entrega-detail", box)?.addEventListener("click", toggleNe);
       qs("#btn-admin-add-entrega-detail-2")?.addEventListener("click", toggleNe);
       // ===== Pedido solo cobro =====
@@ -3006,8 +3011,6 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       };
       const toggleAc = async () => {
         if (!wrapAc) return;
-        const opening = wrapAc.classList.contains("hidden");
-        if (!opening) { wrapAc.classList.add("hidden"); return; }
         const uRep = (state.admin.usuarios || []).find(u => String(u.idUsuario) === String(r.idUsuario));
         if (uRep && !uRep.puedeCobrarDeudas && !r.cobrosTemporales) {
           if (!confirm(`El repartidor ${uRep.nombre || r.conductor || ""} NO tiene activado el cobro de deudas.\n\n¿Deseas activar los cobros SOLO para esta ruta, hasta finalizarla?`)) { toast("Cobros no activados: actívalos cuando quieras con el botón «Cobros ruta».", 4500); return; }
@@ -3021,13 +3024,12 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
           } catch (e) { toast(e.message || String(e), 4500); return; }
           finally { showLoading(false); }
         }
-        wrapAc.classList.remove("hidden");
-        wrapAc.scrollIntoView({ behavior: "smooth", block: "start" });
+        abrirPanelModal(wrapAc, "Agregar cobro", `${r.hoja || r.idRuta || ""} · ${r.conductor || ""}`);
         cargarAcDeudores();
       };
       qsa("#btn-admin-add-cobro-detail", box).forEach(b => b.addEventListener("click", toggleAc));
       qsa("#btn-admin-add-cobro-detail-2").forEach(b => b.addEventListener("click", toggleAc));
-      qs("#ac-cancel", box)?.addEventListener("click", () => { wrapAc?.classList.add("hidden"); });
+      qs("#ac-cancel", box)?.addEventListener("click", () => { wrapAc?.classList.add("hidden"); hideLayer("panel-modal"); });
       qs("#ac-sin-deuda", box)?.addEventListener("change", (ev) => {
         const on = !!ev.target.checked;
         qs("#ac-sin-deuda-fields")?.classList.toggle("hidden", !on);
@@ -3059,7 +3061,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
         } catch (err) { if (msg) { msg.textContent = err.message || String(err); msg.className = "msg err"; } else toast(err.message || String(err), 4000); }
         finally { showLoading(false); }
       });
-      qs("#adm-ne-cancel")?.addEventListener("click", () => { wrapNe?.classList.add("hidden"); ["adm-ne-search","adm-ne-idcliente","adm-ne-cliente","adm-ne-dir","adm-ne-zona","adm-ne-obs","adm-ne-bb","adm-ne-bm"].forEach(id=>{ const el=qs('#'+id); if(el) el.value=''; }); const m=qs('#adm-ne-msg'); if(m){m.textContent=''; m.className='msg';} });
+      qs("#adm-ne-cancel")?.addEventListener("click", () => { wrapNe?.classList.add("hidden"); hideLayer("panel-modal"); ["adm-ne-search","adm-ne-idcliente","adm-ne-cliente","adm-ne-dir","adm-ne-zona","adm-ne-obs","adm-ne-bb","adm-ne-bm"].forEach(id=>{ const el=qs('#'+id); if(el) el.value=''; }); const m=qs('#adm-ne-msg'); if(m){m.textContent=''; m.className='msg';} });
       // vendedores select
       const neVend = qs('#adm-ne-vend');
       if (neVend) neVend.innerHTML = getVendedorOptions('');
@@ -3267,6 +3269,11 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         const uc=qs("#adm-u-cumple"); if(uc) uc.value=u.fechaCumpleanos||"";
         qs("#adm-u-pcd").checked=!!u.puedeCobrarDeudas; qs("#adm-u-notas").value=u.notas||"";
         const pedEl=qs("#adm-u-ped"); if(pedEl) pedEl.checked=!!u.puedeEliminarDeudas;
+        const ppinEl=qs("#adm-u-ppin"); if(ppinEl) ppinEl.checked=!!u.puedeVerPines;
+        const ppinWrap=qs("#adm-u-ppin-wrap"); if(ppinWrap) ppinWrap.classList.toggle("hidden", !state.session?.usuario?.esAdminMaestro);
+        // PIN enmascarado por el servidor: el campo queda vacío y guardar conserva el actual
+        const pinEl=qs("#adm-u-pin");
+        if (pinEl) { const visible=String(u.pin||""); const oculto=visible.includes("•"); pinEl.value=oculto?"":visible; pinEl.placeholder=oculto?"Sin cambios (no tienes permiso para verlo)":"Ej: 1234 o clave con letras"; }
         const pvaEl=qs("#adm-u-pva"); if(pvaEl) pvaEl.checked=u.puedeVerRutasAntiguas!==false;
         const pvfEl=qs("#adm-u-pvf"); if(pvfEl) pvfEl.checked=u.puedeVerRutasFuturas!==false;
         const pvdEl=qs("#adm-u-pvd"); if(pvdEl) pvdEl.checked=u.puedeVerDeudas!==false;
@@ -3350,6 +3357,8 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const act=qs("#adm-u-activo"); if(act) act.value="1";
     const pcd=qs("#adm-u-pcd"); if(pcd) pcd.checked=false;
     const ped=qs("#adm-u-ped"); if(ped) ped.checked=false;
+    const ppin=qs("#adm-u-ppin"); if(ppin) ppin.checked=false;
+    const ppinWrapR=qs("#adm-u-ppin-wrap"); if(ppinWrapR) ppinWrapR.classList.toggle("hidden", !state.session?.usuario?.esAdminMaestro);
     const pas=qs("#adm-u-pas"); if(pas) pas.checked=false;
     const pvp=qs("#adm-u-pvp"); if(pvp) pvp.checked=false;
     qsa("[data-sec-perm]").forEach(chk => { chk.checked = true; });
@@ -3383,6 +3392,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         telefono: telefonos[0]?.numero||"",
         puedeCobrarDeudas: !!qs("#adm-u-pcd").checked,
         puedeEliminarDeudas: !!qs("#adm-u-ped")?.checked,
+        puedeVerPines: !!qs("#adm-u-ppin")?.checked,
         puedeVerRutasAntiguas: !!qs("#adm-u-pva")?.checked,
         puedeVerRutasFuturas: !!qs("#adm-u-pvf")?.checked,
         puedeVerDeudas: !!qs("#adm-u-pvd")?.checked,
@@ -6737,6 +6747,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     document.addEventListener("keydown", (ev) => {
       if ((ev.ctrlKey || ev.metaKey) && String(ev.key).toLowerCase() === "k") { ev.preventDefault(); isLayerOpen("cmd-modal") ? hideLayer("cmd-modal") : abrirCmd(); }
     });
+    qsa("[data-panel-close]").forEach(el => el.addEventListener("click", () => hideLayer("panel-modal")));
     qsa("[data-descartar-cancel]").forEach(el => el.addEventListener("click", () => cerrarDescarte(false)));
     qs("#btn-descartar-ok")?.addEventListener("click", () => cerrarDescarte(true));
     qsa("[data-modal-close]").forEach(el => el.addEventListener("click", closeModal));

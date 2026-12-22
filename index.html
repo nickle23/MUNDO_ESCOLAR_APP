@@ -491,6 +491,7 @@
               <div class="span2"><label for="adm-u-notas">Notas</label><input id="adm-u-notas" placeholder="Opcional" /></div>
               <div class="span-full"><label class="check check-field"><input id="adm-u-pcd" type="checkbox" /> <span>Puede cobrar deudas anteriores</span></label></div>
               <div class="span-full"><label class="check check-field"><input id="adm-u-ped" type="checkbox" /> <span>Puede eliminar deudas registradas por error (solo deudas sin abonos ni pedido vinculado; siempre con su PIN)</span></label></div>
+              <div class="span-full hidden" id="adm-u-ppin-wrap"><label class="check check-field"><input id="adm-u-ppin" type="checkbox" /> <span>Puede ver los PIN de los demás usuarios (solo lo otorga o quita el admin maestro)</span></label></div>
               <div class="span-full"><label class="check check-field"><input id="adm-u-pva" type="checkbox" checked /> <span>Puede visualizar rutas antiguas</span></label></div>
               <div class="span-full"><label class="check check-field"><input id="adm-u-pvf" type="checkbox" checked /> <span>Puede visualizar rutas futuras</span></label></div>
               <div class="span-full"><label class="check check-field"><input id="adm-u-pvd" type="checkbox" checked /> <span>Puede ver deudas</span></label></div>
@@ -1404,6 +1405,22 @@
           <button class="btn btn-danger" type="button" id="btn-pin-ok">Confirmar</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Contenido que se edita: se muestra centrado en su propio modal (nunca desglosado hacia abajo) -->
+  <div id="panel-modal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-panel-close></div>
+    <div class="modal-panel modal-panel-wide" role="dialog" aria-modal="true" aria-labelledby="panel-modal-title">
+      <div class="modal-head">
+        <div class="modal-head-text">
+          <h3 id="panel-modal-title" class="modal-title">Editar</h3>
+          <p id="panel-modal-sub" class="modal-subtitle"></p>
+        </div>
+        <button type="button" class="btn-back" data-minimize aria-label="Minimizar" title="Minimizar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M3.5 8h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+        <button type="button" class="btn-back" data-panel-close aria-label="Cerrar" title="Cerrar"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+      </div>
+      <div class="modal-body" id="panel-modal-body"></div>
     </div>
   </div>
 

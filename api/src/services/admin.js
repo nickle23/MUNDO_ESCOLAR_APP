@@ -568,8 +568,10 @@ export async function adminListUsuarios(params) {
   const hasCumple = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','FECHA_CUMPLEANOS') AS c")).recordset[0]?.c != null;
   const hasDniL = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','DNI') AS c")).recordset[0]?.c != null;
   const hasTel1 = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','TELEFONO') AS c")).recordset[0]?.c != null;
-  const permColsL = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','PUEDE_VER_RUTAS_ANTIGUAS') AS A, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_RUTAS_FUTURAS') AS F, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_DEUDAS') AS D, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_ASISTENCIAS') AS S, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_PREVENTAS') AS V, COL_LENGTH('dbo.USUARIOS','PUEDE_ELIMINAR_DEUDAS') AS E")).recordset[0] || {};
-  const hasPvaL = permColsL.A != null, hasPvfL = permColsL.F != null, hasPvdL = permColsL.D != null, hasPasL = permColsL.S != null, hasPvpL = permColsL.V != null, hasPedL = permColsL.E != null;
+  const permColsL = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','PUEDE_VER_RUTAS_ANTIGUAS') AS A, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_RUTAS_FUTURAS') AS F, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_DEUDAS') AS D, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_ASISTENCIAS') AS S, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_PREVENTAS') AS V, COL_LENGTH('dbo.USUARIOS','PUEDE_ELIMINAR_DEUDAS') AS E, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_PINES') AS PP")).recordset[0] || {};
+  const hasPvaL = permColsL.A != null, hasPvfL = permColsL.F != null, hasPvdL = permColsL.D != null, hasPasL = permColsL.S != null, hasPvpL = permColsL.V != null, hasPedL = permColsL.E != null, hasPpinL = permColsL.PP != null;
+  // Los PIN solo los ve el maestro, quien tenga el permiso explicito, o el propio dueño de la cuenta
+  const puedeVerPines = !!user.esAdminMaestro || !!user.puedeVerPines;
   const hasMaestro = ((await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','ES_ADMIN_MAESTRO') AS c")).recordset[0]?.c != null);
   let permisosMap = {};
   try {
@@ -582,7 +584,7 @@ export async function adminListUsuarios(params) {
   const fmtDT = fmtFechaISO;
   const r = await pool.request().query(`
     SELECT ID_USUARIO, NOMBRE, CONDUCTOR_HOJA, PIN, ROL, ACTIVO, PUEDE_COBRAR_DEUDAS, NOTAS
-    ${hasTel1?', TELEFONO':''}${hasTel?', TELEFONOS_JSON':''}${hasDir?', DIRECCION':''}${hasDirs?', DIRECCIONES_JSON':''}${hasCumple?', FECHA_CUMPLEANOS':''}${hasDniL?', DNI':''}${hasPvaL?', PUEDE_VER_RUTAS_ANTIGUAS':''}${hasPvfL?', PUEDE_VER_RUTAS_FUTURAS':''}${hasPvdL?', PUEDE_VER_DEUDAS':''}${hasPasL?', PUEDE_VER_ASISTENCIAS':''}${hasPvpL?', PUEDE_VER_PREVENTAS':''}${hasPedL?', PUEDE_ELIMINAR_DEUDAS':''}${hasMaestro?', ES_ADMIN_MAESTRO':''}
+    ${hasTel1?', TELEFONO':''}${hasTel?', TELEFONOS_JSON':''}${hasDir?', DIRECCION':''}${hasDirs?', DIRECCIONES_JSON':''}${hasCumple?', FECHA_CUMPLEANOS':''}${hasDniL?', DNI':''}${hasPvaL?', PUEDE_VER_RUTAS_ANTIGUAS':''}${hasPvfL?', PUEDE_VER_RUTAS_FUTURAS':''}${hasPvdL?', PUEDE_VER_DEUDAS':''}${hasPasL?', PUEDE_VER_ASISTENCIAS':''}${hasPvpL?', PUEDE_VER_PREVENTAS':''}${hasPedL?', PUEDE_ELIMINAR_DEUDAS':''}${hasPpinL?', PUEDE_VER_PINES':''}${hasMaestro?', ES_ADMIN_MAESTRO':''}
     ${hasSes ? ', s.DISPOSITIVO AS SES_DISPOSITIVO, s.CONECTADO_EN AS SES_CONECTADO, s.ULTIMA_VEZ AS SES_ULTIMA, s.IP AS SES_IP, s.ENLINEA AS SES_ENLINEA' : ', NULL AS SES_DISPOSITIVO, NULL AS SES_CONECTADO, NULL AS SES_ULTIMA, NULL AS SES_IP, 0 AS SES_ENLINEA'}${hasGeo ? ', s.LATITUD AS SES_LAT, s.LONGITUD AS SES_LON, s.PRECISION_M AS SES_PREC, s.UBICACION_EN AS SES_UBI_EN' : ', NULL AS SES_LAT, NULL AS SES_LON, NULL AS SES_PREC, NULL AS SES_UBI_EN'}${hasSes ? ', u.U_DISPOSITIVO AS SESU_DISPOSITIVO, u.U_CONECTADO AS SESU_CONECTADO, u.U_ULTIMA AS SESU_ULTIMA, u.U_DESCONECTADO AS SESU_DESCONECTADO' : ', NULL AS SESU_DISPOSITIVO, NULL AS SESU_CONECTADO, NULL AS SESU_ULTIMA, NULL AS SESU_DESCONECTADO'}
     FROM dbo.USUARIOS
     ${hasSes ? `OUTER APPLY (SELECT TOP 1 DISPOSITIVO, CONECTADO_EN, ULTIMA_VEZ, IP, CASE WHEN ULTIMA_VEZ >= DATEADD(minute,-5,SYSUTCDATETIME()) THEN 1 ELSE 0 END AS ENLINEA${hasGeo ? ', LATITUD, LONGITUD, PRECISION_M, UBICACION_EN' : ', NULL AS LATITUD, NULL AS LONGITUD, NULL AS PRECISION_M, NULL AS UBICACION_EN'} FROM dbo.SESIONES_USUARIO WHERE ID_USUARIO=dbo.USUARIOS.ID_USUARIO AND ACTIVA=1 ORDER BY CONECTADO_EN DESC) s` : 'OUTER APPLY (SELECT NULL AS DISPOSITIVO, NULL AS CONECTADO_EN, NULL AS ULTIMA_VEZ, NULL AS IP, 0 AS ENLINEA, NULL AS LATITUD, NULL AS LONGITUD, NULL AS PRECISION_M, NULL AS UBICACION_EN WHERE 1=0) s'}
@@ -595,7 +597,10 @@ export async function adminListUsuarios(params) {
     const direcciones = parseAddresses(hasDirs?u.DIRECCIONES_JSON:null, hasDir?u.DIRECCION:'');
     const ultima = u.SES_ULTIMA ? (u.SES_ULTIMA instanceof Date ? u.SES_ULTIMA : new Date(u.SES_ULTIMA)) : null;
     return {
-      idUsuario: u.ID_USUARIO, nombre: u.NOMBRE || '', conductorHoja: u.CONDUCTOR_HOJA || '', dni: hasDniL ? (u.DNI || '') : '', pin: u.PIN || '',
+      idUsuario: u.ID_USUARIO, nombre: u.NOMBRE || '', conductorHoja: u.CONDUCTOR_HOJA || '', dni: hasDniL ? (u.DNI || '') : '',
+      // PIN enmascarado salvo maestro, permiso explicito o la propia cuenta
+      pin: (puedeVerPines || String(u.ID_USUARIO) === String(user.id)) ? (u.PIN || '') : (u.PIN ? '••••' : ''),
+      puedeVerPines: hasPpinL ? !!u.PUEDE_VER_PINES : false,
       secciones: permisosMap[String(u.ID_USUARIO)] || {},
       rol: u.ROL || 'REPARTIDOR', activo: !!u.ACTIVO, puedeCobrarDeudas: !!u.PUEDE_COBRAR_DEUDAS, notas: u.NOTAS || '',
       puedeVerRutasAntiguas: hasPvaL ? !!u.PUEDE_VER_RUTAS_ANTIGUAS : true, puedeVerRutasFuturas: hasPvfL ? !!u.PUEDE_VER_RUTAS_FUTURAS : true, puedeVerDeudas: hasPvdL ? !!u.PUEDE_VER_DEUDAS : true, puedeVerAsistencias: hasPasL ? !!u.PUEDE_VER_ASISTENCIAS : false, puedeVerPreventas: hasPvpL ? !!u.PUEDE_VER_PREVENTAS : false, puedeEliminarDeudas: hasPedL ? !!u.PUEDE_ELIMINAR_DEUDAS : false,
@@ -636,7 +641,7 @@ export async function adminSaveUsuario(params) {
   if (!idUsuario) idUsuario = await nextId(pool, 'USUARIOS', 'ID_USUARIO', 'USR', 3);
   const nombre = cleanStr(params.nombre, 150);
   const conductorHoja = cleanStr(params.conductorHoja, 150) || nombre;
-  const pinUsuario = cleanStr(params.userPin ?? params.pinUsuario ?? params.nuevoPin, 50);
+  let pinUsuario = cleanStr(params.userPin ?? params.pinUsuario ?? params.nuevoPin, 50);
   const rol = cleanStr(params.rol, 30).toUpperCase() || 'REPARTIDOR';
   const activo = params.activo === false || String(params.activo) === '0' ? 0 : 1;
   const puedeCobrar = params.puedeCobrarDeudas === true || String(params.puedeCobrarDeudas) === '1' ? 1 : 0;
@@ -652,6 +657,11 @@ export async function adminSaveUsuario(params) {
   const direccion = addressPrimary(direcciones, params.direccion);
   const fechaCumpleanos = toDateStr(params.fechaCumpleanos || params.cumpleanos) || null;
   if (!nombre) throw new Error('Nombre es requerido.');
+  // Al editar: si el PIN viene vacío (p. ej. un admin sin permiso para verlo) se conserva el actual, nunca se borra
+  if (!pinUsuario) {
+    const pinRow = await pool.request().input('id', sql.NVarChar(50), idUsuario).query('SELECT TOP 1 PIN FROM dbo.USUARIOS WHERE ID_USUARIO=@id');
+    pinUsuario = String(pinRow.recordset[0]?.PIN || '');
+  }
   if (!pinUsuario) throw new Error('PIN es requerido.');
   if (!['ADMIN','REPARTIDOR'].includes(rol)) throw new Error('Rol inválido.');
   const dni = validarDniObligatorio(params.dni);
@@ -668,8 +678,8 @@ export async function adminSaveUsuario(params) {
   const hasDirs = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','DIRECCIONES_JSON') AS c")).recordset[0]?.c != null;
   const hasCumple = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','FECHA_CUMPLEANOS') AS c")).recordset[0]?.c != null;
   const hasDni = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','DNI') AS c")).recordset[0]?.c != null;
-  const permCols = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','PUEDE_VER_RUTAS_ANTIGUAS') AS A, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_RUTAS_FUTURAS') AS F, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_DEUDAS') AS D, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_ASISTENCIAS') AS S, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_PREVENTAS') AS V, COL_LENGTH('dbo.USUARIOS','PUEDE_ELIMINAR_DEUDAS') AS E")).recordset[0] || {};
-  const hasPva = permCols.A != null, hasPvf = permCols.F != null, hasPvd = permCols.D != null, hasPas = permCols.S != null, hasPvp = permCols.V != null, hasPed = permCols.E != null;
+  const permCols = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','PUEDE_VER_RUTAS_ANTIGUAS') AS A, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_RUTAS_FUTURAS') AS F, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_DEUDAS') AS D, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_ASISTENCIAS') AS S, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_PREVENTAS') AS V, COL_LENGTH('dbo.USUARIOS','PUEDE_ELIMINAR_DEUDAS') AS E, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_PINES') AS PP")).recordset[0] || {};
+  const hasPva = permCols.A != null, hasPvf = permCols.F != null, hasPvd = permCols.D != null, hasPas = permCols.S != null, hasPvp = permCols.V != null, hasPed = permCols.E != null, hasPpin = permCols.PP != null;
   const exists = await pool.request().input('id', sql.NVarChar(50), idUsuario).query('SELECT TOP 1 ID_USUARIO, PIN AS PIN_ACTUAL, ROL, ES_ADMIN_MAESTRO FROM dbo.USUARIOS WHERE ID_USUARIO=@id');
   // Admin maestro: cuenta intocable para terceros (solo el mismo maestro se modifica; su rol y vigencia no cambian)
   const targetRow = exists.recordset[0] || null;
@@ -681,12 +691,12 @@ export async function adminSaveUsuario(params) {
   if (targetEsMaestro && !activo) throw new Error('El admin maestro no puede desactivarse.');
   if (!actorEsMaestro && (rol === 'ADMIN' || targetEsAdmin) && String(user.id || '') !== String(idUsuario)) throw new Error('Solo el admin maestro puede crear o modificar cuentas administradoras.');
   const parseFlag = (v, def) => (v === undefined || v === null) ? def : ((v === true || String(v) === '1' || String(v).toLowerCase() === 'true') ? 1 : 0);
-  let actuales = { pva: 1, pvf: 1, pvd: 1, pas: 0, pvp: 0, ped: 0 };
+  let actuales = { pva: 1, pvf: 1, pvd: 1, pas: 0, pvp: 0, ped: 0, ppin: 0 };
   if (exists.recordset[0] && (hasPva || hasPvf || hasPvd || hasPas || hasPvp)) {
     try {
-      const cur = await pool.request().input('id', sql.NVarChar(50), idUsuario).query('SELECT PUEDE_VER_RUTAS_ANTIGUAS AS PVA, PUEDE_VER_RUTAS_FUTURAS AS PVF, PUEDE_VER_DEUDAS AS PVD, PUEDE_VER_ASISTENCIAS AS PAS, PUEDE_VER_PREVENTAS AS PVP, PUEDE_ELIMINAR_DEUDAS AS PED FROM dbo.USUARIOS WHERE ID_USUARIO=@id');
+      const cur = await pool.request().input('id', sql.NVarChar(50), idUsuario).query('SELECT PUEDE_VER_RUTAS_ANTIGUAS AS PVA, PUEDE_VER_RUTAS_FUTURAS AS PVF, PUEDE_VER_DEUDAS AS PVD, PUEDE_VER_ASISTENCIAS AS PAS, PUEDE_VER_PREVENTAS AS PVP, PUEDE_ELIMINAR_DEUDAS AS PED, PUEDE_VER_PINES AS PPIN FROM dbo.USUARIOS WHERE ID_USUARIO=@id');
       const cr = cur.recordset[0];
-      if (cr) actuales = { pva: cr.PVA == null ? 1 : Number(cr.PVA), pvf: cr.PVF == null ? 1 : Number(cr.PVF), pvd: cr.PVD == null ? 1 : Number(cr.PVD), pas: cr.PAS == null ? 0 : Number(cr.PAS), pvp: cr.PVP == null ? 0 : Number(cr.PVP), ped: cr.PED == null ? 0 : Number(cr.PED) };
+      if (cr) actuales = { pva: cr.PVA == null ? 1 : Number(cr.PVA), pvf: cr.PVF == null ? 1 : Number(cr.PVF), pvd: cr.PVD == null ? 1 : Number(cr.PVD), pas: cr.PAS == null ? 0 : Number(cr.PAS), pvp: cr.PVP == null ? 0 : Number(cr.PVP), ped: cr.PED == null ? 0 : Number(cr.PED), ppin: cr.PPIN == null ? 0 : Number(cr.PPIN) };
     } catch (e) {}
   }
   const pva = parseFlag(params.puedeVerRutasAntiguas, actuales.pva);
@@ -695,6 +705,8 @@ export async function adminSaveUsuario(params) {
   const pas = parseFlag(params.puedeVerAsistencias, actuales.pas);
   const pvp = parseFlag(params.puedeVerPreventas, actuales.pvp);
   const ped = parseFlag(params.puedeEliminarDeudas, actuales.ped);
+  // Ver PIN ajeno: SOLO el admin maestro lo otorga o lo quita
+  const ppin = user.esAdminMaestro ? parseFlag(params.puedeVerPines, actuales.ppin) : actuales.ppin;
   const editingSelf = String(user.id || '').trim() === String(idUsuario).trim();
   if (editingSelf && rol !== 'ADMIN') throw new Error('No puedes quitarte el rol de administrador desde tu propia sesión.');
   if (editingSelf && !activo) throw new Error('No puedes desactivar tu propio usuario.');
@@ -714,8 +726,9 @@ export async function adminSaveUsuario(params) {
   if (hasPas) req.input('pas', sql.Bit, pas);
   if (hasPvp) req.input('pvp', sql.Bit, pvp);
   if (hasPed) req.input('ped', sql.Bit, ped);
-  if (exists.recordset[0]) await req.query(`UPDATE dbo.USUARIOS SET NOMBRE=@nombre, CONDUCTOR_HOJA=@conductor, PIN=@pin, ROL=@rol, ACTIVO=@activo, PUEDE_COBRAR_DEUDAS=@pcd, NOTAS=@notas${hasTel1?', TELEFONO=@tel':''}${hasTel?', TELEFONOS_JSON=@tels':''}${hasDir?', DIRECCION=@dir':''}${hasDirs?', DIRECCIONES_JSON=@dirs':''}${hasCumple?', FECHA_CUMPLEANOS=@cumple':''}${hasDni?', DNI=@dni':''}${hasPva?', PUEDE_VER_RUTAS_ANTIGUAS=@pva':''}${hasPvf?', PUEDE_VER_RUTAS_FUTURAS=@pvf':''}${hasPvd?', PUEDE_VER_DEUDAS=@pvd':''}${hasPas?', PUEDE_VER_ASISTENCIAS=@pas':''}${hasPvp?', PUEDE_VER_PREVENTAS=@pvp':''}${hasPed?', PUEDE_ELIMINAR_DEUDAS=@ped':''}, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_USUARIO=@id`);
-  else await req.query(`INSERT INTO dbo.USUARIOS (ID_USUARIO,NOMBRE,CONDUCTOR_HOJA,PIN,ROL,ACTIVO,PUEDE_COBRAR_DEUDAS,NOTAS${hasTel1?',TELEFONO':''}${hasTel?',TELEFONOS_JSON':''}${hasDir?',DIRECCION':''}${hasDirs?',DIRECCIONES_JSON':''}${hasCumple?',FECHA_CUMPLEANOS':''}${hasDni?',DNI':''}${hasPva?',PUEDE_VER_RUTAS_ANTIGUAS':''}${hasPvf?',PUEDE_VER_RUTAS_FUTURAS':''}${hasPvd?',PUEDE_VER_DEUDAS':''}${hasPas?',PUEDE_VER_ASISTENCIAS':''}${hasPvp?',PUEDE_VER_PREVENTAS':''}${hasPed?',PUEDE_ELIMINAR_DEUDAS':''}) VALUES (@id,@nombre,@conductor,@pin,@rol,@activo,@pcd,@notas${hasTel1?',@tel':''}${hasTel?',@tels':''}${hasDir?',@dir':''}${hasDirs?',@dirs':''}${hasCumple?',@cumple':''}${hasDni?',@dni':''}${hasPva?',@pva':''}${hasPvf?',@pvf':''}${hasPvd?',@pvd':''}${hasPas?',@pas':''}${hasPvp?',@pvp':''}${hasPed?',@ped':''})`);
+  if (hasPpin) req.input('ppin', sql.Bit, ppin);
+  if (exists.recordset[0]) await req.query(`UPDATE dbo.USUARIOS SET NOMBRE=@nombre, CONDUCTOR_HOJA=@conductor, PIN=@pin, ROL=@rol, ACTIVO=@activo, PUEDE_COBRAR_DEUDAS=@pcd, NOTAS=@notas${hasTel1?', TELEFONO=@tel':''}${hasTel?', TELEFONOS_JSON=@tels':''}${hasDir?', DIRECCION=@dir':''}${hasDirs?', DIRECCIONES_JSON=@dirs':''}${hasCumple?', FECHA_CUMPLEANOS=@cumple':''}${hasDni?', DNI=@dni':''}${hasPva?', PUEDE_VER_RUTAS_ANTIGUAS=@pva':''}${hasPvf?', PUEDE_VER_RUTAS_FUTURAS=@pvf':''}${hasPvd?', PUEDE_VER_DEUDAS=@pvd':''}${hasPas?', PUEDE_VER_ASISTENCIAS=@pas':''}${hasPvp?', PUEDE_VER_PREVENTAS=@pvp':''}${hasPed?', PUEDE_ELIMINAR_DEUDAS=@ped':''}${hasPpin?', PUEDE_VER_PINES=@ppin':''}, ACTUALIZADO_EN=SYSDATETIME() WHERE ID_USUARIO=@id`);
+  else await req.query(`INSERT INTO dbo.USUARIOS (ID_USUARIO,NOMBRE,CONDUCTOR_HOJA,PIN,ROL,ACTIVO,PUEDE_COBRAR_DEUDAS,NOTAS${hasTel1?',TELEFONO':''}${hasTel?',TELEFONOS_JSON':''}${hasDir?',DIRECCION':''}${hasDirs?',DIRECCIONES_JSON':''}${hasCumple?',FECHA_CUMPLEANOS':''}${hasDni?',DNI':''}${hasPva?',PUEDE_VER_RUTAS_ANTIGUAS':''}${hasPvf?',PUEDE_VER_RUTAS_FUTURAS':''}${hasPvd?',PUEDE_VER_DEUDAS':''}${hasPas?',PUEDE_VER_ASISTENCIAS':''}${hasPvp?',PUEDE_VER_PREVENTAS':''}${hasPed?',PUEDE_ELIMINAR_DEUDAS':''}${hasPpin?',PUEDE_VER_PINES':''}) VALUES (@id,@nombre,@conductor,@pin,@rol,@activo,@pcd,@notas${hasTel1?',@tel':''}${hasTel?',@tels':''}${hasDir?',@dir':''}${hasDirs?',@dirs':''}${hasCumple?',@cumple':''}${hasDni?',@dni':''}${hasPva?',@pva':''}${hasPvf?',@pvf':''}${hasPvd?',@pvd':''}${hasPas?',@pas':''}${hasPvp?',@pvp':''}${hasPed?',@ped':''}${hasPpin?',@ppin':''})`);
   if (seccionesIn) {
     for (const s of SECCIONES_PANEL) {
       const raw = seccionesIn[s];
