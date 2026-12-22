@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v243";
+  const APP_VERSION = "v244";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -3283,6 +3283,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         ensurePhoneRows("adm-u-tels", Array.isArray(u.telefonos)&&u.telefonos.length?u.telefonos:(u.telefono?[{tipo:"movil",numero:u.telefono}]:[]));
         ensureAddressRows("adm-u-dirs", Array.isArray(u.direcciones)&&u.direcciones.length?u.direcciones:(u.direccion?[{tipo:"casa",direccion:u.direccion}]:[]));
         aplicarRolSecciones();
+        aplicarPermisosSoloMaestro();
         openFormModal("usuario", { title: "Editar usuario", subtitle: `${u.nombre || u.idUsuario} · ID ${u.idUsuario}` });
       }));
       qsa("[data-kick-user]", box || document).forEach(b => b.addEventListener("click", async () => {
@@ -3340,9 +3341,16 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   }
 
   // Las casillas de secciones del panel solo aplican a ADMIN: para un repartidor se deshabilitan y se explica
+  // Los permisos solo los cambia el admin maestro: para los demás se muestran bloqueados con aviso
+  function aplicarPermisosSoloMaestro() {
+    const esM = !!state.session?.usuario?.esAdminMaestro;
+    ["adm-u-pcd", "adm-u-ped", "adm-u-pva", "adm-u-pvf", "adm-u-pvd"].forEach(id => { const el = qs("#" + id); if (el) el.disabled = !esM; });
+    const nota = qs("#adm-u-perm-nota"); if (nota) nota.classList.toggle("hidden", esM);
+  }
   function aplicarRolSecciones() {
     const esAdmin = String(qs("#adm-u-rol")?.value || "").toUpperCase() === "ADMIN";
-    qsa("[data-sec-perm], #adm-u-pas, #adm-u-pvp").forEach(chk => { chk.disabled = !esAdmin; });
+    const esM = !!state.session?.usuario?.esAdminMaestro;
+    qsa("[data-sec-perm], #adm-u-pas, #adm-u-pvp").forEach(chk => { chk.disabled = !esAdmin || !esM; });
     const nota = qs("#adm-u-sec-nota");
     if (nota) {
       nota.textContent = esAdmin
@@ -3359,6 +3367,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const ped=qs("#adm-u-ped"); if(ped) ped.checked=false;
     const ppin=qs("#adm-u-ppin"); if(ppin) ppin.checked=false;
     const ppinWrapR=qs("#adm-u-ppin-wrap"); if(ppinWrapR) ppinWrapR.classList.toggle("hidden", !state.session?.usuario?.esAdminMaestro);
+    aplicarPermisosSoloMaestro();
     const pas=qs("#adm-u-pas"); if(pas) pas.checked=false;
     const pvp=qs("#adm-u-pvp"); if(pvp) pvp.checked=false;
     qsa("[data-sec-perm]").forEach(chk => { chk.checked = true; });

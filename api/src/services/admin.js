@@ -644,7 +644,7 @@ export async function adminSaveUsuario(params) {
   let pinUsuario = cleanStr(params.userPin ?? params.pinUsuario ?? params.nuevoPin, 50);
   const rol = cleanStr(params.rol, 30).toUpperCase() || 'REPARTIDOR';
   const activo = params.activo === false || String(params.activo) === '0' ? 0 : 1;
-  const puedeCobrar = params.puedeCobrarDeudas === true || String(params.puedeCobrarDeudas) === '1' ? 1 : 0;
+  const puedeCobrarIn = params.puedeCobrarDeudas === true || String(params.puedeCobrarDeudas) === '1' ? 1 : 0;
   const notas = cleanStr(params.notas, 500);
   const telefonos = parsePhones(params.telefonos ?? params.telefono);
   let telefono = phonePrimary(telefonos);
@@ -680,7 +680,7 @@ export async function adminSaveUsuario(params) {
   const hasDni = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','DNI') AS c")).recordset[0]?.c != null;
   const permCols = (await pool.request().query("SELECT COL_LENGTH('dbo.USUARIOS','PUEDE_VER_RUTAS_ANTIGUAS') AS A, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_RUTAS_FUTURAS') AS F, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_DEUDAS') AS D, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_ASISTENCIAS') AS S, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_PREVENTAS') AS V, COL_LENGTH('dbo.USUARIOS','PUEDE_ELIMINAR_DEUDAS') AS E, COL_LENGTH('dbo.USUARIOS','PUEDE_VER_PINES') AS PP")).recordset[0] || {};
   const hasPva = permCols.A != null, hasPvf = permCols.F != null, hasPvd = permCols.D != null, hasPas = permCols.S != null, hasPvp = permCols.V != null, hasPed = permCols.E != null, hasPpin = permCols.PP != null;
-  const exists = await pool.request().input('id', sql.NVarChar(50), idUsuario).query('SELECT TOP 1 ID_USUARIO, PIN AS PIN_ACTUAL, ROL, ES_ADMIN_MAESTRO FROM dbo.USUARIOS WHERE ID_USUARIO=@id');
+  const exists = await pool.request().input('id', sql.NVarChar(50), idUsuario).query('SELECT TOP 1 ID_USUARIO, PIN AS PIN_ACTUAL, ROL, ES_ADMIN_MAESTRO, PUEDE_COBRAR_DEUDAS AS PCD_ACTUAL FROM dbo.USUARIOS WHERE ID_USUARIO=@id');
   // Admin maestro: cuenta intocable para terceros (solo el mismo maestro se modifica; su rol y vigencia no cambian)
   const targetRow = exists.recordset[0] || null;
   const actorEsMaestro = !!user.esAdminMaestro;
@@ -690,7 +690,10 @@ export async function adminSaveUsuario(params) {
   if (targetEsMaestro && rol !== 'ADMIN') throw new Error('El admin maestro siempre conserva el rol Administrador.');
   if (targetEsMaestro && !activo) throw new Error('El admin maestro no puede desactivarse.');
   if (!actorEsMaestro && (rol === 'ADMIN' || targetEsAdmin) && String(user.id || '') !== String(idUsuario)) throw new Error('Solo el admin maestro puede crear o modificar cuentas administradoras.');
+  // LOS PERMISOS SOLO LOS CAMBIA EL ADMIN MAESTRO: cualquier otro admin conserva lo que ya estaba
+  const puedeCobrar = actorEsMaestro ? puedeCobrarIn : Number(targetRow?.PCD_ACTUAL || 0);
   const parseFlag = (v, def) => (v === undefined || v === null) ? def : ((v === true || String(v) === '1' || String(v).toLowerCase() === 'true') ? 1 : 0);
+  const flagMaestro = (v, def) => actorEsMaestro ? parseFlag(v, def) : def;
   let actuales = { pva: 1, pvf: 1, pvd: 1, pas: 0, pvp: 0, ped: 0, ppin: 0 };
   if (exists.recordset[0] && (hasPva || hasPvf || hasPvd || hasPas || hasPvp)) {
     try {
@@ -699,19 +702,19 @@ export async function adminSaveUsuario(params) {
       if (cr) actuales = { pva: cr.PVA == null ? 1 : Number(cr.PVA), pvf: cr.PVF == null ? 1 : Number(cr.PVF), pvd: cr.PVD == null ? 1 : Number(cr.PVD), pas: cr.PAS == null ? 0 : Number(cr.PAS), pvp: cr.PVP == null ? 0 : Number(cr.PVP), ped: cr.PED == null ? 0 : Number(cr.PED), ppin: cr.PPIN == null ? 0 : Number(cr.PPIN) };
     } catch (e) {}
   }
-  const pva = parseFlag(params.puedeVerRutasAntiguas, actuales.pva);
-  const pvf = parseFlag(params.puedeVerRutasFuturas, actuales.pvf);
-  const pvd = parseFlag(params.puedeVerDeudas, actuales.pvd);
-  const pas = parseFlag(params.puedeVerAsistencias, actuales.pas);
-  const pvp = parseFlag(params.puedeVerPreventas, actuales.pvp);
-  const ped = parseFlag(params.puedeEliminarDeudas, actuales.ped);
+  const pva = flagMaestro(params.puedeVerRutasAntiguas, actuales.pva);
+  const pvf = flagMaestro(params.puedeVerRutasFuturas, actuales.pvf);
+  const pvd = flagMaestro(params.puedeVerDeudas, actuales.pvd);
+  const pas = flagMaestro(params.puedeVerAsistencias, actuales.pas);
+  const pvp = flagMaestro(params.puedeVerPreventas, actuales.pvp);
+  const ped = flagMaestro(params.puedeEliminarDeudas, actuales.ped);
   // Ver PIN ajeno: SOLO el admin maestro lo otorga o lo quita
   const ppin = user.esAdminMaestro ? parseFlag(params.puedeVerPines, actuales.ppin) : actuales.ppin;
   const editingSelf = String(user.id || '').trim() === String(idUsuario).trim();
   if (editingSelf && rol !== 'ADMIN') throw new Error('No puedes quitarte el rol de administrador desde tu propia sesión.');
   if (editingSelf && !activo) throw new Error('No puedes desactivar tu propio usuario.');
-  // Permisos por seccion del panel (control total): se guardan en PERMISOS_USUARIO
-  const seccionesIn = (params.secciones && typeof params.secciones === 'object') ? params.secciones : null;
+  // Permisos por seccion del panel: SOLO el admin maestro los cambia
+  const seccionesIn = (actorEsMaestro && params.secciones && typeof params.secciones === 'object') ? params.secciones : null;
   if (seccionesIn && editingSelf && !user.esAdminMaestro && seccionesIn.usuarios === false) throw new Error('No puedes quitarte el acceso a la sección Usuarios desde tu propia sesión.');
   const req = pool.request().input('id',sql.NVarChar(50),idUsuario).input('nombre',sql.NVarChar(150),nombre).input('conductor',sql.NVarChar(150),conductorHoja).input('pin',sql.NVarChar(50),pinUsuario).input('rol',sql.NVarChar(30),rol).input('activo',sql.Bit,activo).input('pcd',sql.Bit,puedeCobrar).input('notas',sql.NVarChar(500),notas);
   if (hasTel1) req.input('tel', sql.NVarChar(50), telefono);
