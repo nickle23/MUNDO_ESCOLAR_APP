@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v241";
+  const APP_VERSION = "v242";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -79,6 +79,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     const adminBtn = qs("#btn-admin");
     if (adminBtn) adminBtn.classList.toggle("hidden", !logged || !admin);
     qs("#btn-refresh").classList.toggle("hidden", !logged || name === "login");
+    qs("#btn-cmd")?.classList.toggle("hidden", !logged || name === "login");
     qs("#btn-deudores").classList.toggle("hidden", !logged || name === "login" || admin || state.puedeVerDeudas === false);
     qs("#btn-logout").classList.toggle("hidden", !logged);
     actualizarSaludo();
@@ -2040,6 +2041,33 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     try { qs(`.admin-nav-btn[data-admin-sec="${state.admin.section}"]`)?.scrollIntoView({ block: "nearest", inline: "center" }); } catch (e) {}
   }
 
+  // Tarjetas plegables del panel: cada tarjeta con titulo directo se puede abrir/cerrar y recuerda su estado
+  function aplicarAcordeones() {
+    qsa('.admin-section .card').forEach((card, idx) => {
+      const h = card.querySelector(':scope > h3');
+      if (!h || h.dataset.acc === '1') return;
+      h.dataset.acc = '1';
+      h.classList.add('acc-head');
+      const sec = card.closest('.admin-section')?.id || 'x';
+      const key = `me_acc_${sec}_${idx}_${String(h.textContent || '').trim().slice(0, 18)}`;
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'acc-toggle'; btn.setAttribute('aria-label', 'Mostrar u ocultar la sección');
+      btn.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      h.appendChild(btn);
+      const aplicar = (oculto) => {
+        let el = h.nextElementSibling;
+        while (el) { el.classList.toggle('acc-hidden', oculto); el = el.nextElementSibling; }
+        card.classList.toggle('acc-collapsed', oculto);
+        btn.setAttribute('aria-expanded', String(!oculto));
+      };
+      let guardado = false; try { guardado = sessionStorage.getItem(key) === '1'; } catch (e) {}
+      aplicar(guardado);
+      const toggle = () => { const oculto = !card.classList.contains('acc-collapsed'); aplicar(oculto); try { sessionStorage.setItem(key, oculto ? '1' : '0'); } catch (e) {} };
+      h.addEventListener('click', (ev) => { if (ev.target.closest('button:not(.acc-toggle), a, input, select')) return; toggle(); });
+      btn.addEventListener('click', (ev) => { ev.stopPropagation(); toggle(); });
+    });
+  }
+
   async function loadAdminSection(sec, opts = {}) {
     if (!state.session || !state.isAdmin) return;
     // Seccion no permitida: no se entra (el maestro siempre puede); se va a la primera permitida
@@ -2088,7 +2116,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     } catch (e) {
       if (msg) { msg.textContent = e.message || String(e); msg.className = "msg err"; }
       if (!opts.silent) toast(e.message || String(e), 4000);
-    } finally { if (!opts.silent) showLoading(false); }
+    } finally { if (!opts.silent) showLoading(false); aplicarAcordeones(); }
   }
 
   // Detalle al tocar un total cobrado: lista los movimientos exactos que lo componen
@@ -2418,6 +2446,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
   }
   function closeTopModal() {
     if (isLayerOpen("descartar-modal")) return cerrarDescarte(false);
+    if (isLayerOpen("cmd-modal")) return hideLayer("cmd-modal");
     if (isLayerOpen("pin-modal")) return closePinModal(null);
     if (isLayerOpen("cal-modal")) return closeCalModal();
     if (isLayerOpen("alta-cliente-modal") || isLayerOpen("alta-vendedor-modal") || isLayerOpen("alta-usuario-modal")) return cerrarAltaRapida(null);
@@ -4759,6 +4788,63 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     applyTheme(t);
   }
 
+  // ===== Buscador global de secciones y acciones (Ctrl+K), estilo Fiori =====
+  let _cmdItems = [], _cmdIdx = 0;
+  function cmdItems() {
+    const items = [];
+    const esM = !!state.session?.usuario?.esAdminMaestro;
+    if (state.isAdmin) {
+      qsa('.admin-nav-btn[data-admin-sec]').forEach(b => {
+        if (b.classList.contains('hidden')) return;
+        items.push({ grupo: 'Secciones', txt: b.textContent.trim(), fn: () => b.click() });
+      });
+      items.push({ grupo: 'Acciones', txt: 'Nueva ruta', fn: async () => { await loadAdminSection('rutas'); await openNewRutaForm(); } });
+      items.push({ grupo: 'Acciones', txt: 'Nuevo cliente', fn: async () => { await loadAdminSection('clientes'); openNewClienteForm(); } });
+      items.push({ grupo: 'Acciones', txt: 'Nuevo usuario', fn: async () => { await loadAdminSection('usuarios'); openNewUsuarioForm(); } });
+      items.push({ grupo: 'Acciones', txt: 'Nuevo vendedor', fn: async () => { await loadAdminSection('vendedores'); openNewVendedorForm(); } });
+      items.push({ grupo: 'Acciones', txt: 'Registrar asistencia del día', fn: async () => { await loadAdminSection('asistencias'); qs('#btn-asist-abrir-dia')?.click(); } });
+      items.push({ grupo: 'Acciones', txt: 'Nueva preventa', fn: async () => { await loadAdminSection('nuevo'); qs('#btn-pv-nueva')?.click(); } });
+      if (esM) items.push({ grupo: 'Acciones', txt: 'Respaldos y restauración', fn: async () => { await loadAdminSection('dashboard'); openBackupModal(); } });
+    } else {
+      items.push({ grupo: 'Secciones', txt: 'Mi ruta', fn: () => backToActiveRoute() });
+      items.push({ grupo: 'Secciones', txt: 'Historial de rutas', fn: () => loadRouteHistory() });
+      if (state.puedeVerDeudas !== false) items.push({ grupo: 'Secciones', txt: 'Deudores', fn: () => loadDeudores() });
+      items.push({ grupo: 'Acciones', txt: 'Imprimir hoja de ruta', fn: () => printRouteSheet(state.route, state.entregas) });
+    }
+    items.push({ grupo: 'Sistema', txt: document.body.classList.contains('dark') ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro', fn: () => applyTheme(document.body.classList.contains('dark') ? 'light' : 'dark') });
+    items.push({ grupo: 'Sistema', txt: 'Cerrar sesión', fn: () => logout() });
+    return items;
+  }
+  function renderCmd() {
+    const q = String(qs('#cmd-input')?.value || '').toLowerCase().trim();
+    const todos = cmdItems();
+    _cmdItems = q ? todos.filter(x => `${x.grupo} ${x.txt}`.toLowerCase().includes(q)) : todos;
+    if (_cmdIdx >= _cmdItems.length) _cmdIdx = Math.max(0, _cmdItems.length - 1);
+    const list = qs('#cmd-list'); if (!list) return;
+    let html = '', g = '';
+    _cmdItems.forEach((x, i) => {
+      if (x.grupo !== g) { g = x.grupo; html += `<div class="cmd-grupo">${esc(g)}</div>`; }
+      html += `<button type="button" class="cmd-item ${i === _cmdIdx ? 'active' : ''}" data-cmd-i="${i}"><span>${esc(x.txt)}</span><span class="cmd-enter" aria-hidden="true">↵</span></button>`;
+    });
+    list.innerHTML = html || `<div class="muted small" style="padding:10px">Sin resultados para “${esc(q)}”.</div>`;
+    qsa('[data-cmd-i]', list).forEach(b => b.addEventListener('click', () => ejecutarCmd(Number(b.getAttribute('data-cmd-i')))));
+    qs('.cmd-item.active')?.scrollIntoView({ block: 'nearest' });
+  }
+  async function ejecutarCmd(i) {
+    const it = _cmdItems[i]; if (!it) return;
+    hideLayer('cmd-modal');
+    try { await it.fn(); } catch (e) { toast(e.message || String(e), 4500); }
+  }
+  function abrirCmd() {
+    if (!state.session) return;
+    const m = qs('#cmd-modal'); if (!m) return;
+    const inp = qs('#cmd-input'); if (inp) inp.value = '';
+    _cmdIdx = 0;
+    renderCmd();
+    showLayer('cmd-modal');
+    setTimeout(() => { try { qs('#cmd-input')?.focus({ preventScroll: true }); } catch (e) {} }, 80);
+  }
+
 
 
 
@@ -6639,6 +6725,18 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     qs("#btn-login").addEventListener("click", handleLogin);
     qs("#pin").addEventListener("keydown", (e) => { if (e.key === "Enter") handleLogin(); });
     qs("#btn-logout").addEventListener("click", logout);
+    // Buscador global de secciones y acciones
+    qs("#btn-cmd")?.addEventListener("click", abrirCmd);
+    qsa("[data-cmd-close]").forEach(el => el.addEventListener("click", () => hideLayer("cmd-modal")));
+    qs("#cmd-input")?.addEventListener("input", () => { _cmdIdx = 0; renderCmd(); });
+    qs("#cmd-input")?.addEventListener("keydown", (ev) => {
+      if (ev.key === "ArrowDown") { ev.preventDefault(); _cmdIdx = Math.min(_cmdIdx + 1, Math.max(0, _cmdItems.length - 1)); renderCmd(); }
+      else if (ev.key === "ArrowUp") { ev.preventDefault(); _cmdIdx = Math.max(0, _cmdIdx - 1); renderCmd(); }
+      else if (ev.key === "Enter") { ev.preventDefault(); ejecutarCmd(_cmdIdx); }
+    });
+    document.addEventListener("keydown", (ev) => {
+      if ((ev.ctrlKey || ev.metaKey) && String(ev.key).toLowerCase() === "k") { ev.preventDefault(); isLayerOpen("cmd-modal") ? hideLayer("cmd-modal") : abrirCmd(); }
+    });
     qsa("[data-descartar-cancel]").forEach(el => el.addEventListener("click", () => cerrarDescarte(false)));
     qs("#btn-descartar-ok")?.addEventListener("click", () => cerrarDescarte(true));
     qsa("[data-modal-close]").forEach(el => el.addEventListener("click", closeModal));

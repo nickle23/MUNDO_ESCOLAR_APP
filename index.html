@@ -21,6 +21,7 @@
     </div>
     <span id="user-greeting" class="user-greeting hidden" title=""></span>
     <div class="top-actions">
+      <button id="btn-cmd" class="btn btn-light hidden" title="Buscar sección o acción (Ctrl+K)" aria-label="Buscar sección o acción"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m10.6 10.6 3 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg> <span class="cmd-btn-txt">Buscar</span></button>
       <button id="btn-theme" class="theme-toggle" title="Modo oscuro" aria-label="Modo oscuro"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" focusable="false"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg></button>
       <button id="btn-admin" class="btn btn-light hidden" title="Administración">Admin</button>
       <button id="btn-deudores" class="btn btn-light hidden" title="Deudores">Deudores</button>
@@ -54,8 +55,8 @@
           </div>
         </div>
         <div class="admin-nav" id="route-nav">
-          <button class="route-nav-btn admin-nav-btn active" data-route-sec="hoy">Mi ruta</button>
-          <button class="route-nav-btn admin-nav-btn" data-route-sec="historial">Historial</button>
+          <button class="route-nav-btn admin-nav-btn active" data-route-sec="hoy"><svg class="nav-ico" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8a4.6 4.6 0 0 1 4.6 4.6c0 3.2-4.6 7.8-4.6 7.8S3.4 9.6 3.4 6.4A4.6 4.6 0 0 1 8 1.8Z"/><circle cx="8" cy="6.4" r="1.6"/></svg> Mi ruta</button>
+          <button class="route-nav-btn admin-nav-btn" data-route-sec="historial"><svg class="nav-ico" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.4 1.5"/></svg> Historial</button>
           <button class="route-nav-btn admin-nav-btn" id="btn-print-route" type="button">Imprimir ruta</button>
         </div>
       </div>
@@ -176,14 +177,14 @@
           </div>
         </div>
         <div class="admin-nav">
-          <button class="admin-nav-btn active" data-admin-sec="dashboard">Resumen</button>
-          <button class="admin-nav-btn" data-admin-sec="rutas">Rutas</button>
-          <button class="admin-nav-btn" data-admin-sec="usuarios">Usuarios</button>
-          <button class="admin-nav-btn" data-admin-sec="vendedores">Vendedores</button>
-          <button class="admin-nav-btn" data-admin-sec="clientes">Clientes</button>
-          <button class="admin-nav-btn" data-admin-sec="deudas" title="Deudas y movimientos">Deudas/Movimientos</button>
-          <button class="admin-nav-btn hidden" id="nav-asistencias" data-admin-sec="asistencias">Asistencias</button>
-          <button class="admin-nav-btn hidden" id="nav-nuevo" data-admin-sec="nuevo">PRE VENTAS</button>
+          <button class="admin-nav-btn active" data-admin-sec="dashboard"><svg class="nav-ico" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 2.5h4.5v4.5H2.5zM9 2.5h4.5v4.5H9zM2.5 9h4.5v4.5H2.5zM9 9h4.5v4.5H9z"/></svg> Resumen</button>
+          <button class="admin-nav-btn" data-admin-sec="rutas"><svg class="nav-ico" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 4.2h7.4v5.6H1.8zM9.2 6h2.6l2 2v1.8H9.2z"/><circle cx="4.2" cy="11.6" r="1.3"/><circle cx="11.6" cy="11.6" r="1.3"/></svg> Rutas</button>
+          <button class="admin-nav-btn" data-admin-sec="usuarios"><svg class="nav-ico" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="5" r="2.6"/><path d="M3 13.2c.5-2.6 2.5-4 5-4s4.5 1.4 5 4"/></svg> Usuarios</button>
+          <button class="admin-nav-btn" data-admin-sec="vendedores"><svg class="nav-ico" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.5h12v7.5H2zM6 5.5V4a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.5M2 9h12"/></svg> Vendedores</button>
+          <button class="admin-nav-btn" data-admin-sec="clientes"><svg class="nav-ico" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="5.5" r="2.2"/><path d="M1.8 13c.4-2.3 1.9-3.5 3.7-3.5S8.8 10.7 9.2 13"/><circle cx="11.4" cy="5.8" r="1.8"/><path d="M10 9.8c1.9 0 3.3 1.1 3.7 3.2"/></svg> Clientes</button>
+          <button class="admin-nav-btn" data-admin-sec="deudas" title="Deudas y movimientos"><svg class="nav-ico" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3.5h12v9H2zM2 6.5h12"/><circle cx="10.8" cy="10" r="1.1"/></svg> Deudas/Movimientos</button>
+          <button class="admin-nav-btn hidden" id="nav-asistencias" data-admin-sec="asistencias"><svg class="nav-ico" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="12" height="11" rx="1.5"/><path d="M2 6.5h12M5.5 1.8v2.4M10.5 1.8v2.4"/><path d="m5.6 10.6 1.5 1.5 3-3"/></svg> Asistencias</button>
+          <button class="admin-nav-btn hidden" id="nav-nuevo" data-admin-sec="nuevo"><svg class="nav-ico" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6.2 11 2.5v11L2 9.8zM11 5.5l3-1v7l-3-1"/><path d="M4 10v3.2h2.4V10.8"/></svg> PRE VENTAS</button>
         </div>
         <div id="admin-msg" class="msg"></div>
       </div>
@@ -1403,6 +1404,20 @@
           <button class="btn btn-danger" type="button" id="btn-pin-ok">Confirmar</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Buscador global de secciones y acciones (Ctrl+K), estilo Fiori -->
+  <div id="cmd-modal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-cmd-close></div>
+    <div class="modal-panel modal-panel-cmd" role="dialog" aria-modal="true" aria-label="Buscar sección o acción">
+      <div class="cmd-head">
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m10.6 10.6 3 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <input id="cmd-input" placeholder="Buscar sección o acción… (ruta, cliente, respaldo, tema…)" autocomplete="off" />
+        <button type="button" class="btn-back" data-cmd-close aria-label="Cerrar" title="Cerrar (Esc)"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+      </div>
+      <div id="cmd-list" class="cmd-list"></div>
+      <div class="cmd-foot muted small">↑ ↓ moverte · Enter abrir · Esc cerrar · Ctrl+K en cualquier momento</div>
     </div>
   </div>
 

@@ -1111,3 +1111,29 @@ body:not(.dark) input:not([type=checkbox]):not([type=radio]), body:not(.dark) se
 .modal-title { letter-spacing: -0.01em; }
 .card > h3 { font-weight: 700; letter-spacing: -0.01em; }
 .item-name { letter-spacing: -0.005em; }
+
+/* ===== v242: buscador global (Ctrl+K), iconos de navegacion y tarjetas plegables ===== */
+#cmd-modal { align-items: flex-start; padding-top: 8vh; }
+.modal-panel-cmd { width: min(660px, calc(100vw - 20px)); height: auto; max-height: min(72dvh, 600px); }
+.cmd-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
+#cmd-input { flex: 1 1 auto; min-width: 0; border: none !important; background: transparent !important; box-shadow: none !important; font-size: 15px; padding: 6px 2px; }
+.cmd-list { padding: 8px; overflow: auto; min-height: 120px; }
+.cmd-grupo { font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding: 8px 10px 4px; }
+.cmd-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 9px 10px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--text-strong); font-size: 13.5px; cursor: pointer; }
+.cmd-item:hover, .cmd-item.active { background: var(--primary-soft); border-color: var(--primary); color: var(--primary-dark); }
+.cmd-enter { opacity: 0; font-weight: 700; }
+.cmd-item.active .cmd-enter { opacity: .8; }
+.cmd-foot { padding: 8px 14px; border-top: 1px solid var(--border); }
+body.dark .cmd-item.active { color: #cfe6ff; }
+
+.nav-ico { vertical-align: -2px; margin-right: 6px; opacity: .9; }
+.admin-nav-btn, .route-nav-btn { display: inline-flex; align-items: center; justify-content: center; }
+@media (max-width: 760px) { .nav-ico { margin-right: 5px; } }
+
+.acc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; user-select: none; }
+.acc-toggle { margin-left: auto; flex: 0 0 auto; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; background: transparent; border: 1px solid transparent; border-radius: 6px; color: var(--muted); cursor: pointer; }
+.acc-toggle:hover { background: var(--primary-soft); color: var(--primary-dark); border-color: var(--primary); }
+.acc-toggle svg { transition: transform .15s ease; }
+.acc-collapsed > h3 { margin-bottom: 0; }
+.acc-collapsed .acc-toggle svg { transform: rotate(-90deg); }
+.acc-hidden { display: none !important; }
