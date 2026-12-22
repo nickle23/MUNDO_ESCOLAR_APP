@@ -764,6 +764,20 @@
                 <p class="muted small" id="cobro-subtitle">Ingresa el pago (Efectivo/Yape/Transferencia). La app lo reparte automáticamente a las deudas más antiguas; si quieres, ajusta el monto de una deuda o de una cuota PRE VENTAS.</p>
                 <div id="cobro-no-deudas" class="debt-alert ok hidden">CLIENTE NO REGISTRA DEUDAS PENDIENTES</div>
                 <div id="cobro-deuda-body">
+                  <div class="grid2 mt" id="cd-destino-wrap">
+                    <div>
+                      <label for="cd-destino-abono">Abono dirigido a</label>
+                      <select id="cd-destino-abono">
+                        <option value="AUTO">Automático (más antiguo primero)</option>
+                        <option value="PEDIDOS">Deuda de pedidos (fiado en ruta)</option>
+                        <option value="PREVENTA">Cuotas PRE VENTAS</option>
+                      </select>
+                    </div>
+                    <div style="display:flex;align-items:flex-end">
+                      <label class="check check-field"><input type="checkbox" id="cd-incluir-otras" /> <span>Incluir otras deudas/cuotas del cliente</span></label>
+                    </div>
+                  </div>
+                  <p class="muted small" style="margin:4px 0 6px">Elige a qué deuda aplicar el pago. Si no eliges, se reparte a lo más antiguo (pedidos y luego cuotas). Un monto escrito a mano siempre se respeta.</p>
                   <div id="cobro-deudas-list" class="muted">Sin deudas pendientes.</div>
                   <p class="muted small" style="margin:6px 0 0">Escribe lo que se <strong>aplica</strong> a las deudas (no lo que el cliente entrega). Si entrega de más, usa “Cliente paga con” y registra el cambio abajo.</p>
                   <div class="grid3 mt">

@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v245";
+  const APP_VERSION = "v246";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -834,6 +834,9 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     if (!e) { toast("No se encontró la entrega seleccionada.", 3500); return; }
     state.current = e;
     if (e.idCliente) delete _dvCache[String(e.idCliente)];
+    // Cada visita arranca limpia: destino automático y solo las deudas asignadas
+    const destSel = qs("#cd-destino-abono"); if (destSel) destSel.value = "AUTO";
+    const otrasChk = qs("#cd-incluir-otras"); if (otrasChk) otrasChk.checked = false;
     state.returnTo = from;
     const dc=qs("#detail-cliente"); if(dc) dc.textContent = e.cliente || "(Sin cliente)";
     const dm=qs("#detail-meta"); if(dm) {
@@ -1057,12 +1060,14 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     };
     const todas = [];
     for (const pv of prevs) for (const c of pv.cuotas) todas.push({ pv, c });
-    // Estricto: con cuotas asignadas solo se muestran esas (nunca el resto de la preventa)
+    // Por defecto solo las asignadas; el resto de la preventa va plegado y solo si el repartidor lo activa
     const planCuotas = plan.length ? todas.filter(x => plan.includes(`PV|${x.pv.idPreventa}|${x.c.idCuota}`)) : todas;
+    const otrasCuotas = plan.length ? todas.filter(x => !plan.includes(`PV|${x.pv.idPreventa}|${x.c.idCuota}`)) : [];
     const grupos = (arr) => { const map = new Map(); for (const x of arr) { if (!map.has(x.pv.idPreventa)) map.set(x.pv.idPreventa, { pv: x.pv, cuotas: [] }); map.get(x.pv.idPreventa).cuotas.push(x.c); } return [...map.values()]; };
     const htmlGrupo = (g) => `<div class="pv-grupo-cobro">${esc(g.pv.codigo || "PRE VENTAS")} · ${esc(g.pv.nombre || "")} · ${g.cuotas.length} cuota(s) · ${money(roundMoney(g.cuotas.reduce((a, c) => a + num(c.saldo), 0)))}</div>` + g.cuotas.map(c => fila(g.pv, c)).join("");
     list.innerHTML = grupos(planCuotas).map(htmlGrupo).join("")
-      + (plan.length && !planCuotas.length ? `<div class="muted small">Las cuotas asignadas a esta visita ya están saldadas.</div>` : "");
+      + (plan.length && !planCuotas.length ? `<div class="muted small">Las cuotas asignadas a esta visita ya están saldadas.</div>` : "")
+      + (otrasCuotas.length ? `<div class="cobro-otras hidden">${grupos(otrasCuotas).map(htmlGrupo).join("")}</div>` : "");
     bind(list);
     updateCalcs();
   }
@@ -1083,6 +1088,9 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     const clasificar = (inp, sel, auto) => {
       const max = num(inp.getAttribute("data-max"));
       const esManual = inp.dataset.manual === "1";
+      // Lo que está plegado en "otras deudas" no participa ni se cobra por accidente
+      const enOtrasOcultas = (() => { const c = inp.closest(".cobro-otras"); return !!c && c.classList.contains("hidden"); })();
+      if (enOtrasOcultas) { inp.value = ""; inp.dataset.manual = ""; return; }
       // Un monto escrito a mano siempre se respeta; la casilla solo filtra el reparto automático
       if (!participa(inp, sel) && !esManual) { inp.value = ""; return; }
       if (esManual) {
@@ -1100,8 +1108,10 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       inp.value = v > 0 ? v.toFixed(2) : "";
       remaining = roundMoney(remaining - v);
     };
-    autoDeu.forEach(repartir);
-    autoPv.forEach(repartir);
+    // Destino elegido por el repartidor: PRE VENTAS primero, o deudas de pedidos primero (automático)
+    const destino = String(qs("#cd-destino-abono")?.value || "AUTO").toUpperCase();
+    if (destino === "PREVENTA") { autoPv.forEach(repartir); autoDeu.forEach(repartir); }
+    else { autoDeu.forEach(repartir); autoPv.forEach(repartir); }
   }
 
   function renderDebts(data) {
@@ -1194,11 +1204,13 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
         });
       });
     };
-    // Estricto: en una visita con deudas asignadas el repartidor SOLO ve esas; no se le ofrece el resto del cliente
+    // Por defecto solo lo asignado; el resto del cliente va plegado y solo si el repartidor lo activa
+    const otras = planCobro.length ? items.filter(d => !planDeu.includes(String(d.idDeuda))) : [];
     const cobroList = qs("#cobro-deudas-list");
     cobroList.innerHTML = asignadas.map(filaDeuda).join("")
       + (planCobro.length ? `<div class="muted small mt">Esta visita: ${asignadas.length} deuda(s) asignada(s) por el administrador.</div>` : "")
-      + (planCobro.length && !asignadas.length ? `<div class="muted small">Las deudas asignadas a esta visita ya no tienen saldo pendiente.</div>` : "");
+      + (planCobro.length && !asignadas.length ? `<div class="muted small">Las deudas asignadas a esta visita ya no tienen saldo pendiente.</div>` : "")
+      + (otras.length ? `<div class="cobro-otras hidden"><div class="muted small mt">Otras deudas del cliente (${otras.length}):</div>${otras.map(filaDeuda).join("")}</div>` : "");
     bindDeuda(cobroList);
     updateCalcs();
   }
@@ -7379,6 +7391,14 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       el.addEventListener("change", updateCalcs);
     });
     qs("#btn-save").addEventListener("click", saveCurrent);
+    // Destino del abono (pedidos / PRE VENTAS): al cambiarlo se redistribuye el monto ingresado
+    qs("#cd-destino-abono")?.addEventListener("change", () => { qsa(".cd-monto, .cdpv-monto").forEach(x => { x.dataset.manual = ""; x.value = ""; }); updateCalcs(); });
+    qs("#cd-incluir-otras")?.addEventListener("change", (ev) => {
+      const on = !!ev.target.checked;
+      qsa(".cobro-otras").forEach(box => box.classList.toggle("hidden", !on));
+      if (!on) qsa(".cobro-otras .cd-monto, .cobro-otras .cdpv-monto").forEach(x => { x.value = ""; x.dataset.manual = ""; });
+      updateCalcs();
+    });
     ["btn-add-agregado","btn-add-agregado-bottom"].forEach(id => { const b = qs("#"+id); if (b) b.addEventListener("click", () => { addAgregadoRow({}, (qsa(".ag-row").length+1), { focus: true }); updateAgregadosTotals(); }); });
     ["ag-base-bultos","ag-base-monto"].forEach(id => { const el=qs("#"+id); if (el) el.addEventListener("input", updateAgregadosTotals); });
 
