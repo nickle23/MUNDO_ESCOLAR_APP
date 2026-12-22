@@ -336,9 +336,20 @@ export async function cobrarDeudas(payload) {
   const montoSinDeuda = round2(toNum(sinDeudaIn.monto));
   if (montoSinDeuda < 0 || montoSinDeuda > 1000000) throw new Error('Monto de cobro sin deuda inválido.');
   const totalSel = round2(cobros.reduce((a,b)=>a+toNum(b.monto),0) + montoSinDeuda);
+  // Cuotas de PRE VENTAS cobradas en el mismo abono (comparte el desglose de métodos)
+  const pvPagos = (Array.isArray(payload.cobroPreventaPagos) ? payload.cobroPreventaPagos : [])
+    .map(p => ({ idPreventa: String(p?.idPreventa || '').trim().slice(0, 50), idCuota: String(p?.idCuota || '').trim().slice(0, 50), monto: round2(toNum(p?.monto)) }))
+    .filter(p => p.idPreventa && p.idCuota && p.monto > 0);
+  const totalPv = round2(pvPagos.reduce((a, p) => a + p.monto, 0));
+  const totalTodo = round2(totalSel + totalPv);
   if (!idCliente) throw new Error('Falta el identificador del cliente.');
-  if (totalSel <= 0) throw new Error('Selecciona al menos una deuda para abonar.');
-  if (Math.abs(totalMet - totalSel) > 0.011) throw new Error('El desglose del cobro no coincide con el total a abonar.');
+  if (totalTodo <= 0) throw new Error('Selecciona al menos una deuda para abonar.');
+  if (Math.abs(totalMet - totalTodo) > 0.011) throw new Error('El desglose del cobro no coincide con el total a abonar (incluye cuotas PRE VENTAS).');
+  // Reparto FIFO de métodos: primero las deudas de pedidos, el resto a las cuotas PRE VENTAS
+  let restoMet = totalSel;
+  const tomaMet = (disp) => { const v = round2(Math.min(Math.max(0, round2(toNum(disp))), restoMet)); restoMet = round2(restoMet - v); return v; };
+  const metDeudas = { efectivo: tomaMet(cobroEf), yape: tomaMet(cobroYa), transferencia: tomaMet(cobroTr) };
+  const metPv = { efectivo: round2(cobroEf - metDeudas.efectivo), yape: round2(cobroYa - metDeudas.yape), transferencia: round2(cobroTr - metDeudas.transferencia) };
 
   const pool = await getPool();
   if (String(user.rol || '').toUpperCase() !== 'ADMIN' && !(await clienteEsDelRepartidor(pool, user, idCliente))) {
@@ -353,12 +364,46 @@ export async function cobrarDeudas(payload) {
       idDeudaSinDeuda = await crearDeudaTx(tx, { idCliente, clienteNombre, monto: montoSinDeuda, vencimiento: toDateStr(sinDeudaIn.vencimiento) || todayISO(), fechaOrigen: todayISO(), observacion: 'Cobro sin deuda registrada previamente' + (String(sinDeudaIn.observacion || '').trim() ? ': ' + String(sinDeudaIn.observacion).trim().slice(0, 400) : ''), creadoPor: user.nombre || user.id });
       cobrosEfectivos.push({ idDeuda: idDeudaSinDeuda, monto: montoSinDeuda });
     }
-    const detalle = await aplicarAbonosDeudaTx(tx, idCliente, clienteNombre, cobrosEfectivos, { efectivo:cobroEf,yape:cobroYa,transferencia:cobroTr }, {
+    const detalle = await aplicarAbonosDeudaTx(tx, idCliente, clienteNombre, cobrosEfectivos, metDeudas, {
       idRuta: String(payload.idRuta || ''), idEntrega: '', usuario: user.nombre || user.id
     });
+    // Cuotas PRE VENTAS: pago por método en PAGOS_PREVENTA + movimiento COBRO_DEUDA (evidencia total)
+    let poolPvMet = { ...metPv };
+    for (const p of pvPagos) {
+      const cr = await new sql.Request(tx).input('idCuota', sql.NVarChar(50), p.idCuota).input('idPv', sql.NVarChar(50), p.idPreventa).input('idCli', sql.NVarChar(50), idCliente)
+        .query(`SELECT TOP 1 c.NUM_CUOTA, c.MONTO_PROGRAMADO, pv.CODIGO, pv.ESTADO, ISNULL((SELECT SUM(x.IMPORTE) FROM dbo.PAGOS_PREVENTA x WHERE x.ID_CUOTA=c.ID_CUOTA AND x.ESTADO='ACTIVO'),0) AS PAGADO
+                FROM dbo.CRONOGRAMA_PREVENTA c INNER JOIN dbo.PREVENTAS pv ON pv.ID_PREVENTA=c.ID_PREVENTA
+                WHERE c.ID_CUOTA=@idCuota AND c.ID_PREVENTA=@idPv AND c.ID_CLIENTE=@idCli`);
+      const crow = cr.recordset[0];
+      if (!crow) throw new Error('Una cuota PRE VENTAS indicada no existe o no pertenece a este cliente.');
+      if (['FINALIZADA', 'CERRADA'].includes(String(crow.ESTADO || '').toUpperCase())) throw new Error(`La preventa ${crow.CODIGO || ''} está ${String(crow.ESTADO).toUpperCase()}: solo se puede consultar.`);
+      const saldoCuota = round2(toNum(crow.MONTO_PROGRAMADO) - toNum(crow.PAGADO));
+      if (p.monto > saldoCuota + 0.011) throw new Error(`El abono de la cuota PRE VENTAS #${crow.NUM_CUOTA} (S/ ${p.monto.toFixed(2)}) supera su saldo (S/ ${saldoCuota.toFixed(2)}).`);
+      let restoCuota = p.monto;
+      for (const [metodo, campo] of [['EFECTIVO', 'efectivo'], ['YAPE', 'yape'], ['TRANSFERENCIA', 'transferencia']]) {
+        const disp = round2(poolPvMet[campo] || 0);
+        if (!(disp > 0) || restoCuota <= 0.009) continue;
+        const tramo = round2(Math.min(disp, restoCuota));
+        await new sql.Request(tx).input('id', sql.NVarChar(50), 'PAG_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7).toUpperCase())
+          .input('pv', sql.NVarChar(50), p.idPreventa).input('cuo', sql.NVarChar(50), p.idCuota).input('cli', sql.NVarChar(50), idCliente)
+          .input('f', sql.Date, todayISO()).input('imp', sql.Decimal(18, 2), tramo).input('met', sql.NVarChar(20), metodo)
+          .input('obs', sql.NVarChar(500), `Abono en cobranza${payload.idRuta ? ' · ruta ' + String(payload.idRuta) : ''}`).input('usr', sql.NVarChar(150), user.nombre || user.id)
+          .query('INSERT INTO dbo.PAGOS_PREVENTA (ID_PAGO,ID_PREVENTA,ID_CUOTA,ID_CLIENTE,FECHA_PAGO,IMPORTE,METODO,OBSERVACION,REGISTRADO_POR) VALUES (@id,@pv,@cuo,@cli,@f,@imp,@met,@obs,@usr)');
+        await registrarMovimientoTx(tx, { tipo: 'COBRO_DEUDA', idCliente, clienteNombre, idRuta: String(payload.idRuta || ''), idEntrega: '', idDeuda: `PV|${p.idPreventa}|${p.idCuota}`, montoAplicado: tramo, efectivo: campo === 'efectivo' ? tramo : 0, yape: campo === 'yape' ? tramo : 0, transferencia: campo === 'transferencia' ? tramo : 0, resultado: 'COBRO_CUOTA_PREVENTA', vencimientoNuevo: '', usuario: user.nombre || user.id, observacion: `Cobro cuota PRE VENTAS ${crow.CODIGO || p.idPreventa} #${crow.NUM_CUOTA} · ${metodo}` });
+        poolPvMet[campo] = round2(disp - tramo);
+        restoCuota = round2(restoCuota - tramo);
+      }
+      if (restoCuota > 0.011) throw new Error('El desglose del cobro no alcanza para cubrir la cuota PRE VENTAS.');
+      try {
+        await new sql.Request(tx).input('id', sql.NVarChar(50), 'AUD_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6).toUpperCase())
+          .input('pv', sql.NVarChar(50), p.idPreventa).input('det', sql.NVarChar(sql.MAX), `Abono S/ ${p.monto.toFixed(2)} cuota #${crow.NUM_CUOTA} de ${idCliente} (cobranza${payload.idRuta ? ', ruta ' + String(payload.idRuta) : ''})`)
+          .input('usr', sql.NVarChar(150), user.nombre || user.id)
+          .query("INSERT INTO dbo.AUDITORIA_PREVENTA (ID_AUDITORIA,ID_PREVENTA,ACCION,DETALLE,USUARIO) VALUES (@id,@pv,'PAGO_REGISTRADO',@det,@usr)");
+      } catch (e) {}
+    }
     await actualizarSaldoClienteTx(tx, idCliente);
     await tx.commit();
-    return { ok: true, idCliente, totalCobrado: totalSel, detalle, idDeudaSinDeuda };
+    return { ok: true, idCliente, totalCobrado: totalTodo, detalle, idDeudaSinDeuda };
   } catch (e) {
     await tx.rollback();
     throw e;

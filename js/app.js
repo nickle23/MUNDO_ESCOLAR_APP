@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v244";
+  const APP_VERSION = "v245";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -969,6 +969,8 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     renderDebts(state.debtsByClient[d.idCliente]);
     updateCalcs();
     openDetailModal();
+    // Deudas de PRE VENTAS del mismo cliente (también se cobran desde aquí)
+    try { await loadPvCobrosDetalle(d.idCliente); } catch (e) { console.warn("cuotas PV deudores", e); }
   }
 
   async function loadDebtsForCurrent() {
@@ -981,7 +983,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     let data = state.debtsByClient[e.idCliente];
     if (data && data.items) {
       renderDebts(data); // muestra cache inmediato, sin spinner
-      if (state.returnTo !== "deudores") { try { await loadPvCobrosDetalle(e.idCliente); } catch (errPv) { console.warn("cuotas PV detalle", errPv); } }
+      try { await loadPvCobrosDetalle(e.idCliente); } catch (errPv) { console.warn("cuotas PV detalle", errPv); }
       return;
     }
     {const dl=qs("#debts-list"); if(dl) dl.textContent="Cargando...";}
@@ -991,7 +993,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       data = (res && res.ok) ? { saldoTotal: res.saldoTotal || 0, items: res.deudas || [], sinPermiso: !!res.sinPermiso } : { saldoTotal: 0, items: [] };
       state.debtsByClient[e.idCliente] = data;
       renderDebts(data);
-      if (state.returnTo !== "deudores") { try { await loadPvCobrosDetalle(e.idCliente); } catch (errPv) { console.warn("cuotas PV detalle", errPv); } }
+      try { await loadPvCobrosDetalle(e.idCliente); } catch (errPv) { console.warn("cuotas PV detalle", errPv); }
     } catch (err) {
       {const dl=qs("#debts-list"); if(dl) dl.textContent="No se pudieron cargar las deudas.";}
       {const cdl=qs("#cobro-deudas-list"); if(cdl) cdl.textContent="No se pudieron cargar las deudas.";}
@@ -1080,8 +1082,10 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     const autoDeu = [], autoPv = [];
     const clasificar = (inp, sel, auto) => {
       const max = num(inp.getAttribute("data-max"));
-      if (!participa(inp, sel)) { inp.dataset.manual = ""; inp.value = ""; return; }
-      if (inp.dataset.manual === "1") {
+      const esManual = inp.dataset.manual === "1";
+      // Un monto escrito a mano siempre se respeta; la casilla solo filtra el reparto automático
+      if (!participa(inp, sel) && !esManual) { inp.value = ""; return; }
+      if (esManual) {
         let v = roundMoney(num(inp.value)); if (v > max) v = max; if (v < 0) v = 0;
         // OJO: no reescribir inp.value aqui (se ejecuta en cada tecla y rompe la escritura manual, ej. "10." -> "10.00"); el formato se normaliza al salir del campo (blur)
         manualSum = roundMoney(manualSum + v);
@@ -1176,11 +1180,8 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       }));
       qsa(".cd-monto", cont).forEach(inp => {
         inp.addEventListener("input", (e) => {
-          const id = e.target.getAttribute("data-id");
-          const ch = qs(`.cd-sel[data-id="${id}"]`, cont);
-          const v = num(e.target.value);
-          if (ch) ch.checked = v > 0;
-          e.target.dataset.manual = "1"; // edición manual: se respeta en el autorreparto (sin reescribir el texto mientras se teclea)
+          // edición manual: se respeta en el autorreparto (sin reescribir el texto mientras se teclea ni tocar la casilla)
+          e.target.dataset.manual = "1";
           updateCalcs();
         });
         inp.addEventListener("blur", (e) => {
@@ -1576,10 +1577,12 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
           clienteNombre: e.cliente,
           cobroDeudas: seleccion,
           cobroDeudasMetodos: cobroMet,
+          ...(pvSeleccion.length ? { cobroPreventaPagos: pvSeleccion } : {}),
           ...(sinDeudaMonto > 0 ? { cobroSinDeuda: { monto: sinDeudaMonto } } : {}),
           idRuta: state.route ? state.route.idRuta : ""
         });
         if (!res || !res.ok) throw new Error(res && res.error || "No se pudo registrar el cobro de deuda.");
+        if (e.idCliente) delete _dvCache[String(e.idCliente)];
         msg.textContent = "Cobro de deuda registrado correctamente."; msg.classList.add("ok");
         toast("Cobro registrado");
         closeDetailModal({ restore: false });
@@ -3344,8 +3347,10 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   // Los permisos solo los cambia el admin maestro: para los demás se muestran bloqueados con aviso
   function aplicarPermisosSoloMaestro() {
     const esM = !!state.session?.usuario?.esAdminMaestro;
-    ["adm-u-pcd", "adm-u-ped", "adm-u-pva", "adm-u-pvf", "adm-u-pvd"].forEach(id => { const el = qs("#" + id); if (el) el.disabled = !esM; });
-    const nota = qs("#adm-u-perm-nota"); if (nota) nota.classList.toggle("hidden", esM);
+    // Para quien no es maestro los permisos ni siquiera se nombran: se ocultan por completo
+    ["adm-u-pcd", "adm-u-ped", "adm-u-pva", "adm-u-pvf", "adm-u-pvd"].forEach(id => { const el = qs("#" + id); const wrap = el?.closest(".span-full"); if (wrap) wrap.classList.toggle("hidden", !esM); });
+    const secs = qs("#adm-u-secciones"); if (secs) secs.classList.toggle("hidden", !esM);
+    const nota = qs("#adm-u-perm-nota"); if (nota) nota.classList.add("hidden");
   }
   function aplicarRolSecciones() {
     const esAdmin = String(qs("#adm-u-rol")?.value || "").toUpperCase() === "ADMIN";
