@@ -1065,6 +1065,15 @@ export async function adminCreateRuta(params) {
       .input('hoja', sql.NVarChar(150), hoja)
       .input('total', sql.Int, prepared.length)
       .query(`INSERT INTO dbo.INDICE_RUTAS (ID_RUTA,FECHA,CONDUCTOR,ID_USUARIO,HOJA,ESTADO,TOTAL_ENTREGAS) VALUES (@idRuta,@fecha,@conductor,@idUsuario,@hoja,'ABIERTA',@total)`);
+    // Si la ruta incluye cobros, el repartidor queda habilitado para cobrarlos en esta ruta (temporal, hasta finalizarla)
+    const nCobrosRuta = prepared.filter(x => x.esSoloCobro).length;
+    if (nCobrosRuta > 0) {
+      const hasCobrosTmp = (await new sql.Request(tx).query("SELECT COL_LENGTH('dbo.INDICE_RUTAS','COBROS_TEMPORALES_ACTIVOS') AS c")).recordset[0]?.c != null;
+      if (hasCobrosTmp) {
+        await new sql.Request(tx).input('idRuta', sql.NVarChar(100), idRuta).query('UPDATE dbo.INDICE_RUTAS SET COBROS_TEMPORALES_ACTIVOS=1 WHERE ID_RUTA=@idRuta');
+        await registrarMovimientoTx(tx, { tipo: 'COBROS_TEMPORALES', idCliente: null, clienteNombre: '', idRuta, idEntrega: '', idDeuda: '', montoAplicado: 0, efectivo: 0, yape: 0, transferencia: 0, resultado: 'COBROS_ACTIVADOS', vencimientoNuevo: '', usuario: user.nombre || user.id, observacion: `Cobros habilitados temporalmente en la ruta ${idRuta} (${nCobrosRuta} cobro(s) incluidos al crearla). Se apagan al finalizarla.` });
+      }
+    }
 
     const hasZonaEnt = (await new sql.Request(tx).query("SELECT COL_LENGTH('dbo.ENTREGAS','ZONA') AS c")).recordset[0]?.c != null;
     const hasSoloEnt = (await new sql.Request(tx).query("SELECT COL_LENGTH('dbo.ENTREGAS','ES_SOLO_COBRO') AS c")).recordset[0]?.c != null;
@@ -1336,6 +1345,14 @@ export async function adminAddEntrega(params) {
        VALUES (@idEntrega,@idRuta,@rowNum,@direccion,@cliente,@idCliente,@totB,@totMont,@montoCobrar,@vend,@obs,@agregados,@estado${valsSoloAdd})`);
   await pool.request().input('idRuta', sql.NVarChar(100), idRuta)
     .query('UPDATE dbo.INDICE_RUTAS SET TOTAL_ENTREGAS=(SELECT COUNT(*) FROM dbo.ENTREGAS WHERE ID_RUTA=@idRuta), ACTUALIZADO_EN=SYSDATETIME() WHERE ID_RUTA=@idRuta');
+  // Al agregar un cobro, el repartidor queda habilitado para cobrarlo en esta ruta (temporal, hasta finalizarla)
+  if (esSoloCobro) {
+    const hasCobrosTmpAdd = (await new sql.Request(pool).query("SELECT COL_LENGTH('dbo.INDICE_RUTAS','COBROS_TEMPORALES_ACTIVOS') AS c")).recordset[0]?.c != null;
+    if (hasCobrosTmpAdd) {
+      await pool.request().input('idRuta', sql.NVarChar(100), idRuta).query('UPDATE dbo.INDICE_RUTAS SET COBROS_TEMPORALES_ACTIVOS=1 WHERE ID_RUTA=@idRuta');
+      await logMovSuelto(pool, user, { tipo: 'COBROS_TEMPORALES', idCliente: idCliente || null, clienteNombre: clienteNombre || '', idRuta, idEntrega, resultado: 'COBROS_ACTIVADOS', observacion: `Cobros habilitados temporalmente en la ruta ${idRuta} al agregarle un cobro. Se apagan al finalizarla.` });
+    }
+  }
   await logMovSuelto(pool, user, { tipo: 'PEDIDO_AGREGADO', idCliente: idCliente || null, clienteNombre: clienteNombre || '', idRuta, idEntrega, montoAplicado: round2(toNum(monto)), resultado: 'PEDIDO_AGREGADO', observacion: esSoloCobro ? `Cobro agregado a ruta ${idRuta}: ${clienteNombre || ''}${idDeudaCobroFinal ? ' · ' + idDeudaCobroFinal : ' · solo cobro'}` : `Pedido agregado a ruta ${idRuta}: ${clienteNombre || ''} · ${round2(toNum(totB))} bultos · S/ ${round2(toNum(monto)).toFixed(2)}` });
   return { ok: true, idRuta, idEntrega, idDeudaCobro: idDeudaCobroFinal, deudaMomento: idDeudaMomento ? montoMomento : 0 };
 }

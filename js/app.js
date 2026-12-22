@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v237";
+  const APP_VERSION = "v238";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -1121,7 +1121,8 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       ["cd-efectivo","cd-yape","cd-transferencia","cd-recibido"].forEach(id => { const el = qs("#"+id); if (el) el.value = ""; });
       qs("#calc-cobro-deuda").textContent = money(0);
       if (noDebtMsg) { noDebtMsg.classList.toggle("hidden", isDebtMode); noDebtMsg.textContent = "CLIENTE NO REGISTRA DEUDAS PENDIENTES"; }
-      if (debtBody) debtBody.classList.toggle("hidden", !isDebtMode);
+      // En un cobro la tarjeta SIEMPRE se muestra: puede no haber deuda de pedidos pero sí cuotas PRE VENTAS
+      if (debtBody) debtBody.classList.toggle("hidden", !isDebtMode && !state.current?.esSoloCobro);
       return;
     }
 
