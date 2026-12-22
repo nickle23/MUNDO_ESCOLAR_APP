@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v240";
+  const APP_VERSION = "v241";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -1022,37 +1022,50 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     const prevs = dv?.preventas || [];
     if (!prevs.length) { block.classList.add("hidden"); list.innerHTML = ""; return; }
     block.classList.remove("hidden");
+    qs("#cobro-no-deudas")?.classList.add("hidden"); // hay cuotas: no decir que el cliente no registra deudas
     const isDebtMode = state.returnTo === "deudores";
     const canDebt = (isDebtMode ? !!state.puedeCobrarDeudas : puedeCobrarEnRuta()) && !(isViewingHistory() && !isDebtMode);
     const disabled = !canDebt;
-    list.innerHTML = prevs.map(pv => `<div class="muted small" style="margin:6px 0 2px"><strong>${esc(pv.codigo || "PRE VENTAS")}</strong> · ${esc(pv.nombre || "")} — saldo ${money(pv.total)}</div>` + pv.cuotas.map(c => `
+    let plan = Array.isArray(state.current?.idsCobro) ? state.current.idsCobro.map(String).filter(Boolean) : [];
+    if (!plan.length && String(state.current?.idDeudaCobro || "").trim()) { const s = String(state.current.idDeudaCobro).trim(); plan = [s.startsWith("PV|") || s.startsWith("DEU|") ? s : "DEU|" + s]; }
+    const fila = (pv, c) => `
       <div class="debt-row">
         <div class="row1"><strong>Cuota #${esc(c.numCuota)}</strong> <span class="muted small">· ${esc(pv.codigo || "PRE VENTAS")}</span><span class="badge st-CREDITO" id="cdpv-badge-${esc(c.idCuota)}">Saldo: ${money(c.saldo)}</span></div>
-        <div class="row2">Vence: ${esc(fmtFechaCorta(c.fechaVencimiento) || "-")}${c.vencida ? ` · <strong>VENCIDA</strong>` : ""} · Programado: ${money(c.montoProgramado)} · Abonado: ${money(c.pagado)}${(Array.isArray(state.current?.idsCobro) ? state.current.idsCobro.map(String) : []).includes(`PV|${pv.idPreventa}|${c.idCuota}`) ? ` · <span class="badge st-PENDIENTE">En ruta</span>` : ""}</div>
+        <div class="row2">Vence: ${esc(fmtFechaCorta(c.fechaVencimiento) || "-")}${c.vencida ? ` · <strong>VENCIDA</strong>` : ""} · Programado: ${money(c.montoProgramado)} · Abonado: ${money(c.pagado)}${plan.includes(`PV|${pv.idPreventa}|${c.idCuota}`) ? ` · <span class="badge st-PENDIENTE">En ruta</span>` : ""}</div>
         <div class="debt-pay">
           <label class="check"><input type="checkbox" class="cdpv-sel" data-id="${esc(c.idCuota)}" data-pv="${esc(pv.idPreventa)}" ${disabled ? "disabled" : ""} /> Abonar</label>
           <input type="number" step="0.01" min="0" max="${esc(c.saldo)}" class="cdpv-monto" data-id="${esc(c.idCuota)}" data-pv="${esc(pv.idPreventa)}" data-max="${esc(c.saldo)}" placeholder="Monto" ${disabled ? "disabled" : ""} />
         </div>
         <div class="debt-live"><div>Abonando: <strong id="cdpv-abonando-${esc(c.idCuota)}">S/ 0.00</strong></div><div>Saldo restante: <strong id="cdpv-restante-${esc(c.idCuota)}" class="text-danger">${money(c.saldo)}</strong></div></div>
-      </div>`).join("")).join("");
-    qsa(".cdpv-sel").forEach(ch => ch.addEventListener("change", (e) => {
-      const id = e.target.getAttribute("data-id"); const inp = qs(`.cdpv-monto[data-id="${CSS.escape(id)}"]`); if (!inp) return;
-      inp.dataset.manual = "1";
-      if (e.target.checked && !inp.value) inp.value = inp.getAttribute("data-max") || "";
-      if (!e.target.checked) inp.value = "";
-      updateCalcs();
-    }));
-    qsa(".cdpv-sel").forEach(ch => ch.addEventListener("change", (e) => {
-      const id = e.target.getAttribute("data-id");
-      const inp = qs(`.cdpv-monto[data-id="${CSS.escape(id)}"]`);
-      if (!inp) return;
-      inp.dataset.manual = "";
-      if (!e.target.checked) inp.value = "";
-      updateCalcs();
-    }));
-    qsa(".cdpv-monto").forEach(inp => {
-      inp.addEventListener("input", (e) => { e.target.dataset.manual = "1"; updateCalcs(); });
-      inp.addEventListener("blur", (e) => { const max = num(e.target.getAttribute("data-max")); let v = roundMoney(num(e.target.value)); if (v > max) v = max; if (v < 0) v = 0; e.target.value = v > 0 ? v.toFixed(2) : ""; updateCalcs(); });
+      </div>`;
+    const bind = (cont) => {
+      qsa(".cdpv-sel", cont).forEach(ch => ch.addEventListener("change", (e) => {
+        const id = e.target.getAttribute("data-id");
+        const inp = qs(`.cdpv-monto[data-id="${CSS.escape(id)}"]`, cont);
+        if (!inp) return;
+        inp.dataset.manual = "";
+        if (!e.target.checked) inp.value = "";
+        updateCalcs();
+      }));
+      qsa(".cdpv-monto", cont).forEach(inp => {
+        inp.addEventListener("input", (e) => { e.target.dataset.manual = "1"; updateCalcs(); });
+        inp.addEventListener("blur", (e) => { const max = num(e.target.getAttribute("data-max")); let v = roundMoney(num(e.target.value)); if (v > max) v = max; if (v < 0) v = 0; e.target.value = v > 0 ? v.toFixed(2) : ""; updateCalcs(); });
+      });
+    };
+    const todas = [];
+    for (const pv of prevs) for (const c of pv.cuotas) todas.push({ pv, c });
+    const planCuotas = plan.length ? todas.filter(x => plan.includes(`PV|${x.pv.idPreventa}|${x.c.idCuota}`)) : todas;
+    const otras = plan.length ? todas.filter(x => !plan.includes(`PV|${x.pv.idPreventa}|${x.c.idCuota}`)) : [];
+    const grupos = (arr) => { const map = new Map(); for (const x of arr) { if (!map.has(x.pv.idPreventa)) map.set(x.pv.idPreventa, { pv: x.pv, cuotas: [] }); map.get(x.pv.idPreventa).cuotas.push(x.c); } return [...map.values()]; };
+    const htmlGrupo = (g) => `<div class="pv-grupo-cobro">${esc(g.pv.codigo || "PRE VENTAS")} · ${esc(g.pv.nombre || "")} · ${g.cuotas.length} cuota(s) · ${money(roundMoney(g.cuotas.reduce((a, c) => a + num(c.saldo), 0)))}</div>` + g.cuotas.map(c => fila(g.pv, c)).join("");
+    list.innerHTML = grupos(planCuotas).map(htmlGrupo).join("")
+      + (plan.length && !planCuotas.length ? `<div class="muted small">Las cuotas asignadas a esta visita ya están saldadas.</div>` : "")
+      + (otras.length ? `<button type="button" class="btn btn-light btn-small mt" id="pv-otras-toggle">Mostrar otras cuotas del cliente (${otras.length})</button><div id="pv-otras-list" class="hidden"></div>` : "");
+    bind(list);
+    qs("#pv-otras-toggle")?.addEventListener("click", () => {
+      const box = qs("#pv-otras-list"); const btn = qs("#pv-otras-toggle"); if (!box || !btn) return;
+      if (box.classList.contains("hidden")) { box.innerHTML = grupos(otras).map(htmlGrupo).join(""); bind(box); box.classList.remove("hidden"); btn.textContent = `Ocultar otras cuotas del cliente (${otras.length})`; }
+      else { box.classList.add("hidden"); box.innerHTML = ""; btn.textContent = `Mostrar otras cuotas del cliente (${otras.length})`; }
     });
     updateCalcs();
   }
@@ -1094,7 +1107,8 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
 
   function renderDebts(data) {
     const items = (data && data.items || []).filter(d => Number(d.saldoPendiente || 0) > 0);
-    const planCobro = Array.isArray(state.current?.idsCobro) ? state.current.idsCobro.map(String) : [];
+    let planCobro = Array.isArray(state.current?.idsCobro) ? state.current.idsCobro.map(String).filter(Boolean) : [];
+    if (!planCobro.length && String(state.current?.idDeudaCobro || "").trim()) { const s = String(state.current.idDeudaCobro).trim(); planCobro = [s.startsWith("PV|") || s.startsWith("DEU|") ? s : "DEU|" + s]; }
     const isDebtMode = state.returnTo === "deudores";
     const routeReadOnly = isViewingHistory() && !isDebtMode;
     const canDebt = (isDebtMode ? !!state.puedeCobrarDeudas : puedeCobrarEnRuta()) && !routeReadOnly;
@@ -1126,9 +1140,12 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       return;
     }
 
+    const planDeu = planCobro.filter(l => l.startsWith("DEU|")).map(l => l.slice(4));
+    const asignadas = planCobro.length ? items.filter(d => planDeu.includes(String(d.idDeuda))) : items;
     if (debtStatus) {
+      const montoAsignado = roundMoney(asignadas.reduce((a, d) => a + num(d.saldoPendiente), 0));
       debtStatus.className = "debt-alert err";
-      debtStatus.innerHTML = `CLIENTE CON DEUDA PENDIENTE<span class="sub">Saldo pendiente total: ${money(saldoTotal)} · ${items.length} deuda(s)</span>`;
+      debtStatus.innerHTML = `CLIENTE CON DEUDA PENDIENTE<span class="sub">Saldo total: ${money(saldoTotal)} · ${items.length} deuda(s)${planCobro.length ? ` · de pedidos asignadas a esta visita: ${money(montoAsignado)}` : ""}</span>`;
     }
     if (noDebtMsg) noDebtMsg.classList.add("hidden");
     if (debtBody) debtBody.classList.remove("hidden");
@@ -1139,7 +1156,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
         <div class="row2">Origen: ${esc(fmtFechaCorta(d.fechaOrigen) || "-")} · Vence: ${esc(fmtFechaCorta(d.fechaVencimiento) || "-")} · Estado: ${esc(d.estado || "-")}${d.vendedorNombre ? ` · Vendedor: <strong>${esc(d.vendedorNombre)}</strong>` : ""}</div>
       </div>`).join("") + `<div class="mt"><strong>Saldo total pendiente: ${money(saldoTotal)}</strong></div>`;
 
-    qs("#cobro-deudas-list").innerHTML = items.map(d => `
+    const filaDeuda = (d) => `
       <div class="debt-row" data-deuda="${esc(d.idDeuda)}">
         <div class="row1"><strong>Deuda ${esc(d.idDeuda)}</strong><span class="badge st-CREDITO" id="cd-badge-${esc(d.idDeuda)}">Saldo: ${money(d.saldoPendiente)}</span></div>
         <div class="row2">Vence: ${esc(fmtFechaCorta(d.fechaVencimiento) || "-")}${d.vendedorNombre ? ` · Vendedor: <strong>${esc(d.vendedorNombre)}</strong>` : ""}${planCobro.includes("DEU|" + d.idDeuda) ? ` · <span class="badge st-PENDIENTE">En ruta</span>` : ""}</div>
@@ -1151,34 +1168,46 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
           <div>Abonando: <strong id="cd-abonando-${esc(d.idDeuda)}">S/ 0.00</strong></div>
           <div>Saldo restante: <strong id="cd-restante-${esc(d.idDeuda)}" class="text-danger">${money(d.saldoPendiente)}</strong></div>
         </div>
-      </div>`).join("");
-
-    // La casilla solo SELECCIONA: el monto se reparte desde lo que el cliente paga (o se escribe a mano)
-    qsa(".cd-sel").forEach(ch => ch.addEventListener("change", (e) => {
-      const id = e.target.getAttribute("data-id");
-      const inp = qs(`.cd-monto[data-id="${id}"]`);
-      if (!inp) return;
-      inp.dataset.manual = "";
-      if (!e.target.checked) inp.value = "";
-      updateCalcs();
-    }));
-    qsa(".cd-monto").forEach(inp => {
-      inp.addEventListener("input", (e) => {
+      </div>`;
+    const bindDeuda = (cont) => {
+      // La casilla solo SELECCIONA: el monto se reparte desde lo que el cliente paga (o se escribe a mano)
+      qsa(".cd-sel", cont).forEach(ch => ch.addEventListener("change", (e) => {
         const id = e.target.getAttribute("data-id");
-        const ch = qs(`.cd-sel[data-id="${id}"]`);
-        const v = num(e.target.value);
-        if (ch) ch.checked = v > 0;
-        e.target.dataset.manual = "1"; // edición manual: se respeta en el autorreparto (sin reescribir el texto mientras se teclea)
+        const inp = qs(`.cd-monto[data-id="${id}"]`, cont);
+        if (!inp) return;
+        inp.dataset.manual = "";
+        if (!e.target.checked) inp.value = "";
         updateCalcs();
+      }));
+      qsa(".cd-monto", cont).forEach(inp => {
+        inp.addEventListener("input", (e) => {
+          const id = e.target.getAttribute("data-id");
+          const ch = qs(`.cd-sel[data-id="${id}"]`, cont);
+          const v = num(e.target.value);
+          if (ch) ch.checked = v > 0;
+          e.target.dataset.manual = "1"; // edición manual: se respeta en el autorreparto (sin reescribir el texto mientras se teclea)
+          updateCalcs();
+        });
+        inp.addEventListener("blur", (e) => {
+          const max = num(e.target.getAttribute("data-max"));
+          let v = roundMoney(num(e.target.value));
+          if (v > max) v = max;
+          if (v < 0) v = 0;
+          e.target.value = v > 0 ? v.toFixed(2) : "";
+          updateCalcs();
+        });
       });
-      inp.addEventListener("blur", (e) => {
-        const max = num(e.target.getAttribute("data-max"));
-        let v = roundMoney(num(e.target.value));
-        if (v > max) v = max;
-        if (v < 0) v = 0;
-        e.target.value = v > 0 ? v.toFixed(2) : "";
-        updateCalcs();
-      });
+    };
+    const otras = planCobro.length ? items.filter(d => !planDeu.includes(String(d.idDeuda))) : [];
+    const cobroList = qs("#cobro-deudas-list");
+    cobroList.innerHTML = asignadas.map(filaDeuda).join("")
+      + (planCobro.length ? `<div class="muted small mt">Esta visita: ${asignadas.length} deuda(s) asignada(s)${otras.length ? ` · el cliente tiene ${otras.length} más` : ""}.</div>` : "")
+      + (otras.length ? `<button type="button" class="btn btn-light btn-small mt" id="cd-otras-toggle">Mostrar otras deudas del cliente (${otras.length})</button><div id="cd-otras-list" class="hidden"></div>` : "");
+    bindDeuda(cobroList);
+    qs("#cd-otras-toggle")?.addEventListener("click", () => {
+      const box = qs("#cd-otras-list"); const btn = qs("#cd-otras-toggle"); if (!box || !btn) return;
+      if (box.classList.contains("hidden")) { box.innerHTML = otras.map(filaDeuda).join(""); bindDeuda(box); box.classList.remove("hidden"); btn.textContent = `Ocultar otras deudas del cliente (${otras.length})`; }
+      else { box.classList.add("hidden"); box.innerHTML = ""; btn.textContent = `Mostrar otras deudas del cliente (${otras.length})`; }
     });
     updateCalcs();
   }
