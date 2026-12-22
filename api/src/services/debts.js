@@ -95,7 +95,8 @@ export async function getClientDebts(params) {
     if (idCliente && String(user.rol || '').toUpperCase() !== 'ADMIN') {
       try {
         const rc = await pool.request().input('cli', sql.NVarChar(50), idCliente).input('u', sql.NVarChar(50), String(user.id || ''))
-          .query("SELECT TOP 1 1 AS ok FROM dbo.ENTREGAS e INNER JOIN dbo.INDICE_RUTAS r ON r.ID_RUTA=e.ID_RUTA WHERE e.ID_CLIENTE=@cli AND ISNULL(e.ES_SOLO_COBRO,0)=1 AND r.ID_USUARIO=@u");
+          // Momentaneo: solo mientras la ruta del cobro siga ABIERTA (al finalizarla/cerrarla se acaba el acceso)
+          .query("SELECT TOP 1 1 AS ok FROM dbo.ENTREGAS e INNER JOIN dbo.INDICE_RUTAS r ON r.ID_RUTA=e.ID_RUTA WHERE e.ID_CLIENTE=@cli AND ISNULL(e.ES_SOLO_COBRO,0)=1 AND r.ID_USUARIO=@u AND UPPER(ISNULL(r.ESTADO,'')) NOT IN ('FINALIZADA','CERRADA','ANULADA')");
         asignadoACobro = !!rc.recordset[0];
       } catch (e) { asignadoACobro = false; }
     }

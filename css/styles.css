@@ -1101,3 +1101,13 @@ body:not(.dark) input:not([type=checkbox]):not([type=radio]), body:not(.dark) se
   .cal-day, .pv-cal-grid .cal-day { min-height: 42px; }
   .cal-grid { gap: 5px; }
 }
+
+/* ===== v240: formato profesional =====
+   - Pestanas de navegacion en MAYUSCULAS con espaciado (texto fijo de la interfaz)
+   - Todo boton garantiza su primera letra en mayuscula
+   - NO se transforman nombres de clientes, vendedores ni datos escritos por el usuario */
+.admin-nav-btn, .route-nav-btn { text-transform: uppercase; letter-spacing: .03em; }
+.btn::first-letter, .admin-nav-btn::first-letter, .route-nav-btn::first-letter, .btn-back::first-letter { text-transform: uppercase; }
+.modal-title { letter-spacing: -0.01em; }
+.card > h3 { font-weight: 700; letter-spacing: -0.01em; }
+.item-name { letter-spacing: -0.005em; }
