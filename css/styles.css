@@ -1091,3 +1091,13 @@ body:not(.dark) input:not([type=checkbox]):not([type=radio]), body:not(.dark) se
 .ac-cli-nom { font-weight: 600; color: var(--text-strong); }
 .ac-cli-sub { font-size: 12px; color: var(--muted); }
 .ac-cli-sub strong { color: var(--text-strong); }
+
+/* ===== v237: toques precisos en los calendarios =====
+   El panel de eventos reserva su altura SIEMPRE: al tocar un dia ya no crece,
+   el modal centrado no se desplaza y el toque cae en el dia correcto. */
+#fecha-eventos { min-height: 72px; max-height: 220px; overflow: auto; }
+.cal-day { touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+@media (max-width: 640px) {
+  .cal-day, .pv-cal-grid .cal-day { min-height: 42px; }
+  .cal-grid { gap: 5px; }
+}

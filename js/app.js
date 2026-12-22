@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v236";
+  const APP_VERSION = "v237";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -5031,16 +5031,19 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     if (_fechaMes === key) decorarFechaCal();
   }
   function decorarFechaCal() {
+    // La vista previa de eventos solo en equipos con mouse: en tactil, mostrar contenido al
+    // tocar desplazaba el calendario y el toque terminaba en otra semana (21 -> 28)
+    const puedeHover = !!(window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches);
     qsa("#fecha-grid [data-fecha-day]").forEach(b => {
       const iso = b.getAttribute("data-fecha-day");
       const evs = eventosDelDia(iso);
       b.querySelector(".cal-dot")?.remove();
+      b.onmouseenter = null; b.onfocus = null;
       if (!evs.length) { b.classList.remove("con-evento"); b.removeAttribute("title"); return; }
       b.classList.add("con-evento");
       b.insertAdjacentHTML("beforeend", '<span class="cal-dot"></span>');
       b.title = evs.map(e => e.titulo + (e.detalle ? " · " + e.detalle : "")).join("\n");
-      b.addEventListener("mouseenter", () => mostrarEventosFecha(iso));
-      b.addEventListener("focus", () => mostrarEventosFecha(iso));
+      if (puedeHover) { b.onmouseenter = () => mostrarEventosFecha(iso); b.onfocus = () => mostrarEventosFecha(iso); }
     });
   }
   function mostrarEventosFecha(iso) {
