@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v249";
+  const APP_VERSION = "v250";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -751,7 +751,8 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     const setTxt = (id, txt) => { const el = qs("#"+id); if (el) el.textContent = txt; };
 
     tog("pago-card", isDebtMode || !!state.current?.esSoloCobro);
-    tog("credito-card", isDebtMode || noEntrega || !!state.current?.esSoloCobro);
+    // Crédito y descuento son opcionales: solo se ocultan cuando no aplican; se abren desde su chip/botón
+    if (isDebtMode || noEntrega || state.current?.esSoloCobro) qs("#credito-card")?.classList.add("hidden");
     tog("obs-card", isDebtMode);
     tog("debts-card", true); // La informacion de deudas vive en "Cobro de deudas anteriores" (sin duplicados)
     // En un cobro SÍ se muestra el monto (la deuda total del cliente), no se oculta
@@ -763,7 +764,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     const agRead = qs("#detail-agregados-readonly");
     // El desglose (original + agregados + totales) se ve siempre en un pedido normal del repartidor, aunque no tenga agregados
     if (agRead) agRead.classList.toggle("hidden", isDebtMode || !!state.current?.esSoloCobro || !!state.isAdmin);
-    tog("ajuste-wrap", isDebtMode || !!state.current?.esSoloCobro || noEntrega);
+    if (isDebtMode || state.current?.esSoloCobro || noEntrega) qs("#ajuste-wrap")?.classList.add("hidden");
     tog("reprogramacion-wrap", isDebtMode || est !== "REPROGRAMADO");
     const fr = qs("#fecha-reprogramacion");
     if (fr) { if (!fr.value) { const d=new Date(todayISO()+"T12:00:00Z"); d.setUTCDate(d.getUTCDate()+1); fr.value = d.toISOString().slice(0,10); } fr.min = todayISO(); }
@@ -839,6 +840,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     const destSel = qs("#cd-destino-abono"); if (destSel) destSel.value = "AUTO";
     const otrasChk = qs("#cd-incluir-otras"); if (otrasChk) otrasChk.checked = false;
     resetMetodoChips();
+    resetOpcionesPago();
     state.returnTo = from;
     const dc=qs("#detail-cliente"); if(dc) dc.textContent = e.cliente || "(Sin cliente)";
     const dm=qs("#detail-meta"); if(dm) {
@@ -863,6 +865,9 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     const vd=qs("#vence-deuda"); if(vd) vd.value = e.venceDeuda || "";
     const frp=qs("#fecha-reprogramacion"); if(frp){ const d=new Date(todayISO()+"T12:00:00Z"); d.setUTCDate(d.getUTCDate()+1); frp.value = (e.fechaReprogramacion || d.toISOString().slice(0,10)); }
     const gd=qs("#genera-deuda"); if(gd) gd.checked = !!String(e.idDeudaGenerada || "").trim() || !!(e.deudaGeneradaHoy && Number(e.deudaGeneradaHoy) > 0) || (e.estadoEntrega || "").toUpperCase() === "CREDITO";
+    // El chip Crédito refleja si esta entrega ya tiene saldo como deuda
+    const chipCredito = qs('#p-metodos-chips [data-metodo="credito"]'); if (chipCredito) chipCredito.classList.toggle("active", !!gd?.checked);
+    qs("#credito-card")?.classList.toggle("hidden", !gd?.checked);
     // Ya cobrado en esta entrega se muestra como aviso: los campos de cobro quedan vacios y lo nuevo se SUMA (no se duplica)
     const yaCobrado = roundMoney(num(e.cobroDeudaAnterior));
     const cde=qs("#cd-efectivo"); if(cde) cde.value = "";
@@ -1351,9 +1356,13 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     const totalEl = qs("#calc-total"); if (totalEl) totalEl.textContent = money(total);
     const saldoEl = qs("#calc-saldo");
     if (saldoEl) { saldoEl.textContent = money(saldo); saldoEl.className = saldo > 0 ? "text-danger" : "text-success"; }
+    const hintCred = qs("#calc-credito-hint");
+    if (hintCred) hintCred.classList.toggle("hidden", !(saldo > 0.009 && !chipCreditoActivo()));
 
     const gd = qs("#genera-deuda");
     const cf = qs("#credito-fields");
+    // Si el repartidor pidió Crédito, se mantiene la deuda activa mientras quede saldo
+    if (gd && chipCreditoActivo() && saldo > 0.009) gd.checked = true;
     const shouldDebt = !noEntrega && !!gd && gd.checked && saldo > 0.009;
     if (cf) cf.classList.toggle("hidden", !shouldDebt);
     if (gd && !noEntrega && saldo <= 0.009) { gd.checked = false; }
@@ -1378,6 +1387,8 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       const base = recibido > 0 ? recibido : total;
       const vuelto = roundMoney(base - monto);
       vueltoWrap.classList.toggle("hidden", !showVuelto);
+      // El registro del vuelto (monto, medio y nota) aparece solo cuando hay cambio
+      qs("#p-vuelto-block")?.classList.toggle("hidden", !showVuelto);
       if (vuelto >= 0) {
         vueltoWrap.className = "text-success";
         vueltoWrap.innerHTML = `Cambio a devolver: <strong id="calc-vuelto">${money(vuelto)}</strong>`;
@@ -4846,6 +4857,20 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     return sync;
   }
   let _syncMetodosPago = null, _syncMetodosCobro = null;
+  function chipCreditoActivo() { return !!qs('#p-metodos-chips [data-metodo="credito"]')?.classList.contains('active'); }
+  function sincronizarCredito() {
+    const on = chipCreditoActivo();
+    qs('#credito-card')?.classList.toggle('hidden', !on);
+    const gd = qs('#genera-deuda'); if (gd) gd.checked = on;
+    updateCalcs();
+  }
+  function resetOpcionesPago() {
+    const cred = qs('#p-metodos-chips [data-metodo="credito"]'); if (cred) cred.classList.remove('active');
+    const w = qs('#ajuste-wrap'); if (w) w.classList.add('hidden');
+    ['adj-tipo', 'adj-monto', 'adj-motivo'].forEach(id => { const el = qs('#' + id); if (el) el.value = ''; });
+    const btnAj = qs('#btn-ajuste-toggle'); if (btnAj) btnAj.textContent = '+ Descuento / corrección de precio';
+    const pvB = qs('#p-vuelto-block'); if (pvB) pvB.classList.add('hidden');
+  }
   function resetMetodoChips() {
     ["p-metodos-chips", "cd-metodos-chips"].forEach(id => qsa(`#${id} .metodo-chip`).forEach(ch => ch.classList.toggle("active", ch.getAttribute("data-metodo") === "efectivo")));
     _syncMetodosPago?.(); _syncMetodosCobro?.();
@@ -7420,6 +7445,14 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     qs("#btn-save").addEventListener("click", saveCurrent);
     _syncMetodosPago = initMetodoChips("p-metodos-chips", "p");
     _syncMetodosCobro = initMetodoChips("cd-metodos-chips", "cd");
+    qs('#p-metodos-chips [data-metodo="credito"]')?.addEventListener("click", () => setTimeout(sincronizarCredito, 0));
+    qs("#btn-ajuste-toggle")?.addEventListener("click", () => {
+      const w = qs("#ajuste-wrap"); if (!w) return;
+      const abrir = w.classList.contains("hidden");
+      w.classList.toggle("hidden", !abrir);
+      const b = qs("#btn-ajuste-toggle"); if (b) b.textContent = abrir ? "− Descuento / corrección de precio" : "+ Descuento / corrección de precio";
+      if (!abrir) { ["adj-tipo", "adj-monto", "adj-motivo"].forEach(id => { const el = qs("#" + id); if (el) el.value = ""; }); updateCalcs(); }
+    });
     // Destino del abono (pedidos / PRE VENTAS): al cambiarlo se redistribuye el monto ingresado
     qs("#cd-destino-abono")?.addEventListener("change", () => { qsa(".cd-monto, .cdpv-monto").forEach(x => { x.dataset.manual = ""; x.value = ""; }); updateCalcs(); });
     qs("#cd-incluir-otras")?.addEventListener("change", (ev) => {
