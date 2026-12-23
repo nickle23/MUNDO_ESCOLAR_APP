@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v258";
+  const APP_VERSION = "v259";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina", OFICINA_TRANSFERENCIA: "por transferencia de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -2394,10 +2394,18 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     const card = qs("#admin-alertas-card"), body = qs("#admin-alertas-body");
     if (!card || !body) return;
     const lista = Array.isArray(res?.rutasAbiertasAnteriores) ? res.rutasAbiertasAnteriores : [];
-    if (!lista.length) { card.classList.add("hidden"); body.innerHTML = ""; return; }
+    const venc = res?.vencidos || {};
+    const hayVencidos = num(venc.ruta) > 0 || num(venc.preventa) > 0;
+    if (!lista.length && !hayVencidos) { card.classList.add("hidden"); body.innerHTML = ""; return; }
     card.classList.remove("hidden");
-    body.innerHTML = lista.map(r => `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:5px 0;border-top:1px solid var(--border)"><span><strong>${esc(r.conductor || r.idRuta)}</strong> · ${esc(fmtFechaCorta(r.fecha))} · ${esc(r.hoja || r.idRuta)} <span class="badge st-PARCIAL">${esc(r.estado || "ABIERTA")}</span></span><button type="button" class="btn btn-light btn-small" data-alerta-ver="${esc(r.fecha)}">Ver</button></div>`).join("")
-      + `<div style="margin-top:6px">Estas rutas quedaron sin finalizar: cada repartidor las verá automáticamente al abrir la app (puede seguir trabajando en ellas). Ábrelas desde aquí para revisarlas.</div>`;
+    const filaVenc = (etiqueta, monto, n, extraBtn) => `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:5px 0;border-top:1px solid var(--border)"><span><strong class="text-danger">${etiqueta}: ${money(monto)}</strong> · ${esc(n)} pendiente(s)</span>${extraBtn || ""}</div>`;
+    const puedePv = !!state.session?.usuario?.esAdminMaestro || !!state.session?.usuario?.puedeVerPreventas;
+    body.innerHTML =
+      (num(venc.ruta) > 0 ? filaVenc("Deuda de ruta vencida", venc.ruta, venc.nRuta, `<button type="button" class="btn btn-light btn-small" data-alerta-ir="deudas">Ir a Deudas</button>`) : "")
+      + (num(venc.preventa) > 0 ? filaVenc("Cuotas PRE VENTAS vencidas", venc.preventa, venc.nPreventa, puedePv ? `<button type="button" class="btn btn-light btn-small" data-alerta-ir="nuevo">Ir a PRE VENTAS</button>` : "") : "")
+      + lista.map(r => `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:5px 0;border-top:1px solid var(--border)"><span><strong>${esc(r.conductor || r.idRuta)}</strong> · ${esc(fmtFechaCorta(r.fecha))} · ${esc(r.hoja || r.idRuta)} <span class="badge st-PARCIAL">${esc(r.estado || "ABIERTA")}</span></span><button type="button" class="btn btn-light btn-small" data-alerta-ver="${esc(r.fecha)}">Ver</button></div>`).join("")
+      + `<div style="margin-top:6px">Las rutas abiertas de días anteriores quedaron sin finalizar: cada repartidor las verá automáticamente al abrir la app (puede seguir trabajando en ellas). Los vencidos salen de la fecha de vencimiento de cada deuda/cuota.</div>`;
+    qsa("[data-alerta-ir]", body).forEach(b => b.addEventListener("click", () => loadAdminSection(b.getAttribute("data-alerta-ir"))));
     qsa("[data-alerta-ver]", body).forEach(b => b.addEventListener("click", async () => {
       const f = b.getAttribute("data-alerta-ver");
       const fe = qs("#admin-fecha"); if (fe) fe.value = f;

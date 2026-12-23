@@ -229,6 +229,24 @@ export async function adminDashboard(params) {
     }
   } catch (e) {}
 
+  // Alerta inteligente: saldos VENCIDOS (deuda de ruta y cuotas PRE VENTAS con fecha pasada)
+  const vencidos = { ruta: 0, nRuta: 0, preventa: 0, nPreventa: 0 };
+  try {
+    const vr = await pool.request().input('hoy', sql.Date, todayISO()).query(`
+      SELECT ISNULL(SUM(SALDO_PENDIENTE),0) AS SALDO, COUNT(*) AS N
+      FROM dbo.DEUDAS WHERE FECHA_VENCIMIENTO IS NOT NULL AND FECHA_VENCIMIENTO < @hoy AND SALDO_PENDIENTE > 0.009 AND UPPER(ISNULL(ESTADO,'')) <> 'ANULADA'`);
+    vencidos.ruta = round2(toNum(vr.recordset[0]?.SALDO)); vencidos.nRuta = Number(vr.recordset[0]?.N || 0);
+  } catch (e) {}
+  try {
+    const vp = await pool.request().input('hoy', sql.Date, todayISO()).query(`
+      SELECT ISNULL(SUM(CASE WHEN c.MONTO_PROGRAMADO - ISNULL(pp.PAG,0) > 0.009 THEN c.MONTO_PROGRAMADO - ISNULL(pp.PAG,0) ELSE 0 END),0) AS SALDO,
+             COUNT(CASE WHEN c.MONTO_PROGRAMADO - ISNULL(pp.PAG,0) > 0.009 THEN 1 END) AS N
+      FROM dbo.CRONOGRAMA_PREVENTA c
+      INNER JOIN dbo.PREVENTAS pv ON pv.ID_PREVENTA=c.ID_PREVENTA AND UPPER(ISNULL(pv.ESTADO,'')) NOT IN ('FINALIZADA','CERRADA')
+      LEFT JOIN (SELECT ID_CUOTA, SUM(CASE WHEN ESTADO='ACTIVO' THEN IMPORTE ELSE 0 END) AS PAG FROM dbo.PAGOS_PREVENTA GROUP BY ID_CUOTA) pp ON pp.ID_CUOTA=c.ID_CUOTA
+      WHERE c.FECHA_VENCIMIENTO IS NOT NULL AND c.FECHA_VENCIMIENTO < @hoy`);
+    vencidos.preventa = round2(toNum(vp.recordset[0]?.SALDO)); vencidos.nPreventa = Number(vp.recordset[0]?.N || 0);
+  } catch (e) {}
   // Alerta inteligente: rutas que quedaron ABIERTAS de dias anteriores (sin finalizar)
   let rutasAbiertasAnteriores = [];
   try {
@@ -244,6 +262,7 @@ export async function adminDashboard(params) {
     fecha,
     enLinea,
     rutasAbiertasAnteriores,
+    vencidos,
     rutas: rutas.recordset.map(r => {
       const avD = avDashboard[String(r.ID_RUTA)] || {};
       const avTotD = round2(toNum(avD.TOT));
