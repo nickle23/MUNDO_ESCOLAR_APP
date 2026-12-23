@@ -2,7 +2,7 @@ import { getPool, sql } from '../db.js';
 import { requireAuth } from './auth.js';
 import { toNum, round2, norm, toDateStr, todayISO, parseAgregados, calcAgregadosTotals } from '../utils.js';
 import { aplicarAbonosDeudaTx, registrarMovimientoTx, actualizarSaldoClienteTx } from './debts.js';
-import { registrarPagoPreventaTx, auditarPreventa } from './preventas.js';
+import { registrarPagoPreventaTx, auditarPreventa, usuarioPuedeVerPreventa } from './preventas.js';
 
 // Medios con los que se puede entregar el vuelto (todos los metodos de pago del sistema + oficina).
 // REPARTIDOR_EFECTIVO es el valor legado y se conserva para leer datos antiguos.
@@ -178,24 +178,49 @@ export async function saveEntrega(payload) {
   if (!esNoEntrega && saldoEntrega > 0.009 && !generaDeuda && String(ent.ID_DEUDA_GENERADA || '').trim()) {
     throw new Error(`Este pedido tiene una deuda generada con saldo pendiente de S/ ${saldoEntrega.toFixed(2)}. Mantén activa la opción "Generar deuda" o registra el pago completo.`);
   }
+  // Pago parcial YA aplicado sin credito: tampoco puede quedar suelto en PENDIENTE. Si se cobra solo
+  // una parte y queda saldo, ese saldo debe nacer como deuda (con vencimiento) o completarse el pago;
+  // dejarlo solo en la entrega lo invisibiliza para Deudores y para el saldo del cliente.
+  if (!esNoEntrega && !ent.ES_SOLO_COBRO && saldoEntrega > 0.009 && totalPagadoHoy > 0.009 && !generaDeuda) {
+    throw new Error(`Registraste un pago parcial de S/ ${totalPagadoHoy.toFixed(2)} y queda un saldo de S/ ${saldoEntrega.toFixed(2)}. Activa "Crédito" para dejar ese saldo como deuda con vencimiento, o registra el pago completo.`);
+  }
   if (!esNoEntrega && (efectivo < 0 || yape < 0 || transferencia < 0)) {
     throw new Error('Los montos de pago no pueden ser negativos.');
   }
   const montoDeudaNueva = generaDeuda ? saldoEntrega : 0;
 
-  const cobros = Array.isArray(payload.cobroDeudas) ? payload.cobroDeudas : [];
+  const cobrosRaw = Array.isArray(payload.cobroDeudas) ? payload.cobroDeudas : [];
+  const cobros = esNoEntrega ? [] : cobrosRaw;
+  for (const c of cobros) {
+    if (!String(c?.idDeuda || '').trim() || !(round2(toNum(c?.monto)) > 0)) throw new Error('Cada deuda a abonar debe indicar la deuda y un monto mayor que cero.');
+  }
   const cobroMet = payload.cobroDeudasMetodos || {};
   const cobroEf = round2(toNum(cobroMet.efectivo)), cobroYa = round2(toNum(cobroMet.yape)), cobroTr = round2(toNum(cobroMet.transferencia));
   const totalCobroMet = round2(cobroEf + cobroYa + cobroTr);
   const totalCobroSel = round2(cobros.reduce((a,b)=>a+toNum(b.monto),0));
   const sinDeudaIn = payload.cobroSinDeuda || {};
-  const montoSinDeuda = esNoEntrega ? 0 : round2(toNum(sinDeudaIn.monto));
-  if (montoSinDeuda < 0 || montoSinDeuda > 1000000) throw new Error('Monto de cobro sin deuda inválido.');
+  const montoSinDeudaRaw = round2(toNum(sinDeudaIn.monto));
+  const montoSinDeuda = esNoEntrega ? 0 : montoSinDeudaRaw;
+  if (montoSinDeudaRaw < 0 || montoSinDeudaRaw > 1000000) throw new Error('Monto de cobro sin deuda inválido.');
   const totalCobroConSinDeuda = round2(totalCobroSel + montoSinDeuda);
   // Cobro de cuotas PRE VENTAS en la misma visita: comparte el mismo desglose (efectivo/Yape/transferencia) que las deudas de pedidos
-  const pvPagosIn = esNoEntrega ? [] : (Array.isArray(payload.cobroPreventaPagos) ? payload.cobroPreventaPagos : []).map(p => ({ idPreventa: String(p?.idPreventa || '').trim().slice(0, 50), idCuota: String(p?.idCuota || '').trim().slice(0, 50), monto: round2(toNum(p?.monto)) })).filter(p => p.idPreventa && p.idCuota && p.monto > 0);
+  const pvRaw = (Array.isArray(payload.cobroPreventaPagos) ? payload.cobroPreventaPagos : []).map(p => ({ idPreventa: String(p?.idPreventa || '').trim().slice(0, 50), idCuota: String(p?.idCuota || '').trim().slice(0, 50), monto: round2(toNum(p?.monto)) })).filter(p => p.idPreventa && p.idCuota && p.monto > 0);
+  const pvPagosIn = esNoEntrega ? [] : pvRaw;
   const totalPv = round2(pvPagosIn.reduce((a, p) => a + p.monto, 0));
   const totalCobroTodo = round2(totalCobroConSinDeuda + totalPv);
+  // Una entrega reprogramada/rechazada NO registra cobro de deudas/cuotas: si viene cobro, se rechaza
+  // (antes las deudas de ruta si se aplicaban y las cuotas se ignoraban en silencio: resultado incoherente).
+  if (esNoEntrega && (cobrosRaw.some(c => round2(toNum(c?.monto)) > 0) || montoSinDeudaRaw > 0 || pvRaw.length)) {
+    throw new Error('Un pedido reprogramado o rechazado no registra cobro de deudas. Quita el cobro o cambia el estado a pendiente/entregado.');
+  }
+  // Sin cliente registrado no hay deuda/cuota valida que aplicar: nunca contar un cobro fantasma en caja.
+  if (totalCobroTodo > 0.009 && !idCliente) throw new Error('Este pedido no tiene un cliente registrado: no se puede registrar cobro de deudas ni de cuotas PRE VENTAS.');
+  // Un ADMIN sin acceso a una preventa tampoco puede pagar sus cuotas editando la visita (el repartidor asignado si puede cobrar lo asignado en su ruta).
+  if (pvPagosIn.length && esAdminUser) {
+    for (const idPv of [...new Set(pvPagosIn.map(p => p.idPreventa))]) {
+      if (!(await usuarioPuedeVerPreventa(pool, user, idPv))) throw new Error('No tienes acceso a una de las preventas indicadas. El admin maestro debe autorizarla en PRE VENTAS.');
+    }
+  }
   if (totalCobroTodo > 0 && !user.puedeCobrarDeudas && !user.esAdminMaestro && Number(route?.COBROS_TEMPORALES_ACTIVOS || 0) !== 1) throw new Error('No tienes autorización para cobrar deudas. Solicita autorización al administrador.');
   if (totalCobroTodo > 0 && Math.abs(totalCobroMet - totalCobroTodo) > 0.011) throw new Error('El desglose del cobro de deudas no coincide con el total abonado (incluye cuotas PRE VENTAS).');
   // Reparto FIFO del desglose: primero las deudas de pedidos, el resto va a las cuotas PRE VENTAS
@@ -244,7 +269,7 @@ export async function saveEntrega(payload) {
         const [idPvPreventa, idCuotaPv] = k.split('|');
         const cr = await new sql.Request(tx).input('idCuota', sql.NVarChar(50), idCuotaPv).input('idPv', sql.NVarChar(50), idPvPreventa).input('idCli', sql.NVarChar(50), idCliente)
           .query(`SELECT TOP 1 c.NUM_CUOTA, c.MONTO_PROGRAMADO, pv.CODIGO, pv.ESTADO, ISNULL((SELECT SUM(p.IMPORTE) FROM dbo.PAGOS_PREVENTA p WHERE p.ID_CUOTA=c.ID_CUOTA AND p.ESTADO='ACTIVO'),0) AS PAGADO
-                  FROM dbo.CRONOGRAMA_PREVENTA c INNER JOIN dbo.PREVENTAS pv ON pv.ID_PREVENTA=c.ID_PREVENTA
+                  FROM dbo.CRONOGRAMA_PREVENTA c WITH (UPDLOCK, ROWLOCK) INNER JOIN dbo.PREVENTAS pv ON pv.ID_PREVENTA=c.ID_PREVENTA
                   WHERE c.ID_CUOTA=@idCuota AND c.ID_PREVENTA=@idPv AND c.ID_CLIENTE=@idCli`);
         const crow = cr.recordset[0];
         if (!crow) throw new Error('Una cuota PRE VENTAS indicada no existe o no pertenece a este cliente.');
@@ -337,7 +362,13 @@ export async function saveEntrega(payload) {
       if (!plan.length && idEsp) plan = [idEsp.startsWith('PV|') ? idEsp : 'DEU|' + idEsp];
       let saldada = true;
       if (!plan.length) {
-        saldada = detalleCobro.length > 0 && detalleCobro.every(d => d.saldoRestante <= 0.009);
+        // Sin plan guardado manda lo cobrado en ESTA visita (deudas de pedidos Y cuotas PRE VENTAS):
+        // cierra solo si todo lo tocado quedo saldado. Sin cobro nuevo, conserva el estado previo
+        // (un re-guardado sin cobro nunca regresa un PAGADO ya cerrado a SOLO_COBRO).
+        const tocoDeuda = detalleCobro.length > 0;
+        const tocoPv = detallePv.length > 0;
+        if (!tocoDeuda && !tocoPv) saldada = norm(ent.ESTADO_ENTREGA) === 'PAGADO';
+        else saldada = (!tocoDeuda || detalleCobro.every(d => d.saldoRestante <= 0.009)) && (!tocoPv || detallePv.every(d => d.saldoRestante <= 0.009));
       } else {
         for (const lk of plan) {
           if (lk.startsWith('PV|')) {

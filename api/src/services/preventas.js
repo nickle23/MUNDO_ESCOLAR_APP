@@ -1,7 +1,7 @@
 import { getPool, sql } from '../db.js';
 import { requireAuth } from './auth.js';
 import { toNum, round2, toDateStr, todayISO } from '../utils.js';
-import { clienteEsDelRepartidor } from './debts.js';
+import { clienteEsDelRepartidor, clienteTieneCobroAsignadoAbierto } from './debts.js';
 
 // ===== PRE VENTAS: multiples eventos comerciales independientes, cada uno con sus clientes,
 // creditos por marca, cronograma general, pagos, despachos, permisos y auditoria.
@@ -90,7 +90,9 @@ export async function usuarioPuedeVerPreventa(pool, user, idPreventa) {
   if (Number(row.PUEDE_VER_PREVENTAS || 0) !== 1) return false;
   const pe = await pool.request().input('pv', sql.NVarChar(50), idPreventa).input('u', sql.NVarChar(50), String(user.id))
     .query('SELECT TOP 1 PUEDE_VER FROM dbo.PERMISOS_PREVENTA WHERE ID_PREVENTA=@pv AND ID_USUARIO=@u');
-  return !!pe.recordset[0] && Number(pe.recordset[0].PUEDE_VER || 0) === 1;
+  // Misma regla que ctxPreventa/lista/saldos: sin fila manda el permiso del modulo; con fila, solo bloquea Ver desmarcado
+  if (!pe.recordset[0]) return true;
+  return Number(pe.recordset[0].PUEDE_VER || 0) === 1;
 }
 
 // Inserta un pago de cuota PRE VENTAS dentro de una transacción ajena (p. ej. el cobro en la visita de una ruta)
@@ -120,6 +122,33 @@ async function cuotasVigentesCliente(pool, idCliente) {
   return out;
 }
 
+// Saldo PRE VENTAS por cliente (cuotas pendientes de preventas abiertas), respetando la visibilidad
+// del admin (maestro todo; los demas solo preventas no denegadas) y el permiso del modulo.
+export async function saldosPreventaPorCliente(pool, user) {
+  if (!user || String(user.rol || '').toUpperCase() !== 'ADMIN') return {};
+  const row = (await pool.request().input('id', sql.NVarChar(50), String(user.id || '')).query('SELECT TOP 1 ES_ADMIN_MAESTRO, PUEDE_VER_PREVENTAS FROM dbo.USUARIOS WHERE ID_USUARIO=@id')).recordset[0];
+  if (!row) return {};
+  const maestro = Number(row.ES_ADMIN_MAESTRO || 0) === 1;
+  if (!maestro && Number(row.PUEDE_VER_PREVENTAS || 0) !== 1) return {};
+  const req = pool.request();
+  let filtro = '';
+  if (!maestro) { req.input('u', sql.NVarChar(50), String(user.id)); filtro = "AND NOT EXISTS (SELECT 1 FROM dbo.PERMISOS_PREVENTA pe WHERE pe.ID_PREVENTA=pv.ID_PREVENTA AND pe.ID_USUARIO=@u AND ISNULL(pe.PUEDE_VER,0)=0)"; }
+  const r = await req.query(`
+    SELECT c.ID_CLIENTE,
+           SUM(CASE WHEN c.MONTO_PROGRAMADO - ISNULL(pp.PAG,0) > 0.009 THEN c.MONTO_PROGRAMADO - ISNULL(pp.PAG,0) ELSE 0 END) AS SALDO_PV,
+           COUNT(CASE WHEN c.MONTO_PROGRAMADO - ISNULL(pp.PAG,0) > 0.009 THEN 1 END) AS N_PV
+    FROM dbo.CRONOGRAMA_PREVENTA c
+    INNER JOIN dbo.PREVENTAS pv ON pv.ID_PREVENTA=c.ID_PREVENTA AND UPPER(ISNULL(pv.ESTADO,'')) NOT IN ('FINALIZADA','CERRADA')
+    INNER JOIN dbo.PREVENTA_CLIENTES pc ON pc.ID_PREVENTA=c.ID_PREVENTA AND pc.ID_PVC=c.ID_PVC AND pc.ACTIVO=1
+    LEFT JOIN (SELECT ID_CUOTA, SUM(CASE WHEN ESTADO='ACTIVO' THEN IMPORTE ELSE 0 END) AS PAG FROM dbo.PAGOS_PREVENTA GROUP BY ID_CUOTA) pp ON pp.ID_CUOTA=c.ID_CUOTA
+    WHERE 1=1 ${filtro}
+    GROUP BY c.ID_CLIENTE
+    HAVING SUM(CASE WHEN c.MONTO_PROGRAMADO - ISNULL(pp.PAG,0) > 0.009 THEN c.MONTO_PROGRAMADO - ISNULL(pp.PAG,0) ELSE 0 END) > 0.009`);
+  const map = {};
+  for (const x of r.recordset) map[String(x.ID_CLIENTE)] = { saldo: round2(toNum(x.SALDO_PV)), n: Number(x.N_PV || 0) };
+  return map;
+}
+
 // Deudas vigentes de un cliente: de pedidos (tabla DEUDAS) + cuotas por cobrar de PRE VENTAS.
 // Lo usan el cobro de ruta (crear ruta / visita) y el detalle del pedido. Permisos: el admin ve solo las
 // preventas con acceso; el repartidor, solo clientes de sus rutas asignadas.
@@ -129,24 +158,35 @@ export async function deudasVigentesCliente(params) {
   const idCliente = cleanStr(params.idCliente, 50);
   if (!idCliente) throw new Error('Selecciona un cliente.');
   const esAdmin = String(user.rol || '').toUpperCase() === 'ADMIN';
-  let idsVisibles = null; // null = todas las preventas del cliente
+  let idsDenegadas = null; // null = todas las preventas del cliente; 'ALL' = ninguna (sin permiso del modulo)
   if (esAdmin) {
     const row = (await pool.request().input('id', sql.NVarChar(50), String(user.id || '')).query('SELECT TOP 1 ES_ADMIN_MAESTRO, PUEDE_VER_PREVENTAS FROM dbo.USUARIOS WHERE ID_USUARIO=@id')).recordset[0];
     const maestro = row && Number(row.ES_ADMIN_MAESTRO || 0) === 1;
     if (!maestro) {
-      if (!row || Number(row.PUEDE_VER_PREVENTAS || 0) !== 1) idsVisibles = [];
-      else idsVisibles = (await pool.request().input('u', sql.NVarChar(50), String(user.id)).query('SELECT ID_PREVENTA FROM dbo.PERMISOS_PREVENTA WHERE ID_USUARIO=@u AND PUEDE_VER=1')).recordset.map(x => String(x.ID_PREVENTA));
+      // Misma regla que el modulo PRE VENTAS: sin fila por preventa se ve (manda el modulo);
+      // solo oculta la fila explicita con "Ver" desmarcado. Sin modulo, ninguna.
+      if (!row || Number(row.PUEDE_VER_PREVENTAS || 0) !== 1) idsDenegadas = 'ALL';
+      else idsDenegadas = new Set((await pool.request().input('u', sql.NVarChar(50), String(user.id)).query('SELECT ID_PREVENTA FROM dbo.PERMISOS_PREVENTA WHERE ID_USUARIO=@u AND ISNULL(PUEDE_VER,0)=0')).recordset.map(x => String(x.ID_PREVENTA)));
     }
   } else {
     if (!(await clienteEsDelRepartidor(pool, user, idCliente))) throw new Error('Este cliente no está asignado a tus rutas.');
   }
-  const pedR = await pool.request().input('cli', sql.NVarChar(50), idCliente).query(`
+  // "Puede ver deudas" apagado: tampoco se entregan deudas/cuotas por esta via, SALVO el cobro
+  // asignado y abierto de ese cliente (misma excepcion momentanea que getClientDebts).
+  let asignadoCobro = false;
+  if (!esAdmin && user.puedeVerDeudas === false) {
+    asignadoCobro = await clienteTieneCobroAsignadoAbierto(pool, user, idCliente);
+    if (!asignadoCobro) return { ok: true, idCliente, pedidos: [], totalPedidos: 0, preventas: [], totalPreventa: 0, sinPermiso: true };
+  }
+  const verPedidos = !!user.esAdminMaestro || user.puedeVerDeudas !== false || asignadoCobro;
+  const pedR = verPedidos ? await pool.request().input('cli', sql.NVarChar(50), idCliente).query(`
     SELECT ID_DEUDA, MONTO_ORIGINAL, SALDO_PENDIENTE, FECHA_VENCIMIENTO, FECHA_ORIGEN, ID_RUTA_ORIGEN, ESTADO
     FROM dbo.DEUDAS WHERE ID_CLIENTE=@cli AND SALDO_PENDIENTE > 0.009
-    ORDER BY FECHA_VENCIMIENTO ASC, CREADO_EN ASC`);
+    ORDER BY FECHA_VENCIMIENTO ASC, CREADO_EN ASC`) : { recordset: [] };
   const pedidos = pedR.recordset.map(x => ({ idDeuda: x.ID_DEUDA, montoOriginal: round2(toNum(x.MONTO_ORIGINAL)), saldo: round2(toNum(x.SALDO_PENDIENTE)), fechaVencimiento: toDateStr(x.FECHA_VENCIMIENTO), fechaOrigen: toDateStr(x.FECHA_ORIGEN), idRutaOrigen: x.ID_RUTA_ORIGEN || '', estado: x.ESTADO || '' }));
   let preventas = await cuotasVigentesCliente(pool, idCliente);
-  if (idsVisibles) preventas = preventas.filter(p => idsVisibles.includes(String(p.idPreventa)));
+  if (idsDenegadas === 'ALL') preventas = [];
+  else if (idsDenegadas) preventas = preventas.filter(p => !idsDenegadas.has(String(p.idPreventa)));
   const totalPedidos = round2(pedidos.reduce((a, d) => a + d.saldo, 0));
   const totalPreventa = round2(preventas.reduce((a, p) => a + p.total, 0));
   return { ok: true, idCliente, pedidos, totalPedidos, preventas, totalPreventa };

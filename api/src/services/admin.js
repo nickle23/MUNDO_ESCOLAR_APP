@@ -27,7 +27,7 @@ import { execFile, execFileSync } from 'child_process';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import { getAutoventaRuta } from './autoventa.js';
-import { usuarioPuedeVerPreventa } from './preventas.js';
+import { usuarioPuedeVerPreventa, saldosPreventaPorCliente } from './preventas.js';
 
 // Vendedor responsable de una deuda del momento: el de la fila si viene, si no el vendedor asignado al cliente
 async function resolverVendedorParaDeuda(makeReq, vendNombre, idCliente) {
@@ -189,6 +189,10 @@ export async function adminDashboard(params) {
     SELECT COUNT(*) AS CANT, ISNULL(SUM(CASE WHEN UPPER(ESTADO)<>'ANULADA' AND SALDO_PENDIENTE>0.009 THEN SALDO_PENDIENTE ELSE 0 END),0) AS SALDO
     FROM dbo.DEUDAS
   `);
+  // El resumen de deuda pendiente del panel incluye tambien el saldo PRE VENTAS visible para este admin
+  const pvResumenMap = await saldosPreventaPorCliente(pool, user);
+  const pvSaldoTotal = round2(Object.values(pvResumenMap).reduce((a, x) => a + toNum(x.saldo), 0));
+  const pvNCuotas = Object.values(pvResumenMap).reduce((a, x) => a + Number(x.n || 0), 0);
 
   // Autoventa por ruta del dia: su recaudado tambien forma parte del total a rendir de cada ruta
   const avDashboard = {};
@@ -241,7 +245,7 @@ export async function adminDashboard(params) {
         cobroDeuda: round2(toNum(r.COBRO_DEUDA)), autoventaTotal: avTotD
       };
     }),
-    resumenDeudas: { cantidad: deudas.recordset[0].CANT, saldoTotal: round2(toNum(deudas.recordset[0].SALDO)) },
+    resumenDeudas: { cantidad: deudas.recordset[0].CANT, saldoTotal: round2(toNum(deudas.recordset[0].SALDO) + pvSaldoTotal), saldoRuta: round2(toNum(deudas.recordset[0].SALDO)), saldoPreventa: pvSaldoTotal, nPreventa: pvNCuotas },
     cobrosHoy: {
       total: round2(toNum(cobrosHoy.recordset[0].TOTAL)),
       efectivo: round2(toNum(cobrosHoy.recordset[0].EFECTIVO)),
@@ -386,14 +390,33 @@ export async function adminDeudas(params) {
     WHERE UPPER(d.ESTADO) <> 'ANULADA' AND d.SALDO_PENDIENTE > 0.009
     ORDER BY ${vendOrder}, d.CLIENTE_NOMBRE, d.FECHA_VENCIMIENTO ASC, d.CREADO_EN ASC
   `);
-  return { ok: true, deudas: q.recordset.map(r => ({
+  // Control completo por cliente: lo que debe en ruta + lo que debe en PRE VENTAS
+  const pvMap = await saldosPreventaPorCliente(pool, user);
+  const deudas = q.recordset.map(r => ({
     idDeuda: r.ID_DEUDA, idCliente: r.ID_CLIENTE, clienteNombre: r.CLIENTE_NOMBRE, fechaOrigen: toDateStr(r.FECHA_ORIGEN),
     montoOriginal: round2(toNum(r.MONTO_ORIGINAL)), saldoPendiente: round2(toNum(r.SALDO_PENDIENTE)),
     fechaVencimiento: toDateStr(r.FECHA_VENCIMIENTO), estado: r.ESTADO, idRutaOrigen: r.ID_RUTA_ORIGEN,
     idEntregaOrigen: r.ID_ENTREGA_ORIGEN, observacion: r.OBSERVACION || '',
     direccion: r.CLIENTE_DIRECCION || '', zona: r.CLIENTE_ZONA || '', telefono: r.CLIENTE_TELEFONO || '',
-    idVendedor: r.ID_VENDEDOR || '', vendedorNombre: String(r.VENDEDOR_DEUDA || '').trim() || String(r.VENDEDOR_ENTREGA || '').trim() || r.VENDEDOR_NOMBRE || ''
-  })) };
+    idVendedor: r.ID_VENDEDOR || '', vendedorNombre: String(r.VENDEDOR_DEUDA || '').trim() || String(r.VENDEDOR_ENTREGA || '').trim() || r.VENDEDOR_NOMBRE || '',
+    saldoPreventa: pvMap[String(r.ID_CLIENTE || '')]?.saldo || 0, nPreventa: pvMap[String(r.ID_CLIENTE || '')]?.n || 0
+  }));
+  // Un cliente con SOLO saldo PRE VENTAS (sin deuda de ruta) tambien debe aparecer en este control:
+  // sin esto, su saldo quedaba invisible en Deudas/Movimientos aunque si existia en PRE VENTAS.
+  const idsConRuta = new Set(deudas.map(d => String(d.idCliente || '')));
+  for (const idPv of Object.keys(pvMap).filter(id => id && !idsConRuta.has(id))) {
+    const cr = await pool.request().input('id', sql.NVarChar(50), idPv)
+      .query(`SELECT TOP 1 c.NOMBRE, c.DIRECCION, ${hasZonaCli ? 'c.ZONA' : 'NULL'} AS ZONA, c.TELEFONO ${hasVend ? ", c.ID_VENDEDOR, v.NOMBRE AS VENDEDOR_NOMBRE" : ", NULL AS ID_VENDEDOR, NULL AS VENDEDOR_NOMBRE"} FROM dbo.CLIENTES c ${hasVend ? "LEFT JOIN dbo.VENDEDORES v ON v.ID_VENDEDOR=c.ID_VENDEDOR" : ""} WHERE c.ID_CLIENTE=@id`);
+    const c = cr.recordset[0] || {};
+    deudas.push({
+      idDeuda: '', idCliente: idPv, clienteNombre: c.NOMBRE || idPv, fechaOrigen: '', montoOriginal: 0, saldoPendiente: 0,
+      fechaVencimiento: '', estado: '', idRutaOrigen: '', idEntregaOrigen: '', observacion: '',
+      direccion: c.DIRECCION || '', zona: c.ZONA || '', telefono: c.TELEFONO || '',
+      idVendedor: c.ID_VENDEDOR || '', vendedorNombre: c.VENDEDOR_NOMBRE || '',
+      saldoPreventa: pvMap[idPv]?.saldo || 0, nPreventa: pvMap[idPv]?.n || 0, esSoloPreventa: true
+    });
+  }
+  return { ok: true, deudas };
 }
 
 // Eliminar una deuda registrada por error: solo el admin maestro o un admin con PUEDE_ELIMINAR_DEUDAS, y siempre con su PIN.
@@ -1846,7 +1869,7 @@ export async function adminSistemaCompleto(params) {
   const appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
   const excluir = (s) => {
     const segs = s.split(path.sep);
-    if (['node_modules', '.git', 'backups'].some(seg => segs.includes(seg))) return false;
+    if (['node_modules', '.git', 'backups', 'deploy-backups', '.venv', '__pycache__'].some(seg => segs.includes(seg))) return false;
     const base = segs[segs.length - 1] || '';
     // Fuera del paquete: respaldos viejos de .env, copias " - copia" y scripts de prueba locales
     if (base.startsWith('.env.bak') || base.includes(' - copia') || /^qa-.*\.mjs$/i.test(base)) return false;
@@ -1931,6 +1954,205 @@ export async function adminSistemaCompleto(params) {
   return { ruta: outPath, nombre };
 }
 
+// Paquete en blanco para VENTA / configuracion desde cero (solo admin maestro): el MISMO codigo vivo
+// del servidor en el momento de la descarga (se copia el arbol completo, asi siempre va actualizado),
+// pero SIN datos de esta empresa: sin respaldos de datos reales, sin api/.env con credenciales y con
+// los textos visibles de marca reemplazados por genericos. Incluye la plantilla de BD vacia (tablas en
+// cero + CONFIG con claves y valores en blanco + usuario maestro inicial), el SQL del primer usuario,
+// la plantilla de .env (solo nombres de claves) y una guia paso a paso para el comprador.
+export async function adminSistemaVenta(params) {
+  const user = await requireAuth(params);
+  requireAdmin(user);
+  const pool = await getPool();
+  await assertMaestroVerificado(pool, user);
+  await logMovSuelto(pool, user, { tipo: 'RESPALDO_DESCARGADO', resultado: 'SISTEMA_VENTA', observacion: 'Paquete en blanco para venta/configuracion desde cero generado' });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const stageRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'me-venta-'));
+  const stage = path.join(stageRoot, 'sistema-venta');
+  const appDir = path.join(stage, 'app'); const bdDir = path.join(stage, 'bd'); const cfgDir = path.join(stage, 'config'); const ngDir = path.join(stage, 'nginx'); const sqlDir = path.join(stage, 'sql');
+  [appDir, bdDir, cfgDir, ngDir, sqlDir].forEach(d => fs.mkdirSync(d, { recursive: true }));
+  const appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+  const excluir = (s) => {
+    const segs = s.split(path.sep);
+    if (['node_modules', '.git', 'backups', 'deploy-backups', '.venv', '__pycache__'].some(seg => segs.includes(seg))) return false;
+    const base = segs[segs.length - 1] || '';
+    // Fuera del paquete de venta: credenciales reales (.env), respaldos viejos, copias y scripts de prueba
+    if (base === '.env' || base.startsWith('.env.bak') || base.includes(' - copia') || /^qa-.*\.mjs$/i.test(base)) return false;
+    return true;
+  };
+  fs.cpSync(appRoot, appDir, { recursive: true, filter: excluir });
+  // Textos visibles de marca -> genericos (solo archivos de texto; los binarios no se tocan)
+  const reemplazos = [
+    ['DISTRIBUIDORA MUNDO ESCOLAR S.A.C.', 'TU DISTRIBUIDORA S.A.C.'],
+    ['Mundo Escolar', 'Tu Empresa'],
+    ['mundo-escolar', 'tu-empresa'],
+    ['mundo_escolar', 'tu_empresa'],
+    ['77.216.245.160', 'tu-servidor']
+  ];
+  const extTexto = ['.html', '.js', '.json', '.md', '.css', '.sql', '.txt', '.mjs', '.ps1', '.sh'];
+  let archivosLimpiados = 0;
+  const limpiarTextos = (dir) => {
+    for (const f of fs.readdirSync(dir)) {
+      const fp = path.join(dir, f);
+      const st = fs.statSync(fp);
+      if (st.isDirectory()) { limpiarTextos(fp); continue; }
+      if (!extTexto.includes(path.extname(f).toLowerCase())) continue;
+      let txt;
+      try { txt = fs.readFileSync(fp, 'utf8'); } catch (e) { continue; }
+      let nuevo = txt;
+      for (const [a, b] of reemplazos) nuevo = nuevo.split(a).join(b);
+      if (nuevo !== txt) { fs.writeFileSync(fp, nuevo); archivosLimpiados++; }
+    }
+  };
+  limpiarTextos(appDir);
+  // Plantilla de BD en blanco: mismas tablas que un respaldo normal, todas vacias; CONFIG solo con claves
+  // (valores en blanco/genericos, sin datos reales) y un usuario maestro inicial para poder entrar.
+  const datosReales = await exportarTablas(pool, 'sistema-venta-' + user.id);
+  const tablasVacias = {};
+  for (const t of Object.keys(datosReales.tablas)) tablasVacias[t] = [];
+  let configPlantilla = [];
+  try {
+    const rc = await pool.request().query('SELECT CLAVE, DESCRIPCION FROM dbo.CONFIG ORDER BY CLAVE');
+    configPlantilla = rc.recordset.map(r => {
+      const clave = String(r.CLAVE || '');
+      let valor = '';
+      if (/EMPRESA|NOMBRE|RAZON/i.test(clave)) valor = 'TU EMPRESA';
+      else if (/(TZ|TIMEZONE|ZONA_HORARIA)/i.test(clave)) valor = 'America/Lima';
+      else if (/MONEDA/i.test(clave)) valor = 'S/';
+      return { CLAVE: clave, VALOR: valor, DESCRIPCION: r.DESCRIPCION || null };
+    });
+  } catch (e) { configPlantilla = []; }
+  if ('CONFIG' in tablasVacias) tablasVacias.CONFIG = configPlantilla;
+  if ('USUARIOS' in tablasVacias) {
+    tablasVacias.USUARIOS = [{
+      ID_USUARIO: 'ADMIN1', NOMBRE: 'ADMINISTRADOR', CONDUCTOR_HOJA: 'ADMINISTRADOR', PIN: '1234',
+      ACTIVO: 1, ROL: 'ADMIN', NOTAS: 'Usuario maestro inicial de la plantilla. Cambia el PIN en el primer ingreso (Usuarios).',
+      PUEDE_COBRAR_DEUDAS: 1, PUEDE_VER_RUTAS_ANTIGUAS: 1, PUEDE_VER_RUTAS_FUTURAS: 1, PUEDE_VER_DEUDAS: 1,
+      ES_ADMIN_MAESTRO: 1, PUEDE_VER_ASISTENCIAS: 1, PUEDE_VER_PREVENTAS: 1, PUEDE_ELIMINAR_DEUDAS: 1, PUEDE_VER_PINES: 1
+    }];
+  }
+  const conteos = {};
+  for (const t of Object.keys(tablasVacias)) conteos[t] = tablasVacias[t].length;
+  const plantilla = { version: 1, generadoEn: new Date().toISOString(), generadoPor: 'plantilla-venta-' + user.id, tablas: tablasVacias, conteos, checksumSha256: checksumTablas(tablasVacias) };
+  fs.writeFileSync(path.join(bdDir, 'plantilla-en-blanco.json'), JSON.stringify(plantilla));
+  // SQL del primer usuario maestro (para una BD recien creada con schema.sql, antes del primer ingreso)
+  const sqlPrimerAdmin = [
+    '/* Primer usuario maestro - ejecutar en SSMS sobre tu base (despues de app/sql/schema.sql).',
+    '   Usuario: ADMIN1  |  PIN inicial: 1234  ->  CAMBIALO en el primer ingreso (panel > Usuarios). */',
+    'IF DB_ID(N\'MUNDO_ESCOLAR\') IS NOT NULL',
+    'BEGIN',
+    '  USE MUNDO_ESCOLAR;',
+    '  IF NOT EXISTS (SELECT 1 FROM dbo.USUARIOS WHERE ID_USUARIO = \'ADMIN1\')',
+    '  BEGIN',
+    '    INSERT INTO dbo.USUARIOS (ID_USUARIO,NOMBRE,CONDUCTOR_HOJA,PIN,ROL,ACTIVO,PUEDE_COBRAR_DEUDAS,PUEDE_VER_RUTAS_ANTIGUAS,PUEDE_VER_RUTAS_FUTURAS,PUEDE_VER_DEUDAS,ES_ADMIN_MAESTRO,PUEDE_VER_ASISTENCIAS,PUEDE_ELIMINAR_DEUDAS,PUEDE_VER_PINES,NOTAS)',
+    '    VALUES (\'ADMIN1\', N\'ADMINISTRADOR\', N\'ADMINISTRADOR\', \'1234\', \'ADMIN\', 1, 1, 1, 1, 1, 1, 1, 1, 1, N\'Usuario maestro inicial de la plantilla. Cambia el PIN en el primer ingreso.\');',
+    '  END',
+    'END',
+    'GO'
+  ].join('\n');
+  fs.writeFileSync(path.join(sqlDir, '01-usuario-maestro-inicial.sql'), sqlPrimerAdmin);
+  // Plantilla de .env: solo los NOMBRES de claves (desde el .env real si existe), jamas valores
+  let clavesEnv = ['DB_SERVER', 'DB_PORT', 'DB_USER', 'DB_PASSWORD', 'DB_NAME', 'DB_ENCRYPT', 'DB_TRUST_SERVER_CERT', 'PORT', 'BACKUP_DIR'];
+  try {
+    const envTxt = fs.readFileSync(path.join(appRoot, 'api', '.env'), 'utf8');
+    const ks = [...envTxt.matchAll(/^([A-Z_][A-Z0-9_]*)=/gim)].map(m => m[1]);
+    if (ks.length) clavesEnv = [...new Set(ks)];
+  } catch (e) {}
+  const envPlantilla = [
+    '# Copia este archivo como app/api/.env y completa cada valor con los datos de TU servidor.',
+    '# JAMAS compartas tu .env real: contiene credenciales de acceso a tu base de datos.',
+    '',
+    ...clavesEnv.map(k => k + '=')
+  ].join('\n');
+  fs.writeFileSync(path.join(cfgDir, 'api.env.plantilla.txt'), envPlantilla);
+  // Bloque nginx generico (el comprador ajusta dominio y ruta)
+  const nginxPlantilla = [
+    '# Plantilla nginx generica - ajusta server_name y la raiz a tu servidor.',
+    '# Publica la carpeta app/ (el frontend) y pasa /api al Node (puerto 3001).',
+    'server {',
+    '    listen 80;',
+    '    server_name tu-dominio.com;',
+    '',
+    '    root /ruta/a/tu_empresa_app;',
+    '    index index.html;',
+    '',
+    '    location /api {',
+    '        proxy_pass http://127.0.0.1:3001;',
+    '        proxy_set_header Host $host;',
+    '        proxy_set_header X-Real-IP $remote_addr;',
+    '        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;',
+    '        proxy_set_header X-Forwarded-Proto $scheme;',
+    '    }',
+    '',
+    '    location / {',
+    '        try_files $uri $uri/ /index.html;',
+    '    }',
+    '}'
+  ].join('\n');
+  fs.writeFileSync(path.join(ngDir, 'plantilla-nginx.txt'), nginxPlantilla);
+  let version = '';
+  try { const m = fs.readFileSync(path.join(appRoot, 'js', 'app.js'), 'utf8').match(/APP_VERSION\s*=\s*["']([^"']+)["']/); version = m ? m[1] : ''; } catch (e) {}
+  const leeme = [
+    'SISTEMA EN BLANCO PARA VENTA / CONFIGURACION DESDE CERO',
+    'Version del codigo: ' + (version || 'desconocida') + '  |  Generado: ' + new Date().toISOString(),
+    '',
+    'QUE ES ESTE PAQUETE',
+    'Es el sistema completo (codigo vivo) SIN los datos de la empresa original: no trae clientes, rutas,',
+    'deudas, pedidos ni usuarios reales, ni el archivo .env con credenciales. Los textos visibles de la',
+    'marca original fueron reemplazados por genericos (Tu Empresa / TU DISTRIBUIDORA S.A.C.) en ' + archivosLimpiados + ' archivo(s).',
+    'Revisa esos textos y pon el nombre de TU empresa antes de usarlo en serio.',
+    '',
+    'CONTENIDO',
+    '- app/        Codigo completo del sistema (panel web, API, sql/schema.sql, docs, scripts).',
+    '- bd/plantilla-en-blanco.json  Base de datos vacia lista para restaurar desde el panel (Respaldos > Restaurar):',
+    '                todas las tablas en cero, CONFIG solo con claves en blanco y el usuario maestro inicial.',
+    '- sql/01-usuario-maestro-inicial.sql  Crea el usuario maestro ADMIN1 (PIN inicial 1234) en una BD recien creada.',
+    '- config/api.env.plantilla.txt  Nombres de variables a completar en app/api/.env (sin valores de nadie).',
+    '- nginx/plantilla-nginx.txt     Bloque nginx generico para publicar la app.',
+    '- MANIFIESTO.txt  Hash SHA-256 de cada archivo para verificar el paquete.',
+    '',
+    'INSTALACION PASO A PASO',
+    '1) Instala SQL Server 2022 y Node.js 18 o superior en tu servidor.',
+    '2) En SSMS ejecuta app/sql/schema.sql (crea la base MUNDO_ESCOLAR y todas las tablas).',
+    '3) Ejecuta sql/01-usuario-maestro-inicial.sql (crea el acceso ADMIN1 / PIN 1234).',
+    '4) Copia config/api.env.plantilla.txt como app/api/.env y completa DB_SERVER, DB_USER, DB_PASSWORD, DB_NAME y PORT.',
+    '5) En app/api ejecuta: npm install',
+    '6) Levanta la API: pm2 start src/index.js --name tu-empresa-api   (o: node src/index.js)',
+    '7) Publica la carpeta app/ con nginx usando nginx/plantilla-nginx.txt (ajusta dominio y ruta).',
+    '8) Entra a la app con el PIN 1234 y CAMBIA el PIN del maestro en Panel > Usuarios apenas entres.',
+    '9) Crea tus repartidores, vendedores, clientes y rutas desde cero. La base queda vacia, lista para operar.',
+    '',
+    'OPCIONAL: si prefieres partir exactamente de la plantilla, ya dentro del panel ve a Respaldos >',
+    'Restaurar respaldo y sube bd/plantilla-en-blanco.json (con tu PIN maestro). Esto deja la BD en cero',
+    'con el mismo usuario ADMIN1 / 1234: cambia el PIN de inmediato.'
+  ].join('\n');
+  fs.writeFileSync(path.join(stage, 'LEEME-VENTA.txt'), leeme);
+  const archivosPaquete = [];
+  const recorrer = (dir, rel = '') => {
+    for (const f of fs.readdirSync(dir)) {
+      const abs = path.join(dir, f); const relF = rel ? path.join(rel, f) : f;
+      const st = fs.statSync(abs);
+      if (st.isDirectory()) recorrer(abs, relF);
+      else archivosPaquete.push({ rel: relF.split(path.sep).join('/'), bytes: st.size, sha: crypto.createHash('sha256').update(fs.readFileSync(abs)).digest('hex') });
+    }
+  };
+  recorrer(stage);
+  const manifiesto = [
+    'MANIFIESTO DEL PAQUETE EN BLANCO PARA VENTA',
+    'Version del codigo: ' + (version || 'desconocida') + '  |  Generado: ' + new Date().toISOString(),
+    'Archivos: ' + archivosPaquete.length,
+    '',
+    'sha256  bytes  archivo (relativo a la raiz del paquete)',
+    ...archivosPaquete.sort((a, b) => (a.rel < b.rel ? -1 : 1)).map(x => x.sha + '  ' + x.bytes + '  ' + x.rel)
+  ].join('\n');
+  fs.writeFileSync(path.join(stage, 'MANIFIESTO.txt'), manifiesto);
+  const nombre = 'mundo-escolar-SISTEMA-VENTA-PLANTILLA-' + stamp + '.tar.gz';
+  const outPath = path.join(os.tmpdir(), nombre);
+  await new Promise((resolve, reject) => execFile('tar', ['-czf', outPath, '-C', stageRoot, 'sistema-venta'], (err) => err ? reject(new Error('No se pudo comprimir el paquete de venta: ' + err.message)) : resolve()));
+  try { fs.rmSync(stageRoot, { recursive: true, force: true }); } catch (e) {}
+  return { ruta: outPath, nombre };
+}
+
 // SOLO ADMIN MAESTRO: elimina UN registro de MOVIMIENTOS (con confirmacion de contraseña).
 // El borrado deja siempre su propio movimiento de auditoria con el resumen de lo eliminado.
 export async function adminDeleteMovimiento(params) {
@@ -1951,6 +2173,7 @@ export async function adminDeleteMovimiento(params) {
   const tx = new sql.Transaction(pool);
   await tx.begin();
   try {
+    // Establecer contexto de sesión para permitir borrado (solo si el usuario tiene permiso)
     await new sql.Request(tx).query("EXEC sp_set_session_context N'ME_PERMITIR_BORRADO_MOVIMIENTOS', '1'");
     const del = await new sql.Request(tx).input('id', sql.NVarChar(100), idMovimiento).query('DELETE FROM dbo.MOVIMIENTOS WHERE ID_MOVIMIENTO=@id');
     const afectadas = Number(del.rowsAffected?.[0] || 0);

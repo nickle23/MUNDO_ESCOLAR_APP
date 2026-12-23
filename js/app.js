@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v252";
+  const APP_VERSION = "v253";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina", OFICINA_TRANSFERENCIA: "por transferencia de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -26,6 +26,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     admin: { fecha: "", dashboard: null, deudas: [], movimientos: [], section: "dashboard", usuarios: [], vendedores: [], clientes: [] },
     cal: { rep: { cursor: todayISO().slice(0, 7), map: {} }, adm: { cursor: todayISO().slice(0, 7), map: {} } },
     pv: { lista: [], maestro: false, id: null, detalle: null, seccion: "resumen", modal: null, rep: null, ec: null, filtro: { desde: "", hasta: "" }, calMes: todayISO().slice(0, 7), busq: {}, raw: {}, filtroCli: "" },
+    clienteSeleccionado: null, // Contexto recordado de cliente para navegación entre secciones
     fechaEventosMap: {}, fechaEvActual: [],
   };
 
@@ -187,20 +188,30 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
         const va = qs('#view-admin');
         if (!va || va.classList.contains('hidden')) return;
         pollPresencia();
+        // Sincronización inteligente por sección - solo carga si la sección está visible y no hay modales abiertos
         if (state.admin.section === 'usuarios' && !isLayerOpen('form-modal') && !isLayerOpen('app-modal')) loadAdminUsuarios({ silent: true });
-        if (state.admin.section === 'dashboard' && !isLayerOpen('app-modal') && !isLayerOpen('form-modal') && !isLayerOpen('detail-modal') && Date.now() - _lastDashSync > 25000) {
-          _lastDashSync = Date.now();
-          loadAdminDashboard({ silent: true });
+        if (state.admin.section === 'dashboard' && !isLayerOpen('app-modal') && !isLayerOpen('form-modal') && !isLayerOpen('detail-modal')) {
+          const now = Date.now();
+          if (now - _lastDashSync > 20000) {
+            _lastDashSync = now;
+            loadAdminDashboard({ silent: true });
+          }
         }
-        if (state.admin.section === 'dashboard' && Date.now() - _lastBackupList > 120000) {
+        if (state.admin.section === 'clientes' && !isLayerOpen('app-modal') && !isLayerOpen('form-modal')) loadAdminClientes({ silent: true });
+        if (state.admin.section === 'deudas' && !isLayerOpen('app-modal') && !isLayerOpen('form-modal')) loadAdminDeudas({ silent: true });
+        if (state.admin.section === 'vendedores' && !isLayerOpen('app-modal') && !isLayerOpen('form-modal')) loadAdminVendedores({ silent: true });
+        if (Date.now() - _lastBackupList > 120000) {
           _lastBackupList = Date.now();
           loadBackupList();
         }
       } else {
         const vr = qs('#view-route');
-        if (vr && !vr.classList.contains('hidden') && !isLayerOpen('detail-modal') && !isLayerOpen('app-modal') && Date.now() - _lastRepSync > 25000) {
-          _lastRepSync = Date.now();
-          loadRoute({ silent: true, quiet: true });
+        if (vr && !vr.classList.contains('hidden') && !isLayerOpen('detail-modal') && !isLayerOpen('app-modal')) {
+          const now = Date.now();
+          if (now - _lastRepSync > 15000) {
+            _lastRepSync = now;
+            loadRoute({ silent: true, quiet: true });
+          }
         }
       }
     } catch (e) {}
@@ -750,7 +761,10 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     const setDis = (id, dis) => { const el = qs("#"+id); if (el) el.disabled = !!dis; };
     const setTxt = (id, txt) => { const el = qs("#"+id); if (el) el.textContent = txt; };
 
-    tog("pago-card", isDebtMode || !!state.current?.esSoloCobro);
+    tog("pago-card", isDebtMode || !!state.current?.esSoloCobro || noEntrega);
+    // El detalle del pedido (original + agregados) solo existe en un pedido normal: en solo cobro y en Deudores no hay pedido que desglosar
+    tog("btn-toggle-detalle-pedido", isDebtMode || !!state.current?.esSoloCobro);
+    if (isDebtMode || state.current?.esSoloCobro) qs("#detalle-pedido-top")?.classList.add("hidden");
     // Crédito y descuento son opcionales: solo se ocultan cuando no aplican; se abren desde su chip/botón
     if (isDebtMode || noEntrega || state.current?.esSoloCobro) qs("#credito-card")?.classList.add("hidden");
     tog("obs-card", isDebtMode);
@@ -814,12 +828,22 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       }
     }
 
+    // En reprogramado/rechazado no hay cobro: la tarjeta se oculta y los montos digitados se limpian
+    if (noEntrega && !isDebtMode) {
+      qs("#cobro-deuda-card")?.classList.add("hidden");
+      ["cd-efectivo","cd-yape","cd-transferencia","cd-recibido","cd-sindeuda-monto","cd-vuelto-via","cd-vuelto-nota"].forEach(id => { const el = qs("#" + id); if (el) el.value = ""; });
+      qsa(".cd-monto, .cdpv-monto").forEach(i => { i.value = ""; i.dataset.manual = ""; });
+      qsa(".cd-sel, .cdpv-sel").forEach(ch => { ch.checked = false; });
+    }
     // Campos de cobro deudas
-    qsa(".cd-monto").forEach(i => i.disabled = !canDebt);
-    setDis("cd-sindeuda-monto", !canDebt);
+    const cdDis = !canDebt || noEntrega;
+    qsa(".cd-monto").forEach(i => i.disabled = cdDis);
+    qsa(".cdpv-monto, .cdpv-sel").forEach(i => i.disabled = cdDis);
+    setDis("btn-ajuste-toggle", pagoDis || !!state.current?.esSoloCobro);
+    setDis("cd-sindeuda-monto", cdDis);
     const sdEl = qs("#cd-sindeuda-monto");
     if (sdEl && !sdEl.dataset.calcBound) { sdEl.dataset.calcBound = "1"; sdEl.addEventListener("input", () => updateCalcs()); }
-    setDis("cd-efectivo", !canDebt); setDis("cd-yape", !canDebt); setDis("cd-transferencia", !canDebt); setDis("cd-recibido", !canDebt);
+    setDis("cd-efectivo", cdDis); setDis("cd-yape", cdDis); setDis("cd-transferencia", cdDis); setDis("cd-recibido", cdDis);
 
     // Admin agregados
     // Un cobro no lleva agregados: su botón del pie no se muestra (antes quedaba visible y no hacía nada)
@@ -829,6 +853,25 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     qsa(".ag-desc,.ag-bultos,.ag-monto,.ag-remove").forEach(i=>i.disabled = adminAgDis);
 
     updateCalcs();
+    if (!noEntrega) actualizarVisibilidadCobro();
+  }
+
+  // Reset unico de la visita al abrir (detalle de ruta y Deudores): ningun resto del cliente anterior
+  function resetDetailChrome() {
+    const destSel = qs("#cd-destino-abono"); if (destSel) destSel.value = "AUTO";
+    const otrasChk = qs("#cd-incluir-otras"); if (otrasChk) otrasChk.checked = false;
+    resetMetodoChips();
+    resetOpcionesPago();
+    const detTop = qs("#detalle-pedido-top"); if (detTop) detTop.classList.add("hidden");
+    const bDet = qs("#btn-toggle-detalle-pedido");
+    if (bDet) { bDet.setAttribute("aria-expanded", "false"); bDet.classList.remove("abierto"); const s = bDet.querySelector("span"); if (s) s.textContent = "Ver detalle del pedido"; }
+    qs("#cobro-deuda-card")?.classList.add("hidden");
+    const pvBlock = qs("#cobro-pv-block"); if (pvBlock) pvBlock.classList.add("hidden");
+    const pvList = qs("#cobro-pv-detail-list"); if (pvList) pvList.innerHTML = "";
+    const cobSub = qs("#cobro-subtitle");
+    if (cobSub) cobSub.textContent = "Ingresa el pago (Efectivo/Yape/Transferencia). La app lo reparte automáticamente a las deudas más antiguas; si quieres, ajusta el monto de una deuda o de una cuota PRE VENTAS.";
+    ["cd-efectivo","cd-yape","cd-transferencia","cd-recibido","cd-sindeuda-monto","p-recibido","p-vuelto","p-vuelto-via","p-vuelto-nota","cd-vuelto-via","cd-vuelto-nota"].forEach(id => { const el = qs("#" + id); if (el) el.value = ""; });
+    const cdl = qs("#cobro-deudas-list"); if (cdl) cdl.textContent = "Sin deudas pendientes.";
   }
 
   async function openDetail(id, from = "route") {
@@ -836,16 +879,8 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     if (!e) { toast("No se encontró la entrega seleccionada.", 3500); return; }
     state.current = e;
     if (e.idCliente) delete _dvCache[String(e.idCliente)];
-    // Cada visita arranca limpia: destino automático y solo las deudas asignadas
-    const destSel = qs("#cd-destino-abono"); if (destSel) destSel.value = "AUTO";
-    const otrasChk = qs("#cd-incluir-otras"); if (otrasChk) otrasChk.checked = false;
-    resetMetodoChips();
-    resetOpcionesPago();
-    // El detalle del pedido arranca plegado y el cobro de deudas oculto hasta saber si hay algo que cobrar
-    const detTop = qs("#detalle-pedido-top"); if (detTop) detTop.classList.add("hidden");
-    const bDet = qs("#btn-toggle-detalle-pedido");
-    if (bDet) { bDet.setAttribute("aria-expanded", "false"); bDet.classList.remove("abierto"); const s = bDet.querySelector("span"); if (s) s.textContent = "Ver detalle del pedido"; }
-    qs("#cobro-deuda-card")?.classList.add("hidden");
+    // Cada visita arranca limpia: destino automático, detalle plegado y cobro oculto hasta saber si hay algo que cobrar
+    resetDetailChrome();
     state.returnTo = from;
     const dc=qs("#detail-cliente"); if(dc) dc.textContent = e.cliente || "(Sin cliente)";
     const dm=qs("#detail-meta"); if(dm) {
@@ -864,9 +899,30 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     const pe=qs("#p-efectivo"); if(pe) pe.value = e.efectivo != null ? e.efectivo : "";
     const py=qs("#p-yape"); if(py) py.value = e.yape != null ? e.yape : "";
     const pt=qs("#p-transferencia"); if(pt) pt.value = e.transferencia != null ? e.transferencia : "";
+    // Los chips reflejan lo YA pagado (si pagó Yape, su chip viene activo y visible; nada queda en inputs ocultos)
+    {
+      let algunoPago = false;
+      [["efectivo", e.efectivo], ["yape", e.yape], ["transferencia", e.transferencia]].forEach(([m, v]) => {
+        const ch = qs(`#p-metodos-chips [data-metodo="${m}"]`);
+        const on = num(v) > 0;
+        if (on) algunoPago = true;
+        if (ch) ch.classList.toggle("active", on);
+      });
+      if (!algunoPago) qs('#p-metodos-chips [data-metodo="efectivo"]')?.classList.add("active");
+      _syncMetodosPago?.();
+    }
     const pr=qs("#p-recibido"); if(pr) pr.value = "";
     const ob=qs("#observacion"); if(ob) ob.value = e.observacion || "";
-    const ee=qs("#estado-entrega"); if(ee) { const mapEst = { PAGADO: "ENTREGADO", PARCIAL: "CREDITO", NO_ENTREGADO: "PENDIENTE" }; const estRaw = e.esSoloCobro ? "SOLO_COBRO" : (e.estadoEntrega || "PENDIENTE").toUpperCase(); ee.value = mapEst[estRaw] || estRaw; }
+    const ee=qs("#estado-entrega");
+    if(ee) {
+      // Opciones segun el tipo de visita: un pedido normal no ofrece "Solo cobro" y un solo cobro no ofrece estados de pedido
+      ee.innerHTML = e.esSoloCobro
+        ? `<option value="SOLO_COBRO">Solo cobro</option>`
+        : `<option value="PENDIENTE">Pendiente</option><option value="ENTREGADO">Entregado (pagado)</option><option value="CREDITO">Crédito / Deuda</option><option value="REPROGRAMADO">Reprogramado (otro día / cliente ausente)</option><option value="RECHAZADO">Rechazó pedido (ya no quiere)</option>`;
+      const mapEst = { PAGADO: "ENTREGADO", PARCIAL: "CREDITO", NO_ENTREGADO: "PENDIENTE" };
+      const estRaw = e.esSoloCobro ? "SOLO_COBRO" : (e.estadoEntrega || "PENDIENTE").toUpperCase();
+      ee.value = mapEst[estRaw] || estRaw;
+    }
     const vd=qs("#vence-deuda"); if(vd) vd.value = e.venceDeuda || "";
     const frp=qs("#fecha-reprogramacion"); if(frp){ const d=new Date(todayISO()+"T12:00:00Z"); d.setUTCDate(d.getUTCDate()+1); frp.value = (e.fechaReprogramacion || d.toISOString().slice(0,10)); }
     const gd=qs("#genera-deuda"); if(gd) gd.checked = !!String(e.idDeudaGenerada || "").trim() || !!(e.deudaGeneradaHoy && Number(e.deudaGeneradaHoy) > 0) || (e.estadoEntrega || "").toUpperCase() === "CREDITO";
@@ -887,6 +943,17 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     const adjT=qs("#adj-tipo"); if(adjT) adjT.value = e.ajusteTipo || (num(e.ajusteMonto) > 0 ? "CORRECCION" : num(e.ajusteMonto) < 0 ? "DESCUENTO" : "");
     const adjM=qs("#adj-monto"); if(adjM) adjM.value = num(e.ajusteMonto) ? Math.abs(num(e.ajusteMonto)) : "";
     const adjMo=qs("#adj-motivo"); if(adjMo) adjMo.value = e.ajusteMotivo || "";
+    // Si este pedido YA tiene ajuste guardado, su bloque viene abierto y visible (y al cerrarlo se restaura, no se borra)
+    {
+      const wAj = qs("#ajuste-wrap");
+      const hayAj = !!adjT?.value || num(e.ajusteMonto) !== 0;
+      if (wAj) {
+        if (hayAj) wAj.dataset.guardado = JSON.stringify({ tipo: adjT?.value || "", monto: adjM?.value || "", motivo: adjMo?.value || "" });
+        else delete wAj.dataset.guardado;
+        wAj.classList.toggle("hidden", !hayAj);
+        const bAj = qs("#btn-ajuste-toggle"); if (bAj) bAj.textContent = hayAj ? "− Descuento / corrección de precio" : "+ Descuento / corrección de precio";
+      }
+    }
     const pv2=qs("#p-vuelto"); if(pv2){ pv2.value = num(e.vueltoMonto) ? num(e.vueltoMonto) : ""; delete pv2.dataset.manual; }
     const pvv=qs("#p-vuelto-via"); if(pvv) pvv.value = e.vueltoVia === "REPARTIDOR_EFECTIVO" ? "EFECTIVO" : (e.vueltoVia || "");
     const pvn=qs("#p-vuelto-nota"); if(pvn) pvn.value = e.vueltoNota || "";
@@ -955,9 +1022,9 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
             <div class="item-name">${esc(d.clienteNombre || d.idCliente)}</div>
             <div class="item-addr">${esc(d.direccion || d.zona || "")} - ID: ${esc(d.idCliente || "-")}${d.telefono ? ` - Tel: ${esc(d.telefono)}` : ""}</div>
           </div>
-          <span class="badge st-CREDITO">${money(d.saldoTotal)}</span>
+          <span class="badge st-CREDITO" title="Total del cliente: deuda de ruta + PRE VENTA">${money(roundMoney(num(d.saldoTotal) + num(d.saldoPreventa)))}</span>
         </div>
-        <div class="item-meta"><div><span class="label">Deudas:</span> <strong>${(d.deudas||[]).length}</strong></div>${d.vendedorNombre ? `<div><span class="label">Vendedor:</span> <strong>${esc(d.vendedorNombre)}</strong></div>` : ""}</div>
+        <div class="item-meta"><div><span class="label">Deudas de ruta:</span> <strong>${(d.deudas||[]).length}</strong></div>${num(d.saldoPreventa) > 0 ? `<div><span class="label">PRE VENTA:</span> <strong>${money(d.saldoPreventa)}</strong> · ${esc(d.nPreventa || 0)} cuota(s)</div>` : ""}${d.vendedorNombre ? `<div><span class="label">Vendedor:</span> <strong>${esc(d.vendedorNombre)}</strong></div>` : ""}</div>
         <div class="item-actions"><button class="btn ${can ? "btn-primary":"btn-light"}" data-deudor="${esc(d.idCliente)}">${can ? "Cobrar" : "Ver"}</button><button class="btn btn-light" data-cuenta="${esc(d.idCliente)}">Ver deudas</button>${can ? `<button class="btn btn-light" data-deuda-manual="${esc(d.idCliente)}">+ Deuda anterior</button>` : ""}</div>
       </div>`).join("");
     qsa("[data-deudor]").forEach(btn => btn.addEventListener("click", () => openDeudor(btn.getAttribute("data-deudor"))));
@@ -971,8 +1038,11 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     state.current = { idEntrega: "DEUDA_"+idCliente, row: 0, idCliente: d.idCliente, cliente: d.clienteNombre, direccion: d.direccion || d.zona || "", telefono: d.telefono || "", montoCobrar: 0, estadoEntrega: "PENDIENTE", observacion: "" };
     state.returnTo = "deudores";
     state.debtBackTo = from === "admin" ? "admin" : "deudores";
+    if (d.idCliente) delete _dvCache[String(d.idCliente)];
+    resetDetailChrome();
+    qs("#cobro-deuda-card")?.classList.add("hidden");
     qs("#detail-cliente").textContent = d.clienteNombre || d.idCliente;
-    qs("#detail-meta").textContent = `${d.direccion || d.zona || ""}${(d.direccion || d.zona) ? " · " : ""}ID: ${d.idCliente}${d.telefono ? " · Tel: "+d.telefono : ""} · Saldo pendiente: ${money(d.saldoTotal)}`;
+    qs("#detail-meta").textContent = `${d.direccion || d.zona || ""}${(d.direccion || d.zona) ? " · " : ""}ID: ${d.idCliente}${d.telefono ? " · Tel: "+d.telefono : ""} · Saldo de ruta: ${money(d.saldoTotal)}${num(d.saldoPreventa) > 0 ? ` · Saldo PRE VENTA: ${money(d.saldoPreventa)}` : ""}`;
     qs("#detail-monto").textContent = money(0);
     qs("#detail-estado").innerHTML = badgeEstado("CREDITO");
     ["p-efectivo","p-yape","p-transferencia","p-efectivo-recibido","cd-efectivo","cd-yape","cd-transferencia","cd-sindeuda-monto","cd-efectivo-recibido"].forEach(id => { const el = qs("#"+id); if (el) el.value = ""; });
@@ -995,6 +1065,8 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       const cdl=qs("#cobro-deudas-list"); if(cdl) cdl.textContent="Sin deudas pendientes.";
       return;
     }
+    // Sin rastro del cliente anterior mientras carga este (ni cuotas PV ajenas por un instante)
+    { const pvB = qs("#cobro-pv-block"); if (pvB) pvB.classList.add("hidden"); const pvL = qs("#cobro-pv-detail-list"); if (pvL) pvL.innerHTML = ""; qs("#cobro-deuda-card")?.classList.add("hidden"); }
     let data = state.debtsByClient[e.idCliente];
     if (data && data.items) {
       renderDebts(data); // muestra cache inmediato, sin spinner
@@ -1038,8 +1110,11 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     if (!block || !list || !idCliente) return;
     const dv = await cargarDeudasVigentesCliente(idCliente);
     const prevs = dv?.preventas || [];
-    if (!prevs.length) { block.classList.add("hidden"); list.innerHTML = ""; return; }
+    if (!prevs.length) { block.classList.add("hidden"); list.innerHTML = ""; actualizarVisibilidadCobro(); return; }
     block.classList.remove("hidden");
+    // El bloque PV vive dentro del body de la tarjeta: si no hay deudas de pedidos, renderDebts lo oculto;
+    // al haber cuotas debe volver a mostrarse (entrega normal de cliente solo-PV)
+    qs("#cobro-deuda-body")?.classList.remove("hidden");
     qs("#cobro-no-deudas")?.classList.add("hidden"); // hay cuotas: no decir que el cliente no registra deudas
     const isDebtMode = state.returnTo === "deudores";
     const canDebt = (isDebtMode ? !!state.puedeCobrarDeudas : puedeCobrarEnRuta()) && !(isViewingHistory() && !isDebtMode);
@@ -1121,21 +1196,34 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       inp.value = v > 0 ? v.toFixed(2) : "";
       remaining = roundMoney(remaining - v);
     };
-    // Destino elegido por el repartidor: PRE VENTAS primero, o deudas de pedidos primero (automático)
+    // Destino elegido por el repartidor: "Deuda Pre Venta" dirige el reparto automatico SOLO a cuotas,
+    // "Deuda Ruta" SOLO a deudas de pedidos, y Automatico reparte primero pedidos y luego cuotas.
+    // Los montos escritos a mano siempre se respetan (ya sumados en manualSum).
     const destino = String(qs("#cd-destino-abono")?.value || "AUTO").toUpperCase();
-    if (destino === "PREVENTA") { autoPv.forEach(repartir); autoDeu.forEach(repartir); }
-    else { autoDeu.forEach(repartir); autoPv.forEach(repartir); }
+    const autoDeuDir = destino === "PREVENTA" ? [] : autoDeu;
+    const autoPvDir = destino === "PEDIDOS" ? [] : autoPv;
+    if (destino === "PEDIDOS") autoPv.forEach(inp => { inp.value = ""; });
+    if (destino === "PREVENTA") autoDeu.forEach(inp => { inp.value = ""; });
+    if (destino === "PREVENTA") { autoPvDir.forEach(repartir); autoDeuDir.forEach(repartir); }
+    else { autoDeuDir.forEach(repartir); autoPvDir.forEach(repartir); }
   }
 
-  // La tarjeta de cobro de deudas solo existe si hay algo que cobrar o un cobro asignado a la visita
+  // La tarjeta de cobro de deudas solo existe si hay algo que cobrar o un cobro asignado a la visita.
+  // Unico escritor de su visibilidad: se llama al final de TODOS los caminos (con items, sin items,
+  // sin permiso, con/sin cuotas) para que nunca quede mostrando u ocultando datos del cliente anterior.
   function actualizarVisibilidadCobro() {
     const card = qs("#cobro-deuda-card"); if (!card) return;
-    if (state.returnTo === "deudores") { card.classList.remove("hidden"); return; }
     const hayFilas = !!qs("#cobro-deudas-list .debt-row");
     const hayCuotas = !!qs("#cobro-pv-detail-list .cdpv-monto");
+    // El selector de destino solo aplica si hay AMBOS tipos; "incluir otras" solo si existe bloque plegado
+    const destWrap = qs("#cd-destino-wrap"); if (destWrap) destWrap.classList.toggle("hidden", !(hayFilas && hayCuotas));
+    const otrasChk = qs("#cd-incluir-otras");
+    if (otrasChk) { const contOtras = otrasChk.closest("div"); if (contOtras) contOtras.classList.toggle("hidden", !qs(".cobro-otras")); }
+    if (state.returnTo === "deudores") { card.classList.remove("hidden"); return; }
+    if (String(qs("#estado-entrega")?.value || "").toUpperCase() === "REPROGRAMADO" || String(qs("#estado-entrega")?.value || "").toUpperCase() === "RECHAZADO") { card.classList.add("hidden"); return; }
     const plan = Array.isArray(state.current?.idsCobro) ? state.current.idsCobro.filter(Boolean) : [];
     const tienePlan = plan.length > 0 || !!String(state.current?.idDeudaCobro || "").trim();
-    card.classList.toggle("hidden", !(hayFilas || hayCuotas || (state.current?.esSoloCobro && tienePlan)));
+    card.classList.toggle("hidden", !(hayFilas || hayCuotas || !!state.current?.esSoloCobro || tienePlan));
   }
 
   function renderDebts(data) {
@@ -1156,6 +1244,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       qs("#debts-list").innerHTML = `<span class="muted">No tienes permiso para ver deudas.</span>`;
       qs("#cobro-deudas-list").innerHTML = `<span class="muted">Sin permiso para ver deudas.</span>`;
       if (debtBody) debtBody.classList.add("hidden");
+      qs("#cobro-deuda-card")?.classList.add("hidden");
       return;
     }
     if (!items.length) {
@@ -1170,6 +1259,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       if (noDebtMsg) { noDebtMsg.classList.toggle("hidden", isDebtMode); noDebtMsg.textContent = "CLIENTE NO REGISTRA DEUDAS PENDIENTES"; }
       // En un cobro la tarjeta SIEMPRE se muestra: puede no haber deuda de pedidos pero sí cuotas PRE VENTAS
       if (debtBody) debtBody.classList.toggle("hidden", !isDebtMode && !state.current?.esSoloCobro);
+      actualizarVisibilidadCobro();
       return;
     }
 
@@ -1380,11 +1470,16 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
 
     const gd = qs("#genera-deuda");
     const cf = qs("#credito-fields");
-    // Si el repartidor pidió Crédito, se mantiene la deuda activa mientras quede saldo
-    if (gd && chipCreditoActivo() && saldo > 0.009) gd.checked = true;
-    const shouldDebt = !noEntrega && !!gd && gd.checked && saldo > 0.009;
+    // Unico escritor del credito: chip, tarjeta y checkbox avanzan juntos. Sin saldo (o en
+    // deudores / solo cobro / no-entrega) el chip se apaga y la tarjeta se oculta en el mismo paso.
+    const chipCredEl = qs('#p-metodos-chips [data-metodo="credito"]');
+    const credAplica = chipCreditoActivo() && saldo > 0.009 && !noEntrega && !isDebtMode && !e.esSoloCobro;
+    if (chipCredEl && !credAplica) { chipCredEl.classList.remove("active"); chipCredEl.setAttribute("aria-pressed", "false"); }
+    qs("#credito-card")?.classList.toggle("hidden", !credAplica);
+    if (gd && credAplica) gd.checked = true;
+    const shouldDebt = credAplica && !!gd && gd.checked && saldo > 0.009;
     if (cf) cf.classList.toggle("hidden", !shouldDebt);
-    if (gd && !noEntrega && saldo <= 0.009) { gd.checked = false; }
+    if (gd && saldo <= 0.009) { gd.checked = false; }
     if (shouldDebt) {
       const vd = qs("#vence-deuda");
       if (vd && !vd.value) {
@@ -1393,21 +1488,33 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       }
     }
 
-    const recibido = num(qs("#p-recibido") && qs("#p-recibido").value);
+    // "Cliente paga con" solo aplica con Efectivo activo; con Yape/transferencia no hay vuelto en efectivo
+    const pEfChip = qs('#p-metodos-chips [data-metodo="efectivo"]');
+    const pEfOn = !pEfChip || pEfChip.classList.contains("active");
+    qs("#p-recibido")?.closest(".calc-row-input")?.classList.toggle("hidden", !pEfOn);
+    if (!pEfOn) { const rEl = qs("#p-recibido"); if (rEl) rEl.value = ""; }
+    const recibido = pEfOn ? num(qs("#p-recibido") && qs("#p-recibido").value) : 0;
     const vueltoWrap = qs("#calc-vuelto-wrap");
     const pvAuto = qs("#p-vuelto");
     if (pvAuto && !pvAuto.dataset.manual) {
-      const vAuto = recibido > 0 ? roundMoney(recibido - monto) : 0;
+      // El cambio real es lo recibido menos lo APLICADO al pedido (no contra el monto total):
+      // si aplicó 60 de un pedido de 100 y el cliente entregó 200, el vuelto es 140.
+      const vAuto = recibido > total ? roundMoney(recibido - total) : 0;
       pvAuto.value = vAuto > 0 ? vAuto.toFixed(2) : "";
     }
     if (vueltoWrap) {
       const cambioPorSobrepago = Math.max(0, roundMoney(total - monto));
-      const showVuelto = recibido > 0 || cambioPorSobrepago > 0;
+      const showVuelto = recibido > total || cambioPorSobrepago > 0;
       const base = recibido > 0 ? recibido : total;
-      const vuelto = roundMoney(base - monto);
+      const vuelto = roundMoney(base - total);
       vueltoWrap.classList.toggle("hidden", !showVuelto);
       // El registro del vuelto (monto, medio y nota) aparece solo cuando hay cambio
       qs("#p-vuelto-block")?.classList.toggle("hidden", !showVuelto);
+      if (!showVuelto) {
+        if (pvAuto) { pvAuto.value = ""; delete pvAuto.dataset.manual; }
+        const viaEl = qs("#p-vuelto-via"); if (viaEl) viaEl.value = "";
+        const notaEl = qs("#p-vuelto-nota"); if (notaEl) notaEl.value = "";
+      }
       if (vuelto >= 0) {
         vueltoWrap.className = "text-success";
         vueltoWrap.innerHTML = `Cambio a devolver: <strong id="calc-vuelto">${money(vuelto)}</strong>`;
@@ -1473,8 +1580,12 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       }
     }
 
+    const cdEfChip = qs('#cd-metodos-chips [data-metodo="efectivo"]');
+    const cdEfOn = !cdEfChip || cdEfChip.classList.contains("active");
+    qs("#cd-recibido")?.closest(".calc-row-input")?.classList.toggle("hidden", !cdEfOn);
+    if (!cdEfOn) { const rEl0 = qs("#cd-recibido"); if (rEl0) rEl0.value = ""; }
     const cdRecibidoEl = qs("#cd-recibido");
-    const cdRecibido = num(cdRecibidoEl && cdRecibidoEl.value);
+    const cdRecibido = cdEfOn ? num(cdRecibidoEl && cdRecibidoEl.value) : 0;
     const cdVueltoWrap = qs("#calc-deuda-vuelto-wrap");
     if (cdVueltoWrap) {
       const baseAbono = selTotal > 0 ? selTotal : cobro;
@@ -1483,6 +1594,12 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       const base = cdRecibido > 0 ? cdRecibido : cobro;
       const vuelto = roundMoney(base - baseAbono);
       cdVueltoWrap.classList.toggle("hidden", !show);
+      // Los campos del vuelto del cobro aparecen en TODOS los modos (normal, solo cobro y Deudores)
+      const cdCampos = qs("#cd-vuelto-wrap");
+      if (cdCampos) {
+        cdCampos.classList.toggle("hidden", !(vuelto > 0));
+        if (!(vuelto > 0)) { const vVia = qs("#cd-vuelto-via"); if (vVia) vVia.value = ""; const vNota = qs("#cd-vuelto-nota"); if (vNota) vNota.value = ""; }
+      }
       if (vuelto >= 0) {
         cdVueltoWrap.className = "text-success";
         cdVueltoWrap.innerHTML = `Cambio a devolver: <strong id="calc-deuda-vuelto">${money(vuelto)}</strong>`;
@@ -1533,9 +1650,6 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       }
       const baseR = cdRecibido > 0 ? cdRecibido : cobro;
       const vR = roundMoney(baseR - (selTotal > 0 ? selTotal : cobro));
-      const cdVueltoCampos = qs("#cd-vuelto-wrap");
-      if (cdVueltoCampos) cdVueltoCampos.classList.toggle("hidden", !(vR > 0));
-      if (!(vR > 0)) { const viaV = qs("#cd-vuelto-via"); if (viaV) viaV.value = ""; }
       const vueltoRW = qs("#resumen-vuelto-wrap");
       if (vueltoRW) {
         vueltoRW.classList.toggle("hidden", !(cdRecibido > 0 || vR > 0));
@@ -1576,6 +1690,11 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       } else {
         pago.recibido = roundMoney(num(qs("#p-recibido")?.value));
         pago.vuelto = { monto: roundMoney(num(qs("#p-vuelto")?.value)), via: qs("#p-vuelto-via")?.value || "", nota: (qs("#p-vuelto-nota")?.value || "").trim() };
+        // Vuelto propio del cobro de deudas/cuotas en esta misma visita (evidencia adicional; el vuelto
+        // estructurado de la entrega sigue siendo el del pedido)
+        const vCd0 = roundMoney(vueltoCalculado());
+        pago.vueltoCobro = { monto: vCd0 > 0 ? vCd0 : 0, via: qs("#cd-vuelto-via")?.value || "", nota: (qs("#cd-vuelto-nota")?.value || "").trim() };
+        pago.recibidoCobro = roundMoney(num(qs("#cd-recibido")?.value));
       }
       if (pago.vuelto.monto > 0 && !pago.vuelto.via) { msg.textContent = "Indica por qué medio se entregó el vuelto (efectivo, Yape, transferencia u oficina)."; msg.classList.add("err"); return; }
     }
@@ -1585,8 +1704,8 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       msg.classList.add("err"); return;
     }
 
-    // cobro deudas: toma montos ingresados (no depende solo del checkbox)
-    const seleccion = qsa(".cd-monto").map(input => {
+    // cobro deudas: toma montos ingresados (no depende solo del checkbox). En reprogramado/rechazado no hay cobro.
+    const seleccion = noEntrega ? [] : qsa(".cd-monto").map(input => {
       const idDeuda = input.getAttribute("data-id");
       const max = num(input.getAttribute("data-max"));
       let montoAbono = roundMoney(num(input.value));
@@ -1594,14 +1713,14 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       return { idDeuda, monto: +montoAbono.toFixed(2) };
     }).filter(x => x.monto > 0);
     const totalAbonoSel = +seleccion.reduce((a,b)=>a+b.monto,0).toFixed(2);
-    const pvSeleccion = qsa(".cdpv-monto").map(input => {
+    const pvSeleccion = noEntrega ? [] : qsa(".cdpv-monto").map(input => {
       const max = num(input.getAttribute("data-max"));
       let montoAbono = roundMoney(num(input.value));
       if (montoAbono > max) montoAbono = max;
       return { idPreventa: input.getAttribute("data-pv"), idCuota: input.getAttribute("data-id"), monto: +montoAbono.toFixed(2) };
     }).filter(x => x.monto > 0 && x.idPreventa && x.idCuota);
     const totalAbonoPv = roundMoney(pvSeleccion.reduce((a, b) => a + b.monto, 0));
-    const sinDeudaMonto = roundMoney(num(qs("#cd-sindeuda-monto")?.value));
+    const sinDeudaMonto = noEntrega ? 0 : roundMoney(num(qs("#cd-sindeuda-monto")?.value));
     const totalAbonoMasSin = roundMoney(totalAbonoSel + totalAbonoPv + sinDeudaMonto);
     const cobroMet = { efectivo: num(qs("#cd-efectivo")?.value), yape: num(qs("#cd-yape")?.value), transferencia: num(qs("#cd-transferencia")?.value) };
     const totalCobroMet = +(cobroMet.efectivo + cobroMet.yape + cobroMet.transferencia).toFixed(2);
@@ -2192,7 +2311,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       <div class="sum-item" data-caja-detalle="rutas" title="Toca para ver los movimientos que componen este total" style="cursor:pointer"><div class="n">${money(totalRecaudado)}</div><div class="t">Recaudado rutas del día</div></div>
       <div class="sum-item"><div class="n">${money(totalMonto)}</div><div class="t">Monto pedidos del día</div></div>
       <div class="sum-item"><div class="n">${esc(totalBultos)}</div><div class="t">Bultos</div></div>
-      <div class="sum-item"><div class="n">${money(deu.saldoTotal||0)}</div><div class="t">Deuda pendiente</div></div>
+      <div class="sum-item" title="Ruta ${money(deu.saldoRuta || 0)}${num(deu.saldoPreventa) > 0 ? ` + PRE VENTA ${money(deu.saldoPreventa)}` : ""}"><div class="n">${money(deu.saldoTotal||0)}</div><div class="t">Deuda pendiente</div></div>
       <div class="sum-item"><div class="n">${esc(res.enLinea||0)}</div><div class="t">En línea ahora</div></div>
     `;
     const pagPedTot = roundMoney(rutas.reduce((a,r)=>a+roundMoney(num(r.recaudado)-num(r.cobroDeuda)-num(r.autoventaTotal)),0));
@@ -2374,6 +2493,28 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     const vd = qs("#view-detail"); if (vd) vd.classList.remove("hidden");
     const t = qs("#detail-modal-title"); if (t) t.textContent = qs("#detail-cliente")?.textContent || "Pedido";
     const s = qs("#detail-modal-sub"); if (s) s.textContent = [state.current?.zona ? `Zona: ${state.current.zona}` : "", state.current?.idCliente ? `ID: ${state.current.idCliente}` : "", state.current?.esSoloCobro ? "SOLO COBRO" : ""].filter(Boolean).join(" · ");
+    // AUTOMÁTICO: Mostrar vendedor asignado si estamos en cobro y hay cliente
+    if (state.current?.esSoloCobro && state.current?.idCliente) {
+      const vendName = state.current?.vendedorNombre || "";
+      const vendSel = qs("#vend-selector"); // Campo vendedor en el modal
+      if (vendSel) {
+        // Buscar vendedor en la lista admin o asignar el que tenga el cliente
+        const vendOptions = qs("#detail-vendedor") || vendSel;
+        if (vendOptions) {
+          // Si ya hay un vendedor en el cliente, pre-seleccionarlo
+          const existingVend = qs(`option[value="${state.current.vendedor || ''}"]`, vendOptions);
+          if (existingVend) existingVend.selected = true;
+          // Sino, buscar en la lista de vendedores admin
+          else if (state.admin?.vendedores?.length) {
+            const assignedVend = state.admin.vendedores.find(v => String(v.nombre).toUpperCase().includes(String(vendName).toUpperCase()) || String(v.idVendedor).includes(String(vendName)));
+            if (assignedVend) {
+              const opt = qs(`option[value="${assignedVend.idVendedor}"]`, vendOptions);
+              if (opt) opt.selected = true;
+            }
+          }
+        }
+      }
+    }
     m.classList.remove("hidden"); m.setAttribute("aria-hidden", "false");
     subirCapa("detail-modal");
     syncModalBody();
@@ -4142,6 +4283,8 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     const box = qs("#admin-clientes-list");
     const msg = qs("#admin-clientes-msg");
     const q = (qs("#adm-c-q")?.value || "").trim();
+    // Contexto de cliente recordado: si hay uno guardado, buscarlo en la lista automáticamente
+    const ctxId = state.clienteSeleccionado ? state.clienteSeleccionado.idCliente : null;
     if (box && !opts.silent) box.innerHTML = '<span class="muted small">Cargando...</span>';
     try {
       const res = await API.adminListClientes({ pin: state.session.pin, q });
@@ -4752,10 +4895,13 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       const porCli = new Map();
       for (const d of deudas) {
         const k = String(d.idCliente || "");
-        if (!porCli.has(k)) porCli.set(k, { idCliente: k, nombre: d.clienteNombre || k, direccion: d.direccion || "", zona: d.zona || "", telefono: d.telefono || "", vendedor: "", deudas: [], saldo: 0, vencido: 0, proxVence: "" });
+        if (!porCli.has(k)) porCli.set(k, { idCliente: k, nombre: d.clienteNombre || k, direccion: d.direccion || "", zona: d.zona || "", telefono: d.telefono || "", vendedor: "", deudas: [], nRuta: 0, saldo: 0, saldoPreventa: 0, nPreventa: 0, vencido: 0, proxVence: "" });
         const g = porCli.get(k);
         g.deudas.push(d);
+        if (d.idDeuda) g.nRuta++;
         g.saldo = roundMoney(g.saldo + num(d.saldoPendiente));
+        g.saldoPreventa = roundMoney(num(d.saldoPreventa));
+        g.nPreventa = Number(d.nPreventa || 0);
         if (!g.vendedor && d.vendedorNombre) g.vendedor = d.vendedorNombre;
         if (!g.direccion && d.direccion) g.direccion = d.direccion;
         if (!g.zona && d.zona) g.zona = d.zona;
@@ -4771,9 +4917,10 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
           <div class="item-head">
             <div><div class="item-name">${esc(g.nombre)} <span class="muted small">›</span></div>
               <div class="item-addr">${esc(g.direccion || g.zona || "-")}${g.vendedor ? ` · Vendedor: ${esc(g.vendedor)}` : ""}</div>
-              <div class="item-addr">ID: ${esc(g.idCliente)} · <strong>${g.deudas.length} deuda(s)</strong>${g.proxVence ? ` · vence ${esc(fmtFechaCorta(g.proxVence))}` : ""}${g.vencido > 0 ? ` · <strong class="text-danger">Vencido ${money(g.vencido)}</strong>` : ""}</div>
+              <div class="item-addr">ID: ${esc(g.idCliente)}${g.nRuta ? ` · <strong>${g.nRuta} deuda(s) de ruta</strong>${g.proxVence ? ` · vence ${esc(fmtFechaCorta(g.proxVence))}` : ""}${g.vencido > 0 ? ` · <strong class="text-danger">Vencido ${money(g.vencido)}</strong>` : ""}` : ""}</div>
+              ${g.saldoPreventa > 0 ? `<div class="item-addr"><strong>PRE VENTA:</strong> ${money(g.saldoPreventa)} · ${g.nPreventa} cuota(s) pendiente(s)</div>` : ""}
             </div>
-            <span class="badge st-CREDITO" title="Deuda total del cliente">${money(g.saldo)}</span>
+            <span class="badge st-CREDITO" title="Deuda total del cliente (ruta + PRE VENTA)">${money(roundMoney(g.saldo + g.saldoPreventa))}</span>
           </div>
           <div class="item-actions">
             <button class="btn btn-light" data-cuenta="${esc(g.idCliente)}">Ver deudas</button>
@@ -4789,7 +4936,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
         const idCliente = btn.getAttribute("data-admin-cobrar-deuda");
         const clienteDeudas = deudas.filter(x => String(x.idCliente) === String(idCliente));
         const d = clienteDeudas[0]; if (!d) return;
-        state.deudores = [{ idCliente: d.idCliente, clienteNombre: d.clienteNombre || d.idCliente, direccion: d.direccion || d.zona || "", vendedor: d.vendedorNombre || "", saldoTotal: clienteDeudas.reduce((a,x)=>a+num(x.saldoPendiente),0), deudas: clienteDeudas.map(x=>({ idDeuda:x.idDeuda, fechaOrigen:x.fechaOrigen, fechaVencimiento:x.fechaVencimiento, saldoPendiente:x.saldoPendiente, montoOriginal:x.montoOriginal, idRutaOrigen:x.idRutaOrigen, vendedorNombre:x.vendedorNombre||'' })) }];
+        state.deudores = [{ idCliente: d.idCliente, clienteNombre: d.clienteNombre || d.idCliente, direccion: d.direccion || d.zona || "", vendedor: d.vendedorNombre || "", saldoTotal: clienteDeudas.reduce((a,x)=>a+num(x.saldoPendiente),0), saldoPreventa: clienteDeudas[0]?.saldoPreventa || 0, deudas: clienteDeudas.filter(x=>x.idDeuda).map(x=>({ idDeuda:x.idDeuda, fechaOrigen:x.fechaOrigen, fechaVencimiento:x.fechaVencimiento, saldoPendiente:x.saldoPendiente, montoOriginal:x.montoOriginal, idRutaOrigen:x.idRutaOrigen, vendedorNombre:x.vendedorNombre||'' })) }];
         await openDeudor(idCliente, "admin");
       }));
       aplicarFiltroListas("#adm-deudas-q", "#admin-deudas");
@@ -4885,7 +5032,7 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   }
   function resetOpcionesPago() {
     const cred = qs('#p-metodos-chips [data-metodo="credito"]'); if (cred) cred.classList.remove('active');
-    const w = qs('#ajuste-wrap'); if (w) w.classList.add('hidden');
+    const w = qs('#ajuste-wrap'); if (w) { w.classList.add('hidden'); delete w.dataset.guardado; }
     ['adj-tipo', 'adj-monto', 'adj-motivo'].forEach(id => { const el = qs('#' + id); if (el) el.value = ''; });
     const btnAj = qs('#btn-ajuste-toggle'); if (btnAj) btnAj.textContent = '+ Descuento / corrección de precio';
     const pvB = qs('#p-vuelto-block'); if (pvB) pvB.classList.add('hidden');
@@ -5193,12 +5340,14 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     w.document.open(); w.document.write(html); w.document.close(); w.focus();
   }
 
-  async function loadPreventas(opts = {}) {
+async function loadPreventas(opts = {}) {
     if (!pvPuedeEntrar()) return;
     _pvClientesCache = null;
+    // Usar cliente recordado si está disponible (para no volver a seleccionar al navegar entre secciones)
+    const clienteCtx = state.clienteSeleccionado || opts.idCliente || null;
     const box = qs("#pv-lista"); if (box && !opts.silent) box.innerHTML = '<span class="muted small">Cargando preventas...</span>';
     try {
-      const res = await API.preventasListar({ pin: state.session.pin });
+      const res = await API.preventasListar({ pin: state.session.pin, idCliente: clienteCtx });
       if (!res || !res.ok) throw new Error(res?.error || "No se pudieron cargar las preventas.");
       state.pv.lista = res.preventas || [];
       state.pv.total = Number(res.totalPreventas || (res.preventas || []).length);
@@ -5206,6 +5355,10 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       qs("#btn-pv-nueva")?.classList.toggle("hidden", !res.maestro);
       renderPreventasLista();
       pvMsg("", "msg");
+      // Si hay contexto de cliente, actualizar el estado recordado
+      if (clienteCtx && state.clienteSeleccionado?.idCliente !== String(clienteCtx)) {
+        state.clienteSeleccionado = { idCliente: String(clienteCtx), nombre: null };
+      }
     } catch (e) { pvMsg(e.message || String(e), "msg err"); if (box) box.innerHTML = ""; }
   }
 
@@ -6396,6 +6549,10 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     ]);
   }
 
+  // Descarga de paquetes del sistema (completo y en blanco para venta): se hace desde
+  // Respaldos > Zona del admin maestro (botones btn-maestro-sistema / btn-maestro-venta).
+  // El servidor arma el paquete en el momento copiando los archivos vivos, asi siempre va actualizado.
+  
   // ----- CONFIGURACION, PERMISOS Y AUDITORIA -----
   async function pvRenderConfiguracion() {
     const box = qs("#pv-sec-configuracion"); const d = state.pv.detalle; if (!box || !d) return;
@@ -6468,8 +6625,19 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
           </div>
           <h4 style="margin:12px 0 8px">Deudas y abonos (cronológico)</h4>
           ${evRows}
+          <div id="cuenta-pv-block" class="mt"></div>
           <h4 style="margin:16px 0 8px">Todos los movimientos del cliente (últimos 30)</h4>
           ${movRows || `<div class="muted">Sin movimientos.</div>`}`;
+        // Control completo en el mismo detalle: cuotas PRE VENTAS pendientes del cliente
+        cargarDeudasVigentesCliente(idCliente).then(dv => {
+          const bloque = qs("#cuenta-pv-block"); if (!bloque) return;
+          const prevs = dv?.preventas || [];
+          if (!prevs.length) { bloque.innerHTML = ""; return; }
+          bloque.innerHTML = `<div class="card" style="margin:0"><h3 style="margin-bottom:6px">Deudas PRE VENTAS</h3>` + prevs.map(p => `
+            <div class="muted small" style="margin:6px 0 2px"><strong>${esc(p.codigo || "PRE VENTAS")}</strong> · ${esc(p.nombre || "")} · ${money(p.total)}</div>
+            ${p.cuotas.map(c => `<div class="item" style="margin:0 0 6px"><div class="item-head"><div><div class="item-name">Cuota #${esc(c.numCuota)}${c.vencida ? ' <span class="badge st-RECHAZADO">VENCIDA</span>' : ''}</div><div class="item-addr">Vence: ${esc(fmtFechaCorta(c.fechaVencimiento) || "-")} · Programado: ${money(c.montoProgramado)} · Abonado: ${money(c.pagado)}</div></div><span class="badge st-CREDITO">Saldo ${money(c.saldo)}</span></div></div>`).join("")}`).join("")
+            + `<div class="mt"><strong>Total PRE VENTAS pendiente: ${money(dv.totalPreventa)}</strong></div></div>`;
+        }).catch(() => { const bloque = qs("#cuenta-pv-block"); if (bloque) bloque.innerHTML = ""; });
       }
       qsa("[data-del-deuda-cuenta]", body).forEach(b => b.addEventListener("click", async () => {
         const idDeuda = b.getAttribute("data-del-deuda-cuenta");
@@ -7333,6 +7501,17 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       } catch (e) { if (msg) { msg.textContent = e.message || String(e); msg.className = "msg err"; } }
       finally { showLoading(false); }
     });
+    qs("#btn-maestro-venta")?.addEventListener("click", async () => {
+      const msg = qs("#admin-backup-msg");
+      try {
+        if (msg) { msg.textContent = "Armando el sistema en blanco para venta (código sin datos, sin credenciales)..."; msg.className = "msg muted"; }
+        showLoading(true);
+        await API.adminSistemaVenta({});
+        if (msg) { msg.textContent = "Plantilla para venta descargada. Incluye guía de instalación paso a paso (LEEME-VENTA.txt)."; msg.className = "msg ok"; }
+        toast("Plantilla para venta descargada.");
+      } catch (e) { if (msg) { msg.textContent = e.message || String(e); msg.className = "msg err"; } }
+      finally { showLoading(false); }
+    });
     qs("#btn-maestro-reset")?.addEventListener("click", async () => {
       if (!confirm("REINICIAR EL SISTEMA: se borrarán TODOS los registros (usuarios excepto tu cuenta maestra, clientes, rutas, pedidos, deudas, movimientos, sesiones y autoventa). Antes se creará un respaldo previo en el servidor. ¿Continuar?")) return;
       const pin = await openPinConfirm({ title: "Reiniciar sistema", text: "Esto dejará el sistema LIMPIO, como el primer día, conservando únicamente tu cuenta de admin maestro.\n\nSe creará automáticamente un respaldo previo en el servidor antes de borrar. Esta acción no se puede deshacer.\n\nIngresa tu contraseña para continuar.", okLabel: "Sí, reiniciar todo" });
@@ -7477,10 +7656,20 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
       const abrir = w.classList.contains("hidden");
       w.classList.toggle("hidden", !abrir);
       const b = qs("#btn-ajuste-toggle"); if (b) b.textContent = abrir ? "− Descuento / corrección de precio" : "+ Descuento / corrección de precio";
-      if (!abrir) { ["adj-tipo", "adj-monto", "adj-motivo"].forEach(id => { const el = qs("#" + id); if (el) el.value = ""; }); updateCalcs(); }
+      if (!abrir) {
+        // Al cerrar: si el ajuste venia guardado se RESTAURA (nunca se borra por cerrar el bloque);
+        // si fue digitado en esta sesion, se limpia.
+        let restaurado = false;
+        try {
+          const g = w.dataset.guardado ? JSON.parse(w.dataset.guardado) : null;
+          if (g) { const tEl = qs("#adj-tipo"); if (tEl) tEl.value = g.tipo || ""; const mEl = qs("#adj-monto"); if (mEl) mEl.value = g.monto || ""; const moEl = qs("#adj-motivo"); if (moEl) moEl.value = g.motivo || ""; restaurado = true; }
+        } catch (e) {}
+        if (!restaurado) ["adj-tipo", "adj-monto", "adj-motivo"].forEach(id => { const el = qs("#" + id); if (el) el.value = ""; });
+        updateCalcs();
+      }
     });
     // Destino del abono (pedidos / PRE VENTAS): al cambiarlo se redistribuye el monto ingresado
-    qs("#cd-destino-abono")?.addEventListener("change", () => { qsa(".cd-monto, .cdpv-monto").forEach(x => { x.dataset.manual = ""; x.value = ""; }); updateCalcs(); });
+    qs("#cd-destino-abono")?.addEventListener("change", () => { updateCalcs(); });
     qs("#cd-incluir-otras")?.addEventListener("change", (ev) => {
       const on = !!ev.target.checked;
       qsa(".cobro-otras").forEach(box => box.classList.toggle("hidden", !on));

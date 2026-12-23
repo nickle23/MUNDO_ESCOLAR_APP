@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#354a5f" />
+  <meta name="theme-color" content="#0f766e" />
   <title>Mundo Escolar - Rutas</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icons/icon-192.png" />
@@ -213,7 +213,7 @@
         <div class="card">
           <div class="detail-head" style="margin-bottom:0">
             <div style="flex:1;min-width:240px">
-              <h3 style="margin:0">Gestión de rutas</h3>
+              <h3 style="margin:0">Gestión de rutas <span class="perm-badge" id="rutas-perm-badge">—</span></h3>
               <p class="muted small" style="margin:4px 0 0">Crea una ruta nueva o abre el detalle para editar pedidos, ordenar e imprimir.</p>
             </div>
             <div class="item-actions" style="margin-top:0">
@@ -274,7 +274,7 @@
 
       <div id="admin-sec-deudas" class="admin-section hidden">
         <div class="card">
-          <div class="detail-head"><div><h3 style="margin:0">Deudas pendientes</h3><p class="muted small" style="margin:4px 0 0">Cliente, vendedor, dirección y saldo pendiente.</p></div><div class="item-actions" style="margin-top:0"><button class="btn btn-primary" id="btn-admin-deuda-manual" type="button">+ Registrar deuda anterior</button><button class="btn btn-light" id="btn-print-deudores" type="button">Imprimir deudores</button></div></div>
+          <div class="detail-head"><div><h3 style="margin:0">Deudas pendientes <span class="perm-badge" id="deuda-perm-badge">—</span></h3><p class="muted small" style="margin:4px 0 0">Cliente, vendedor, dirección y saldo pendiente.</p></div><div class="item-actions" style="margin-top:0"><button class="btn btn-primary" id="btn-admin-deuda-manual" type="button">+ Registrar deuda anterior</button><button class="btn btn-light" id="btn-print-deudores" type="button">Imprimir deudores</button></div></div>
           <input id="adm-deudas-q" type="search" placeholder="Buscar deudor por cliente, ID, vendedor o zona…" />
           <div id="admin-deudas" class="list mt"></div>
         </div>
@@ -831,6 +831,7 @@
                         <option value="PEDIDOS">Deuda Ruta</option>
                         <option value="PREVENTA">Deuda Pre Venta</option>
                       </select>
+                      <p class="muted tiny" style="margin:2px 0 0; font-size:0.75em">Modo automático si no marcas casillas. Los montos escritos a mano siempre se respetan.</p>
                     </div>
                     <div style="display:flex;align-items:flex-end">
                       <label class="check check-field"><input type="checkbox" id="cd-incluir-otras" /> <span>Incluir otras deudas/cuotas del cliente</span></label>
@@ -846,7 +847,7 @@
                   <div class="mt">
                     <label for="cd-sindeuda-monto">Cobrar monto <strong>sin deuda registrada</strong> (S/)</label>
                     <input id="cd-sindeuda-monto" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0.00" />
-                    <p class="muted small" style="margin-top:4px">Si el cliente paga algo que no figura como deuda, ingrésalo aquí: se registra y se cobra en el acto, con su movimiento en su historial.</p>
+                    <p class="muted tiny" style="margin:2px 0 0; font-size:0.75em">Si el cliente paga S/ 20 en efectivo pero solo tiene deudas de S/ 10, se cobrarán S/ 10 a deudas y S/ 10 sin deuda (cambio devuelto).</p>
                   </div>
                   <div class="cobro-paso mt"><span class="cobro-paso-n">3</span> Totales</div>
                   <div class="calc">
@@ -1016,9 +1017,10 @@
         <div id="admin-backup-msg" class="msg"></div>
         <div id="maestro-zone" class="hidden" style="border:1px solid var(--border-strong);border-radius:var(--radius);padding:12px;margin-top:14px">
           <h4 style="margin:0 0 6px">Zona del admin maestro</h4>
-          <p class="muted small" style="margin:0 0 10px">Solo visible para tu cuenta maestra. El paquete completo comprimido (código + datos + configuración + guía de restauración) es para guardarlo en tu USB o disco externo ante una emergencia. Reiniciar deja el sistema limpio conservando únicamente tu cuenta maestra, y guarda antes un respaldo previo en el servidor.</p>
+          <p class="muted small" style="margin:0 0 10px">Solo visible para tu cuenta maestra. <strong>Sistema completo</strong>: código vivo + datos + configuración + guía, para republicar en tu VPS y cargar el último respaldo (guárdalo en tu USB ante una emergencia). <strong>Sistema para venta</strong>: el mismo código en blanco, sin tus datos ni credenciales, con base vacía y guía de instalación para el comprador. Ambos paquetes se arman en el momento de descargar, así que siempre llevan la última versión. Reiniciar deja el sistema limpio conservando únicamente tu cuenta maestra, y guarda antes un respaldo previo en el servidor.</p>
           <div class="item-actions" style="margin:0">
             <button id="btn-maestro-sistema" class="btn btn-primary" type="button">Descargar sistema completo (.tar.gz)</button>
+            <button id="btn-maestro-venta" class="btn btn-light" type="button">Descargar sistema en blanco para venta (.tar.gz)</button>
             <button id="btn-maestro-reset" class="btn btn-danger" type="button">Reiniciar sistema (borrar todo)</button>
           </div>
         </div>

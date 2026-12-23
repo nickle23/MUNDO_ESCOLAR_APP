@@ -192,6 +192,7 @@
     deudasVigentesCliente: (params) => request("deudasVigentesCliente", params),
     preventaCreditoEliminar: (data) => request("preventaCreditoEliminar", data),
     adminSistemaCompleto: (data) => descargarArchivo("adminSistemaCompleto", data),
+    adminSistemaVenta: (data) => descargarArchivo("adminSistemaVenta", data),
     adminListClientes: (params) => request("adminListClientes", params),
     adminSaveCliente: (data) => request("adminSaveCliente", data),
     adminDeleteCliente: (data) => request("adminDeleteCliente", data),

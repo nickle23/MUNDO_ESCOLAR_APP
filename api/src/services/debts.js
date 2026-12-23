@@ -43,6 +43,37 @@ export async function clienteEsDelRepartidor(pool, user, idCliente) {
   return r.recordset.length > 0;
 }
 
+// Acceso de lectura a una preventa para un ADMIN que cobra desde Deudores/ruta: misma regla que el
+// modulo PRE VENTAS (maestro siempre; sin el modulo no; sin fila por preventa si con modulo; fila con Ver=0 no).
+// El repartidor no pasa por aqui: su acceso es tener al cliente en sus rutas (ya verificado en cada accion).
+async function adminPuedeVerPreventaCobro(pool, user, idPreventa) {
+  if (!user || String(user.rol || '').toUpperCase() !== 'ADMIN') return false;
+  const row = (await pool.request().input('id', sql.NVarChar(50), String(user.id || '')).query('SELECT TOP 1 ES_ADMIN_MAESTRO, PUEDE_VER_PREVENTAS FROM dbo.USUARIOS WHERE ID_USUARIO=@id')).recordset[0];
+  if (!row) return false;
+  if (Number(row.ES_ADMIN_MAESTRO || 0) === 1) return true;
+  if (Number(row.PUEDE_VER_PREVENTAS || 0) !== 1) return false;
+  const pe = await pool.request().input('pv', sql.NVarChar(50), idPreventa).input('u', sql.NVarChar(50), String(user.id))
+    .query('SELECT TOP 1 PUEDE_VER FROM dbo.PERMISOS_PREVENTA WHERE ID_PREVENTA=@pv AND ID_USUARIO=@u');
+  if (!pe.recordset[0]) return true;
+  return Number(pe.recordset[0].PUEDE_VER || 0) === 1;
+}
+
+// El repartidor tiene un cobro asignado y abierto de este cliente (para la excepcion momentanea a "ver deudas")
+export async function clienteTieneCobroAsignadoAbierto(pool, user, idCliente) {
+  if (!idCliente || !user) return false;
+  try {
+    const rc = await pool.request()
+      .input('cli', sql.NVarChar(50), idCliente)
+      .input('u', sql.NVarChar(50), String(user.id || ''))
+      .input('cond', sql.NVarChar(150), user.conductorHoja || user.nombre || '')
+      .query(`SELECT TOP 1 1 AS ok FROM dbo.ENTREGAS e INNER JOIN dbo.INDICE_RUTAS r ON r.ID_RUTA=e.ID_RUTA
+              WHERE e.ID_CLIENTE=@cli AND ISNULL(e.ES_SOLO_COBRO,0)=1 AND UPPER(ISNULL(r.ESTADO,'')) NOT IN ('FINALIZADA','CERRADA','ANULADA')
+                AND ((r.ID_USUARIO IS NOT NULL AND LTRIM(RTRIM(r.ID_USUARIO)) <> '' AND r.ID_USUARIO=@u)
+                  OR ((r.ID_USUARIO IS NULL OR LTRIM(RTRIM(r.ID_USUARIO))='') AND UPPER(LTRIM(RTRIM(r.CONDUCTOR)))=UPPER(LTRIM(RTRIM(@cond)))))`);
+    return !!rc.recordset[0];
+  } catch (e) { return false; }
+}
+
 export async function getDebtsForClients(pool, ids) {
   const result = {};
   ids.forEach(id => { result[id] = { saldoTotal: 0, items: [] }; });
@@ -93,12 +124,8 @@ export async function getClientDebts(params) {
   if (user.puedeVerDeudas === false) {
     let asignadoACobro = false;
     if (idCliente && String(user.rol || '').toUpperCase() !== 'ADMIN') {
-      try {
-        const rc = await pool.request().input('cli', sql.NVarChar(50), idCliente).input('u', sql.NVarChar(50), String(user.id || ''))
-          // Momentaneo: solo mientras la ruta del cobro siga ABIERTA (al finalizarla/cerrarla se acaba el acceso)
-          .query("SELECT TOP 1 1 AS ok FROM dbo.ENTREGAS e INNER JOIN dbo.INDICE_RUTAS r ON r.ID_RUTA=e.ID_RUTA WHERE e.ID_CLIENTE=@cli AND ISNULL(e.ES_SOLO_COBRO,0)=1 AND r.ID_USUARIO=@u AND UPPER(ISNULL(r.ESTADO,'')) NOT IN ('FINALIZADA','CERRADA','ANULADA')");
-        asignadoACobro = !!rc.recordset[0];
-      } catch (e) { asignadoACobro = false; }
+      // Momentaneo: solo mientras la ruta del cobro siga ABIERTA (al finalizarla/cerrarla se acaba el acceso)
+      asignadoACobro = await clienteTieneCobroAsignadoAbierto(pool, user, idCliente);
     }
     if (!asignadoACobro) return { ok: true, idCliente, saldoTotal: 0, deudas: [], sinPermiso: true };
   }
@@ -156,6 +183,52 @@ export async function listDeudores(params) {
       saldoTotal: round2(d.saldoTotal), deudas: d.items
     };
   }).filter(x => x.saldoTotal > 0.009);
+  // Control completo tambien aqui: el saldo PRE VENTAS se suma por cliente y un cliente que SOLO
+  // debe cuotas PRE VENTAS (sin deuda de ruta) tambien aparece en Deudores.
+  try {
+    const esAdminL = String(user.rol || '').toUpperCase() === 'ADMIN';
+    const reqPv = pool.request();
+    let filtroPv = '';
+    let pvOk = true;
+    if (esAdminL) {
+      const urow = (await pool.request().input('id', sql.NVarChar(50), String(user.id || '')).query('SELECT TOP 1 ES_ADMIN_MAESTRO, PUEDE_VER_PREVENTAS FROM dbo.USUARIOS WHERE ID_USUARIO=@id')).recordset[0];
+      const maestroL = urow && Number(urow.ES_ADMIN_MAESTRO || 0) === 1;
+      if (!maestroL && (!urow || Number(urow.PUEDE_VER_PREVENTAS || 0) !== 1)) pvOk = false;
+      else if (!maestroL) { reqPv.input('uPv', sql.NVarChar(50), String(user.id)); filtroPv = "AND NOT EXISTS (SELECT 1 FROM dbo.PERMISOS_PREVENTA pe WHERE pe.ID_PREVENTA=pv.ID_PREVENTA AND pe.ID_USUARIO=@uPv AND ISNULL(pe.PUEDE_VER,0)=0)"; }
+    } else {
+      reqPv.input('idUsuarioPv', sql.NVarChar(50), user.id).input('conductorPv', sql.NVarChar(150), user.conductorHoja || user.nombre || '');
+      filtroPv = `AND EXISTS (SELECT 1 FROM dbo.ENTREGAS e3 JOIN dbo.INDICE_RUTAS r3 ON r3.ID_RUTA=e3.ID_RUTA WHERE e3.ID_CLIENTE=c.ID_CLIENTE AND ((r3.ID_USUARIO IS NOT NULL AND LTRIM(RTRIM(r3.ID_USUARIO)) <> '' AND r3.ID_USUARIO=@idUsuarioPv) OR ((r3.ID_USUARIO IS NULL OR LTRIM(RTRIM(r3.ID_USUARIO))='') AND UPPER(LTRIM(RTRIM(r3.CONDUCTOR)))=UPPER(LTRIM(RTRIM(@conductorPv))))))`;
+    }
+    if (pvOk) {
+      const rp = await reqPv.query(`
+        SELECT c.ID_CLIENTE,
+               SUM(CASE WHEN c.MONTO_PROGRAMADO - ISNULL(pp.PAG,0) > 0.009 THEN c.MONTO_PROGRAMADO - ISNULL(pp.PAG,0) ELSE 0 END) AS SALDO_PV,
+               COUNT(CASE WHEN c.MONTO_PROGRAMADO - ISNULL(pp.PAG,0) > 0.009 THEN 1 END) AS N_PV
+        FROM dbo.CRONOGRAMA_PREVENTA c
+        INNER JOIN dbo.PREVENTAS pv ON pv.ID_PREVENTA=c.ID_PREVENTA AND UPPER(ISNULL(pv.ESTADO,'')) NOT IN ('FINALIZADA','CERRADA')
+        INNER JOIN dbo.PREVENTA_CLIENTES pc ON pc.ID_PREVENTA=c.ID_PREVENTA AND pc.ID_PVC=c.ID_PVC AND pc.ACTIVO=1
+        LEFT JOIN (SELECT ID_CUOTA, SUM(CASE WHEN ESTADO='ACTIVO' THEN IMPORTE ELSE 0 END) AS PAG FROM dbo.PAGOS_PREVENTA GROUP BY ID_CUOTA) pp ON pp.ID_CUOTA=c.ID_CUOTA
+        WHERE 1=1 ${filtroPv}
+        GROUP BY c.ID_CLIENTE
+        HAVING SUM(CASE WHEN c.MONTO_PROGRAMADO - ISNULL(pp.PAG,0) > 0.009 THEN c.MONTO_PROGRAMADO - ISNULL(pp.PAG,0) ELSE 0 END) > 0.009`);
+      const pvMapL = {};
+      for (const x of rp.recordset) pvMapL[String(x.ID_CLIENTE)] = { saldo: round2(toNum(x.SALDO_PV)), n: Number(x.N_PV || 0) };
+      const enLista = new Set(list.map(x => String(x.idCliente)));
+      for (const x of list) { const pv = pvMapL[String(x.idCliente)]; x.saldoPreventa = pv?.saldo || 0; x.nPreventa = pv?.n || 0; }
+      const soloPvIds = Object.keys(pvMapL).filter(id => id && !enLista.has(id));
+      if (soloPvIds.length) {
+        const reqC = pool.request();
+        soloPvIds.forEach((id, i) => reqC.input('p' + i, sql.NVarChar(50), id));
+        const cr2 = await reqC.query(`SELECT ID_CLIENTE,NOMBRE,DIRECCION,ZONA,TELEFONO FROM dbo.CLIENTES WHERE ID_CLIENTE IN (${soloPvIds.map((_, i) => '@p' + i).join(',')})`);
+        const cmap2 = {}; cr2.recordset.forEach(c => { cmap2[String(c.ID_CLIENTE)] = c; });
+        for (const idPv2 of soloPvIds) {
+          const c2 = cmap2[idPv2] || {};
+          list.push({ idCliente: idPv2, clienteNombre: c2.NOMBRE || idPv2, direccion: c2.DIRECCION || '', zona: c2.ZONA || '', telefono: c2.TELEFONO || '', vendedorNombre: '', saldoTotal: 0, saldoPreventa: pvMapL[idPv2].saldo, nPreventa: pvMapL[idPv2].n, deudas: [] });
+        }
+      }
+      list.sort((a, b) => round2(num(b.saldoTotal) + num(b.saldoPreventa)) - round2(num(a.saldoTotal) + num(a.saldoPreventa)));
+    }
+  } catch (e) { console.warn('[deudores] saldo PRE VENTAS no disponible:', e.message); }
   return { ok: true, puedeCobrarDeudas: !!user.puedeCobrarDeudas || !!user.esAdminMaestro, deudores: list };
 }
 
@@ -229,6 +302,9 @@ export async function clienteEstadoCuenta(params) {
   }
   for (const m of movimientos) {
     if (String(m.tipo || '').toUpperCase() !== 'COBRO_DEUDA') continue;
+    // Los abonos a cuotas PRE VENTAS (PV|...) NO son abonos de la deuda de ruta: quedan en el
+    // listado de movimientos y en su bloque PRE VENTAS, pero no descuentan del saldo corrido de ruta.
+    if (String(m.idDeuda || '').startsWith('PV|')) continue;
     eventos.push({ tipo: 'ABONO', fechaHora: m.fechaHora, idDeuda: m.idDeuda, idRuta: m.idRuta, idEntrega: m.idEntrega, monto: -round2(toNum(m.montoAplicado)), efectivo: m.efectivo, yape: m.yape, transferencia: m.transferencia, usuario: m.usuario || 'Sistema', observacion: m.observacion || '', vencimiento: '' });
   }
   eventos.sort((a, b) => (a.fechaHora < b.fechaHora ? -1 : a.fechaHora > b.fechaHora ? 1 : (a.tipo === b.tipo ? 0 : a.tipo === 'DEUDA' ? -1 : 1)));
@@ -315,13 +391,26 @@ export async function clienteEstadoCuentaCSV(params) {
 export async function cobrarDeudas(payload) {
   const user = await requireAuth(payload);
   if (!user.puedeCobrarDeudas && !user.esAdminMaestro) {
+    // El permiso temporal SOLO habilita a cobrar en esa ruta: debe ser la ruta asignada al usuario,
+    // de hoy, no finalizada, con el cliente presente en ella y con cobros temporales activos.
     let tempOk = false;
     const idRutaCobro = String(payload.idRuta || '').trim();
-    if (idRutaCobro) {
+    const idClienteCobro = String(payload.idCliente || '').trim();
+    if (idRutaCobro && idClienteCobro) {
       try {
         const pool0 = await getPool();
-        const rr0 = await pool0.request().input('idRuta', sql.NVarChar(100), idRutaCobro).query('SELECT TOP 1 COBROS_TEMPORALES_ACTIVOS AS F FROM dbo.INDICE_RUTAS WHERE ID_RUTA=@idRuta');
-        tempOk = Number(rr0.recordset[0]?.F || 0) === 1;
+        const rr0 = await pool0.request()
+          .input('idRuta', sql.NVarChar(100), idRutaCobro)
+          .input('idCliente', sql.NVarChar(50), idClienteCobro)
+          .input('idUsuario', sql.NVarChar(50), String(user.id || ''))
+          .input('conductor', sql.NVarChar(150), user.conductorHoja || user.nombre || '')
+          .input('hoy', sql.Date, todayISO())
+          .query(`SELECT TOP 1 1 AS ok FROM dbo.INDICE_RUTAS r INNER JOIN dbo.ENTREGAS e ON e.ID_RUTA=r.ID_RUTA
+                  WHERE r.ID_RUTA=@idRuta AND e.ID_CLIENTE=@idCliente AND ISNULL(r.COBROS_TEMPORALES_ACTIVOS,0)=1
+                    AND CAST(r.FECHA AS DATE)=@hoy AND UPPER(ISNULL(r.ESTADO,'')) NOT IN ('FINALIZADA','CERRADA','ANULADA')
+                    AND ((r.ID_USUARIO IS NOT NULL AND LTRIM(RTRIM(r.ID_USUARIO)) <> '' AND r.ID_USUARIO=@idUsuario)
+                      OR ((r.ID_USUARIO IS NULL OR LTRIM(RTRIM(r.ID_USUARIO))='') AND UPPER(LTRIM(RTRIM(r.CONDUCTOR)))=UPPER(LTRIM(RTRIM(@conductor)))))`);
+        tempOk = !!rr0.recordset[0];
       } catch (e) {}
     }
     if (!tempOk) throw new Error('No tienes autorización para cobrar deudas. Solicita autorización al administrador.');
@@ -329,6 +418,9 @@ export async function cobrarDeudas(payload) {
   const idCliente = String(payload.idCliente || '').trim();
   const clienteNombre = String(payload.clienteNombre || '').trim();
   const cobros = Array.isArray(payload.cobroDeudas) ? payload.cobroDeudas : [];
+  for (const c of cobros) {
+    if (!String(c?.idDeuda || '').trim() || !(round2(toNum(c?.monto)) > 0)) throw new Error('Cada deuda a abonar debe indicar la deuda y un monto mayor que cero.');
+  }
   const met = payload.cobroDeudasMetodos || {};
   const cobroEf = round2(toNum(met.efectivo)), cobroYa = round2(toNum(met.yape)), cobroTr = round2(toNum(met.transferencia));
   const totalMet = round2(cobroEf + cobroYa + cobroTr);
@@ -352,6 +444,13 @@ export async function cobrarDeudas(payload) {
   const metPv = { efectivo: round2(cobroEf - metDeudas.efectivo), yape: round2(cobroYa - metDeudas.yape), transferencia: round2(cobroTr - metDeudas.transferencia) };
 
   const pool = await getPool();
+  // Un ADMIN sin acceso a una preventa (sin modulo o con Ver desmarcado) no puede cobrar sus cuotas
+  // ni siquiera por esta via: el acceso se verifica antes de abrir la transaccion.
+  if (pvPagos.length && String(user.rol || '').toUpperCase() === 'ADMIN') {
+    for (const idPv of [...new Set(pvPagos.map(p => p.idPreventa))]) {
+      if (!(await adminPuedeVerPreventaCobro(pool, user, idPv))) throw new Error('No tienes acceso a una de las preventas indicadas. El admin maestro debe autorizarla en PRE VENTAS.');
+    }
+  }
   if (String(user.rol || '').toUpperCase() !== 'ADMIN' && !(await clienteEsDelRepartidor(pool, user, idCliente))) {
     throw new Error('Este cliente no está asignado a tus rutas.');
   }
@@ -372,7 +471,7 @@ export async function cobrarDeudas(payload) {
     for (const p of pvPagos) {
       const cr = await new sql.Request(tx).input('idCuota', sql.NVarChar(50), p.idCuota).input('idPv', sql.NVarChar(50), p.idPreventa).input('idCli', sql.NVarChar(50), idCliente)
         .query(`SELECT TOP 1 c.NUM_CUOTA, c.MONTO_PROGRAMADO, pv.CODIGO, pv.ESTADO, ISNULL((SELECT SUM(x.IMPORTE) FROM dbo.PAGOS_PREVENTA x WHERE x.ID_CUOTA=c.ID_CUOTA AND x.ESTADO='ACTIVO'),0) AS PAGADO
-                FROM dbo.CRONOGRAMA_PREVENTA c INNER JOIN dbo.PREVENTAS pv ON pv.ID_PREVENTA=c.ID_PREVENTA
+                FROM dbo.CRONOGRAMA_PREVENTA c WITH (UPDLOCK, ROWLOCK) INNER JOIN dbo.PREVENTAS pv ON pv.ID_PREVENTA=c.ID_PREVENTA
                 WHERE c.ID_CUOTA=@idCuota AND c.ID_PREVENTA=@idPv AND c.ID_CLIENTE=@idCli`);
       const crow = cr.recordset[0];
       if (!crow) throw new Error('Una cuota PRE VENTAS indicada no existe o no pertenece a este cliente.');
@@ -423,18 +522,27 @@ function splitAmount(amount, metodos, metTotal, isLast, assigned) {
 
 export async function aplicarAbonosDeudaTx(tx, idCliente, clienteNombre, cobros, metodos, ctx) {
   const map = new Map();
-  for (const c of cobros) if (c?.idDeuda) map.set(String(c.idDeuda).trim(), round2(toNum(c.monto)));
+  for (const c of cobros) {
+    if (!c?.idDeuda) continue;
+    const montoC = round2(toNum(c.monto));
+    if (!(montoC > 0)) throw new Error('Cada abono debe ser mayor que cero.');
+    const idC = String(c.idDeuda).trim();
+    // Si una misma deuda viene repetida, sus montos se SUMAN (antes el ultimo pisaba al primero
+    // y el total cobrado no calzaba con metodos ni con el saldo aplicado).
+    map.set(idC, round2((map.get(idC) || 0) + montoC));
+  }
   const ids = [...map.keys()];
   if (!ids.length) return [];
   const req = new sql.Request(tx);
   ids.forEach((id,i)=>req.input(`d${i}`, sql.NVarChar(100), id));
   req.input('idCliente', sql.NVarChar(50), idCliente);
-  const q = await req.query(`SELECT ID_DEUDA, ID_CLIENTE, SALDO_PENDIENTE, ESTADO FROM dbo.DEUDAS WHERE ID_CLIENTE=@idCliente AND ID_DEUDA IN (${ids.map((_,i)=>`@d${i}`).join(',')})`);
+  const q = await req.query(`SELECT d.ID_DEUDA, d.ID_CLIENTE, d.SALDO_PENDIENTE, d.ESTADO FROM dbo.DEUDAS d WITH (UPDLOCK, ROWLOCK) WHERE d.ID_CLIENTE=@idCliente AND d.ID_DEUDA IN (${ids.map((_,i)=>`@d${i}`).join(',')})`);
   const byId = new Map(q.recordset.map(r => [String(r.ID_DEUDA).trim(), r]));
   const detalle = [];
   for (const id of ids) {
     const row = byId.get(id);
     if (!row) throw new Error('La deuda ' + id + ' no pertenece al cliente.');
+    if (String(row.ESTADO || '').toUpperCase() === 'ANULADA') throw new Error('La deuda ' + id + ' está anulada y no puede recibir abonos.');
     const saldo = round2(toNum(row.SALDO_PENDIENTE));
     const solicitado = round2(map.get(id));
     if (solicitado > round2(saldo + 0.011)) throw new Error(`El abono S/ ${solicitado.toFixed(2)} supera el saldo pendiente S/ ${saldo.toFixed(2)} de la deuda ${id}.`);
@@ -448,6 +556,7 @@ export async function aplicarAbonosDeudaTx(tx, idCliente, clienteNombre, cobros,
     detalle.push({ idDeuda: id, monto: abono, saldoRestante: nuevoSaldo, estado: nuevoEstado });
   }
 
+  if (toNum(metodos.efectivo) < 0 || toNum(metodos.yape) < 0 || toNum(metodos.transferencia) < 0) throw new Error('Los métodos de pago del cobro no pueden ser negativos.');
   const metTotal = round2(toNum(metodos.efectivo)+toNum(metodos.yape)+toNum(metodos.transferencia));
   const assigned = { efectivo:0,yape:0,transferencia:0 };
   for (let i=0;i<detalle.length;i++) {
