@@ -226,7 +226,7 @@ export async function listDeudores(params) {
           list.push({ idCliente: idPv2, clienteNombre: c2.NOMBRE || idPv2, direccion: c2.DIRECCION || '', zona: c2.ZONA || '', telefono: c2.TELEFONO || '', vendedorNombre: '', saldoTotal: 0, saldoPreventa: pvMapL[idPv2].saldo, nPreventa: pvMapL[idPv2].n, deudas: [] });
         }
       }
-      list.sort((a, b) => round2(num(b.saldoTotal) + num(b.saldoPreventa)) - round2(num(a.saldoTotal) + num(a.saldoPreventa)));
+      list.sort((a, b) => round2(toNum(b.saldoTotal) + toNum(b.saldoPreventa)) - round2(toNum(a.saldoTotal) + toNum(a.saldoPreventa)));
     }
   } catch (e) { console.warn('[deudores] saldo PRE VENTAS no disponible:', e.message); }
   return { ok: true, puedeCobrarDeudas: !!user.puedeCobrarDeudas || !!user.esAdminMaestro, deudores: list };
@@ -295,6 +295,8 @@ export async function clienteEstadoCuenta(params) {
   const dr = await pool.request().input('id', sql.NVarChar(50), idCliente).query(`SELECT ID_DEUDA, CREADO_EN, ID_RUTA_ORIGEN, ID_ENTREGA_ORIGEN, MONTO_ORIGINAL, SALDO_PENDIENTE, FECHA_VENCIMIENTO, ESTADO, OBSERVACION, CREADO_POR${hasVendD ? ', VENDEDOR' : ", '' AS VENDEDOR"} FROM dbo.DEUDAS WHERE ID_CLIENTE=@id ORDER BY CREADO_EN ASC, ID_DEUDA ASC`);
   const mr = await pool.request().input('id', sql.NVarChar(50), idCliente).query(`SELECT ID_MOVIMIENTO, FECHA_HORA, TIPO, ID_RUTA, ID_ENTREGA, ID_DEUDA, MONTO_APLICADO, EFECTIVO, YAPE, TRANSFERENCIA, RESULTADO, USUARIO, OBSERVACION FROM dbo.MOVIMIENTOS WHERE ID_CLIENTE=@id${user.esAdminMaestro ? '' : ` AND TIPO NOT IN ('MOVIMIENTO_ELIMINADO','SISTEMA_REINICIADO','RESPALDO_CREADO','RESPALDO_DESCARGADO','RESPALDO_RESTAURADO','SEGURIDAD','DESCARGA')`} ORDER BY FECHA_HORA DESC, ID_MOVIMIENTO DESC`);
   const movimientos = mr.recordset.map(m => ({ idMovimiento: m.ID_MOVIMIENTO, fechaHora: fmtISO(m.FECHA_HORA), tipo: m.TIPO || '', idRuta: m.ID_RUTA || '', idEntrega: m.ID_ENTREGA || '', idDeuda: m.ID_DEUDA || '', montoAplicado: round2(toNum(m.MONTO_APLICADO)), efectivo: round2(toNum(m.EFECTIVO)), yape: round2(toNum(m.YAPE)), transferencia: round2(toNum(m.TRANSFERENCIA)), resultado: m.RESULTADO || '', usuario: m.USUARIO || '', observacion: m.OBSERVACION || '' }));
+  const vendPorDeuda = {};
+  for (const d of dr.recordset) vendPorDeuda[String(d.ID_DEUDA)] = d.VENDEDOR || '';
   const eventos = [];
   for (const d of dr.recordset) {
     if (String(d.ESTADO || '').toUpperCase() === 'ANULADA') continue;
@@ -305,7 +307,7 @@ export async function clienteEstadoCuenta(params) {
     // Los abonos a cuotas PRE VENTAS (PV|...) NO son abonos de la deuda de ruta: quedan en el
     // listado de movimientos y en su bloque PRE VENTAS, pero no descuentan del saldo corrido de ruta.
     if (String(m.idDeuda || '').startsWith('PV|')) continue;
-    eventos.push({ tipo: 'ABONO', fechaHora: m.fechaHora, idDeuda: m.idDeuda, idRuta: m.idRuta, idEntrega: m.idEntrega, monto: -round2(toNum(m.montoAplicado)), efectivo: m.efectivo, yape: m.yape, transferencia: m.transferencia, usuario: m.usuario || 'Sistema', observacion: m.observacion || '', vencimiento: '' });
+    eventos.push({ tipo: 'ABONO', fechaHora: m.fechaHora, idDeuda: m.idDeuda, idRuta: m.idRuta, idEntrega: m.idEntrega, monto: -round2(toNum(m.montoAplicado)), efectivo: m.efectivo, yape: m.yape, transferencia: m.transferencia, usuario: m.usuario || 'Sistema', observacion: m.observacion || '', vencimiento: '', vendedor: vendPorDeuda[String(m.idDeuda)] || cli.VENDEDOR_NOMBRE || '' });
   }
   eventos.sort((a, b) => (a.fechaHora < b.fechaHora ? -1 : a.fechaHora > b.fechaHora ? 1 : (a.tipo === b.tipo ? 0 : a.tipo === 'DEUDA' ? -1 : 1)));
   let saldo = 0, generado = 0, abonado = 0;
@@ -364,7 +366,7 @@ export async function clienteEstadoCuentaCSV(params) {
   fila(['', '', '', '', '', '', '', '', '', '']);
   fila(['N°', 'Fecha y hora', 'Concepto', 'Deuda', 'Ruta', 'Detalle', 'Monto (S/)', 'Saldo (S/)', 'Usuario', 'Observación']);
   (data.eventos || []).forEach((e, i) => {
-    const detalle = e.tipo === 'ABONO' ? `Ef ${dinero(e.efectivo)} · Ya ${dinero(e.yape)} · Tr ${dinero(e.transferencia)}` : ((e.vencimiento ? `Vence: ${fmtDMY(e.vencimiento)}` : '-') + (e.vendedor ? ` · Vend: ${e.vendedor}` : ''));
+    const detalle = e.tipo === 'ABONO' ? `Ef ${dinero(e.efectivo)} · Ya ${dinero(e.yape)} · Tr ${dinero(e.transferencia)}${e.vendedor ? ` · Vend: ${e.vendedor}` : ''}` : ((e.vencimiento ? `Vence: ${fmtDMY(e.vencimiento)}` : '-') + (e.vendedor ? ` · Vend: ${e.vendedor}` : ''));
     fila([i + 1, fmtFechaHoraLimaV(e.fechaHora), e.tipo === 'DEUDA' ? 'Deuda generada' : 'Abono de deuda', e.idDeuda || '', e.idRuta || '', detalle, dinero(e.monto), dinero(e.saldoResultante), e.usuario || '', e.observacion || '']);
   });
   fila(['', '', 'TOTALES DEL PERIODO', '', '', '', '', '', '', '']);

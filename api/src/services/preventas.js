@@ -109,7 +109,7 @@ export async function registrarPagoPreventaTx(tx, { idPreventa, idCuota, idClien
 // Cuotas vigentes (saldo > 0) del cliente, agrupadas por preventa cobrable (no finalizadas ni cerradas)
 async function cuotasVigentesCliente(pool, idCliente) {
   const pvs = (await pool.request().input('cli', sql.NVarChar(50), idCliente).query(`
-    SELECT p.ID_PREVENTA, p.CODIGO, p.NOMBRE, p.ESTADO
+    SELECT p.ID_PREVENTA, p.CODIGO, p.NOMBRE, p.ESTADO, pc.VENDEDOR
     FROM dbo.PREVENTAS p INNER JOIN dbo.PREVENTA_CLIENTES pc ON pc.ID_PREVENTA = p.ID_PREVENTA
     WHERE pc.ID_CLIENTE=@cli AND pc.ACTIVO=1 AND UPPER(p.ESTADO) NOT IN ('FINALIZADA','CERRADA')
     ORDER BY p.FECHA_INICIO ASC`)).recordset;
@@ -117,7 +117,7 @@ async function cuotasVigentesCliente(pool, idCliente) {
   for (const pv of pvs) {
     const cuotas = (await cuotasDePreventa(pool, pv.ID_PREVENTA, idCliente)).filter(c => c.saldo > 0.009);
     if (!cuotas.length) continue;
-    out.push({ idPreventa: pv.ID_PREVENTA, codigo: pv.CODIGO || '', nombre: pv.NOMBRE || '', estado: pv.ESTADO || '', cuotas, total: round2(cuotas.reduce((a, c) => a + c.saldo, 0)) });
+    out.push({ idPreventa: pv.ID_PREVENTA, codigo: pv.CODIGO || '', nombre: pv.NOMBRE || '', estado: pv.ESTADO || '', vendedor: pv.VENDEDOR || '', cuotas, total: round2(cuotas.reduce((a, c) => a + c.saldo, 0)) });
   }
   return out;
 }
@@ -179,11 +179,12 @@ export async function deudasVigentesCliente(params) {
     if (!asignadoCobro) return { ok: true, idCliente, pedidos: [], totalPedidos: 0, preventas: [], totalPreventa: 0, sinPermiso: true };
   }
   const verPedidos = !!user.esAdminMaestro || user.puedeVerDeudas !== false || asignadoCobro;
+  const hasVendDPed = (await pool.request().query("SELECT COL_LENGTH('dbo.DEUDAS','VENDEDOR') AS c")).recordset[0]?.c != null;
   const pedR = verPedidos ? await pool.request().input('cli', sql.NVarChar(50), idCliente).query(`
-    SELECT ID_DEUDA, MONTO_ORIGINAL, SALDO_PENDIENTE, FECHA_VENCIMIENTO, FECHA_ORIGEN, ID_RUTA_ORIGEN, ESTADO
+    SELECT ID_DEUDA, MONTO_ORIGINAL, SALDO_PENDIENTE, FECHA_VENCIMIENTO, FECHA_ORIGEN, ID_RUTA_ORIGEN, ESTADO${hasVendDPed ? ', VENDEDOR' : ", '' AS VENDEDOR"}
     FROM dbo.DEUDAS WHERE ID_CLIENTE=@cli AND SALDO_PENDIENTE > 0.009
     ORDER BY FECHA_VENCIMIENTO ASC, CREADO_EN ASC`) : { recordset: [] };
-  const pedidos = pedR.recordset.map(x => ({ idDeuda: x.ID_DEUDA, montoOriginal: round2(toNum(x.MONTO_ORIGINAL)), saldo: round2(toNum(x.SALDO_PENDIENTE)), fechaVencimiento: toDateStr(x.FECHA_VENCIMIENTO), fechaOrigen: toDateStr(x.FECHA_ORIGEN), idRutaOrigen: x.ID_RUTA_ORIGEN || '', estado: x.ESTADO || '' }));
+  const pedidos = pedR.recordset.map(x => ({ idDeuda: x.ID_DEUDA, montoOriginal: round2(toNum(x.MONTO_ORIGINAL)), saldo: round2(toNum(x.SALDO_PENDIENTE)), fechaVencimiento: toDateStr(x.FECHA_VENCIMIENTO), fechaOrigen: toDateStr(x.FECHA_ORIGEN), idRutaOrigen: x.ID_RUTA_ORIGEN || '', estado: x.ESTADO || '', vendedorNombre: x.VENDEDOR || '' }));
   let preventas = await cuotasVigentesCliente(pool, idCliente);
   if (idsDenegadas === 'ALL') preventas = [];
   else if (idsDenegadas) preventas = preventas.filter(p => !idsDenegadas.has(String(p.idPreventa)));

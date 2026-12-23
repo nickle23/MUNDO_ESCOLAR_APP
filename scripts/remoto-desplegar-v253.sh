@@ -13,7 +13,7 @@ fi
 STAMP=$(date +%Y%m%d-%H%M%S)
 BK="$APP_ROOT/deploy-backups/v253-$STAMP"
 mkdir -p "$BK"
-for f in index.html css/styles.css js/app.js js/api.js sw.js api/src/index.js api/src/services/admin.js; do
+for f in index.html css/styles.css js/app.js js/api.js sw.js api/src/index.js api/src/services/admin.js api/src/services/debts.js api/src/services/preventas.js api/src/services/saveEntrega.js api/src/services/auth.js; do
   if [ -f "$APP_ROOT/$f" ]; then
     mkdir -p "$BK/$(dirname "$f")"
     cp "$APP_ROOT/$f" "$BK/$f"

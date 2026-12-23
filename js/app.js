@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v253";
+  const APP_VERSION = "v254";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina", OFICINA_TRANSFERENCIA: "por transferencia de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -1124,7 +1124,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     const fila = (pv, c) => `
       <div class="debt-row">
         <div class="row1"><strong>Cuota #${esc(c.numCuota)}</strong> <span class="muted small">· ${esc(pv.codigo || "PRE VENTAS")}</span><span class="badge st-CREDITO" id="cdpv-badge-${esc(c.idCuota)}">Saldo: ${money(c.saldo)}</span></div>
-        <div class="row2">Vence: ${esc(fmtFechaCorta(c.fechaVencimiento) || "-")}${c.vencida ? ` · <strong>VENCIDA</strong>` : ""} · Programado: ${money(c.montoProgramado)} · Abonado: ${money(c.pagado)}${plan.includes(`PV|${pv.idPreventa}|${c.idCuota}`) ? ` · <span class="badge st-PENDIENTE">En ruta</span>` : ""}</div>
+        <div class="row2">Vence: ${esc(fmtFechaCorta(c.fechaVencimiento) || "-")}${c.vencida ? ` · <strong>VENCIDA</strong>` : ""} · Programado: ${money(c.montoProgramado)} · Abonado: ${money(c.pagado)}${pv.vendedor ? ` · Vendedor: <strong>${esc(pv.vendedor)}</strong>` : ""}${plan.includes(`PV|${pv.idPreventa}|${c.idCuota}`) ? ` · <span class="badge st-PENDIENTE">En ruta</span>` : ""}</div>
         <div class="debt-pay">
           <label class="check"><input type="checkbox" class="cdpv-sel" data-id="${esc(c.idCuota)}" data-pv="${esc(pv.idPreventa)}" ${disabled ? "disabled" : ""} /> Abonar</label>
           <input type="number" step="0.01" min="0" max="${esc(c.saldo)}" class="cdpv-monto" data-id="${esc(c.idCuota)}" data-pv="${esc(pv.idPreventa)}" data-max="${esc(c.saldo)}" placeholder="Monto" ${disabled ? "disabled" : ""} />
@@ -2492,29 +2492,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     closeModal();
     const vd = qs("#view-detail"); if (vd) vd.classList.remove("hidden");
     const t = qs("#detail-modal-title"); if (t) t.textContent = qs("#detail-cliente")?.textContent || "Pedido";
-    const s = qs("#detail-modal-sub"); if (s) s.textContent = [state.current?.zona ? `Zona: ${state.current.zona}` : "", state.current?.idCliente ? `ID: ${state.current.idCliente}` : "", state.current?.esSoloCobro ? "SOLO COBRO" : ""].filter(Boolean).join(" · ");
-    // AUTOMÁTICO: Mostrar vendedor asignado si estamos en cobro y hay cliente
-    if (state.current?.esSoloCobro && state.current?.idCliente) {
-      const vendName = state.current?.vendedorNombre || "";
-      const vendSel = qs("#vend-selector"); // Campo vendedor en el modal
-      if (vendSel) {
-        // Buscar vendedor en la lista admin o asignar el que tenga el cliente
-        const vendOptions = qs("#detail-vendedor") || vendSel;
-        if (vendOptions) {
-          // Si ya hay un vendedor en el cliente, pre-seleccionarlo
-          const existingVend = qs(`option[value="${state.current.vendedor || ''}"]`, vendOptions);
-          if (existingVend) existingVend.selected = true;
-          // Sino, buscar en la lista de vendedores admin
-          else if (state.admin?.vendedores?.length) {
-            const assignedVend = state.admin.vendedores.find(v => String(v.nombre).toUpperCase().includes(String(vendName).toUpperCase()) || String(v.idVendedor).includes(String(vendName)));
-            if (assignedVend) {
-              const opt = qs(`option[value="${assignedVend.idVendedor}"]`, vendOptions);
-              if (opt) opt.selected = true;
-            }
-          }
-        }
-      }
-    }
+    const s = qs("#detail-modal-sub"); if (s) s.textContent = [state.current?.zona ? `Zona: ${state.current.zona}` : "", state.current?.idCliente ? `ID: ${state.current.idCliente}` : "", (state.current?.vendedorNombre || state.current?.vend) ? `Vendedor: ${state.current.vendedorNombre || state.current.vend}` : "", state.current?.esSoloCobro ? "SOLO COBRO" : ""].filter(Boolean).join(" · ");
     m.classList.remove("hidden"); m.setAttribute("aria-hidden", "false");
     subirCapa("detail-modal");
     syncModalBody();
@@ -5285,8 +5263,9 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
   }
   function pvDetalleHead(sec, titulo) {
     const id = state.pv.filtroCli || "", nom = state.pv.filtroCliNom || id;
+    const vend = pvVendedorDe(id);
     const secs = [["creditos", "Créditos"], ["cronogramas", "Cuotas"], ["cobranzas", "Cobros"], ["despachos", "Despachos"], ["estados", "Estado de cuenta"]];
-    return `<div class="detail-head"><div><h3 style="margin:0">${esc(titulo)} · <strong>${esc(nom)}</strong></h3><div class="muted small">${esc(id)}</div></div>
+    return `<div class="detail-head"><div><h3 style="margin:0">${esc(titulo)} · <strong>${esc(nom)}</strong></h3><div class="muted small">${esc(id)}${vend ? ` · Vendedor: <strong>${esc(vend)}</strong>` : ""}</div></div>
         <div class="item-actions" style="margin-top:0"><button class="btn btn-light btn-small" data-pv-volver-rel="${sec}" type="button">← Volver a la relación</button></div></div>
       <div class="pv-acciones-fila" style="margin:2px 0 8px">${secs.map(([s, l]) => `<button class="btn ${s === sec ? "btn-primary" : "btn-light"} btn-small" data-pv-ir="${s}" data-cli="${esc(id)}" data-cli-nom="${esc(nom)}" type="button">${l}</button>`).join("")}</div>`;
   }
@@ -5911,6 +5890,26 @@ async function loadPreventas(opts = {}) {
     } catch (e) { toast(e.message || String(e), 5000); }
     finally { showLoading(false); }
   }
+  // Cliente ya elegido en el detalle (filtroCli): los formularios de ESE cliente nacen con el cliente
+  // FIJO y visible (sin desplegable para escoger otro). Devuelve null si no hay cliente en contexto:
+  // en ese caso el formulario muestra el selector como siempre.
+  function pvClienteFijo(campoId, opts = {}) {
+    const idCli = String(opts.idCliente || state.pv.filtroCli || "");
+    if (!idCli) return null;
+    const cli = (state.pv.clientes || []).find(x => String(x.idCliente) === idCli);
+    const vend = cli?.vendedor || pvVendedorDe(idCli);
+    const nombre = opts.nombre || state.pv.filtroCliNom || cli?.nombre || idCli;
+    const valor = campoId === "pv-f-pvc" ? String(opts.idPvc || cli?.idPvc || "") : idCli;
+    return { idCliente: idCli, idPvc: valor, nombre, vendedor: vend,
+      html: `<div class="span2"><label>Cliente *</label><div class="value"><strong>${esc(nombre)}</strong> <span class="muted small">(${esc(idCli)})${vend ? ` · Vendedor: <strong>${esc(vend)}</strong>` : ""}</span></div><input type="hidden" id="${campoId}" value="${esc(valor)}"></div>` };
+  }
+  function pvVendedorDe(idCliente) {
+    if (!idCliente) return "";
+    const c1 = (state.pv.clientes || []).find(x => String(x.idCliente) === String(idCliente));
+    if (c1?.vendedor) return c1.vendedor;
+    const c2 = (_pvClientesCache || []).find(x => String(x.idCliente) === String(idCliente));
+    return c2?.vendedorNombre || c2?.vendedor || "";
+  }
   async function pvClientesSelect(selId = "") {
     if (!_pvClientesCache) { const r = await API.adminListClientes({ pin: state.session.pin }); _pvClientesCache = (r?.clientes || []).filter(c => c.activo !== false); }
     return `<select id="pv-f-cliente"><option value="">Selecciona un cliente…</option>${_pvClientesCache.map(c => `<option value="${esc(c.idCliente)}"${String(selId) === String(c.idCliente) ? " selected" : ""}>${esc(c.nombre)} (${esc(c.idCliente)})${c.dni ? " · DNI/RUC " + esc(c.dni) : ""}</option>`).join("")}</select>`;
@@ -6002,7 +6001,8 @@ async function loadPreventas(opts = {}) {
     const clis = state.pv.clientes || (await API.preventaClientes({ pin: state.session.pin, idPreventa: state.pv.id }))?.clientes || [];
     state.pv.clientes = clis;
     const esEd = !!c;
-    const html = `<div class="span2"><label>Cliente *</label><select id="pv-f-pvc"${esEd ? " disabled" : ""}><option value="">Selecciona…</option>${clis.filter(x => x.activo).map(x => `<option value="${esc(x.idPvc)}"${String(c?.idPvc) === String(x.idPvc) ? " selected" : ""}>${esc(x.nombre)} (${esc(x.idCliente)})</option>`).join("")}</select></div>
+    const fijoCli = pvClienteFijo("pv-f-pvc", { idPvc: esEd ? c.idPvc : "", idCliente: esEd ? c.idCliente : "", nombre: esEd ? (c.clienteNombre || "") : "" });
+    const html = `${fijoCli ? fijoCli.html : `<div class="span2"><label>Cliente *</label><select id="pv-f-pvc"${esEd ? " disabled" : ""}><option value="">Selecciona…</option>${clis.filter(x => x.activo).map(x => `<option value="${esc(x.idPvc)}"${String(c?.idPvc) === String(x.idPvc) ? " selected" : ""}>${esc(x.nombre)} (${esc(x.idCliente)})</option>`).join("")}</select></div>`}
       <div><label>Marca *</label><input id="pv-f-marca" value="${esc(c?.marca || "")}" placeholder="Ej: VINIFAN"></div>
       <div><label>N° de pedido</label><input id="pv-f-numped" value="${esc(c?.numPedido || "")}"></div>
       <div><label>Monto solicitado (S/)</label><input id="pv-f-sol" type="number" step="0.01" min="0" inputmode="decimal" value="${c?.montoSolicitado ?? 0}"></div>
@@ -6019,7 +6019,8 @@ async function loadPreventas(opts = {}) {
       try {
         const r = await API.preventaClienteResumen({ pin: state.session.pin, idPreventa: state.pv.id, idCliente });
         if (!r || !r.ok) throw new Error(r?.error || "No se pudo leer el resumen del cliente.");
-        box.innerHTML = `Crédito actual del cliente: aprobado ${money(r.aprobado)} · programado ${money(r.programado)} · cobrado ${money(r.pagado)} · <strong>por programar ${money(r.porProgramar)}</strong>${r.porProgramar > 0.009 ? ` → al guardar, registra la cuota <strong>#${r.nextCuota}</strong> en Cronogramas` : ""}<br><span class="muted">Un nuevo pedido se SUMA al aprobado del mismo cliente; cada marca/orden es una fila de crédito.</span>`;
+        const vendH = pvVendedorDe(idCliente);
+        box.innerHTML = `${vendH ? `Vendedor responsable: <strong>${esc(vendH)}</strong> · ` : ""}Crédito actual del cliente: aprobado ${money(r.aprobado)} · programado ${money(r.programado)} · cobrado ${money(r.pagado)} · <strong>por programar ${money(r.porProgramar)}</strong>${r.porProgramar > 0.009 ? ` → al guardar, registra la cuota <strong>#${r.nextCuota}</strong> en Cronogramas` : ""}<br><span class="muted">Un nuevo pedido se SUMA al aprobado del mismo cliente; cada marca/orden es una fila de crédito.</span>`;
       } catch (e) { box.textContent = e.message || String(e); }
     };
     pvAbrirForm("credito", esEd ? "Editar crédito" : "Nuevo crédito por marca", "Un cliente puede tener varias marcas; cada crédito lleva su monto solicitado y aprobado.", html, async () => {
@@ -6027,7 +6028,7 @@ async function loadPreventas(opts = {}) {
       if (!res || !res.ok) throw new Error(res?.error || "No se pudo guardar el crédito.");
     });
     qs("#pv-f-pvc")?.addEventListener("change", (ev) => { const sel = clis.find(x => String(x.idPvc) === String(ev.target.value)); hintCredito(sel?.idCliente || ""); });
-    hintCredito(esEd ? c.idCliente : "");
+    hintCredito(esEd ? c.idCliente : (fijoCli?.idCliente || ""));
   }
   async function pvAnularCredito(idCredito) {
     const motivo = window.prompt("Motivo de la anulación del crédito:");
@@ -6074,7 +6075,8 @@ async function loadPreventas(opts = {}) {
     const clis = state.pv.clientes || (await API.preventaClientes({ pin: state.session.pin, idPreventa: state.pv.id }))?.clientes || [];
     state.pv.clientes = clis;
     const esEd = !!c;
-    const html = `<div class="span2"><label>Cliente *</label><select id="pv-f-pvc"${esEd ? " disabled" : ""}><option value="">Selecciona…</option>${clis.filter(x => x.activo).map(x => `<option value="${esc(x.idPvc)}"${String(c?.idPvc) === String(x.idPvc) ? " selected" : ""}>${esc(x.nombre)} (${esc(x.idCliente)})</option>`).join("")}</select></div>
+    const fijoCli = pvClienteFijo("pv-f-pvc", { idPvc: esEd ? c.idPvc : "", idCliente: esEd ? c.idCliente : "", nombre: esEd ? (c.clienteNombre || "") : "" });
+    const html = `${fijoCli ? fijoCli.html : `<div class="span2"><label>Cliente *</label><select id="pv-f-pvc"${esEd ? " disabled" : ""}><option value="">Selecciona…</option>${clis.filter(x => x.activo).map(x => `<option value="${esc(x.idPvc)}"${String(c?.idPvc) === String(x.idPvc) ? " selected" : ""}>${esc(x.nombre)} (${esc(x.idCliente)})</option>`).join("")}</select></div>`}
       <div><label>N° de cuota *</label><input id="pv-f-num" type="number" min="1" step="1" inputmode="numeric" value="${c?.numCuota ?? 1}"></div>
       <div><label>Fecha de vencimiento</label><input id="pv-f-fven" type="date" value="${esc(c?.fechaVencimiento || "")}"></div>
       <div><label>Monto programado (S/)</label><input id="pv-f-monto" type="number" step="0.01" min="0" inputmode="decimal" value="${c?.montoProgramado ?? 0}"></div>
@@ -6091,7 +6093,8 @@ async function loadPreventas(opts = {}) {
           const numEl = qs("#pv-f-num"); if (numEl) numEl.value = r.nextCuota;
           if (r.porProgramar > 0.009) { const mEl = qs("#pv-f-monto"); if (mEl && (!Number(mEl.value) || Number(mEl.value) === 0)) mEl.value = r.porProgramar; }
         }
-        box.innerHTML = `Aprobado ${money(r.aprobado)} · programado ${money(r.programado)} · cobrado ${money(r.pagado)} · <strong>saldo ${money(r.saldo)}</strong><br>Siguiente cuota: <strong>#${r.nextCuota}</strong> · por programar ${money(r.porProgramar)}${r.sobreProgramado > 0 ? ` · <span class="text-warn">el cronograma excede el crédito en ${money(r.sobreProgramado)}</span>` : ""} · saldo de cuotas ${money(r.saldoCuotas)}`;
+        const vendH = pvVendedorDe(idCliente);
+        box.innerHTML = `${vendH ? `Vendedor responsable: <strong>${esc(vendH)}</strong><br>` : ""}Aprobado ${money(r.aprobado)} · programado ${money(r.programado)} · cobrado ${money(r.pagado)} · <strong>saldo ${money(r.saldo)}</strong><br>Siguiente cuota: <strong>#${r.nextCuota}</strong> · por programar ${money(r.porProgramar)}${r.sobreProgramado > 0 ? ` · <span class="text-warn">el cronograma excede el crédito en ${money(r.sobreProgramado)}</span>` : ""} · saldo de cuotas ${money(r.saldoCuotas)}`;
       } catch (e) { box.textContent = e.message || String(e); }
     };
     pvAbrirForm("cuota", esEd ? "Editar cuota" : "Nueva cuota", "El cronograma es general por cliente, no por marca.", html, async () => {
@@ -6099,7 +6102,7 @@ async function loadPreventas(opts = {}) {
       if (!res || !res.ok) throw new Error(res?.error || "No se pudo guardar la cuota.");
     });
     qs("#pv-f-pvc")?.addEventListener("change", (ev) => { const sel = clis.find(x => String(x.idPvc) === String(ev.target.value)); actualizarSug(sel?.idCliente || ""); });
-    actualizarSug(esEd ? c.idCliente : "");
+    actualizarSug(esEd ? c.idCliente : (fijoCli?.idCliente || ""));
   }
   async function pvEliminarCuota(idCuota) {
     if (!confirm("¿Eliminar esta cuota? Solo se elimina si no tiene ningún pago (aunque esté anulado).")) return;
@@ -6161,8 +6164,12 @@ async function loadPreventas(opts = {}) {
     return `<select id="pv-f-cuota"><option value="">Selecciona una cuota…</option>${cuotas.map(c => `<option value="${esc(c.idCuota)}" data-num="${c.numCuota}" data-prog="${c.montoProgramado}" data-pagado="${c.pagado}" data-saldo="${c.saldo}"${String(selId) === String(c.idCuota) ? " selected" : ""}>#${c.numCuota} · vence ${esc(c.fechaVencimiento || "sin fecha")} · prog. ${money(c.montoProgramado)} · pagado ${money(c.pagado)} · saldo ${money(c.saldo)} (${esc(c.estado)})</option>`).join("")}</select>`;
   }
   async function pvFormPago(opts = {}) {
-    const html = `<div class="span2"><label>Cliente *</label>${await pvClientesSelect(opts.idCliente || "")}</div>
-      <div class="span2" id="pv-cuota-wrap"><label>Cuota *</label>${await pvCuotasClienteSelect(opts.idCliente || "", opts.idCuota || "")}</div>
+    // Si el cobro nace dentro del detalle de un cliente (o al corregir un pago de ese cliente),
+    // el cliente va FIJO: no se vuelve a preguntar a quien cobrarle.
+    const fijoCli = pvClienteFijo("pv-f-cliente", { idCliente: opts.idCliente || "" });
+    const idCliIni = fijoCli?.idCliente || opts.idCliente || "";
+    const html = `${fijoCli ? fijoCli.html : `<div class="span2"><label>Cliente *</label>${await pvClientesSelect(opts.idCliente || "")}</div>`}
+      <div class="span2" id="pv-cuota-wrap"><label>Cuota *</label>${await pvCuotasClienteSelect(idCliIni, opts.idCuota || "")}</div>
       <div><label>Fecha de pago *</label><input id="pv-f-fecha" type="date" value="${todayISO()}"></div>
       <div><label>Importe (S/) *</label><input id="pv-f-importe" type="number" step="0.01" min="0.01" inputmode="decimal"></div>
       <div><label>Método *</label><select id="pv-f-metodo">${PV_METODOS.map(m => `<option value="${m}">${m}</option>`).join("")}</select></div>
@@ -6179,24 +6186,32 @@ async function loadPreventas(opts = {}) {
     const cuotasData = () => [...(qs("#pv-f-cuota")?.options || [])].filter(o => o.value).map(o => ({ id: o.value, num: Number(o.dataset.num || 0), saldo: Number(o.dataset.saldo || 0) }));
     const hintPago = () => {
       const box = qs("#pv-pago-hint"); if (!box) return;
+      const vend = pvVendedorDe(qs("#pv-f-cliente")?.value || "");
+      const vendLbl = vend ? `Vendedor responsable: <strong>${esc(vend)}</strong><br>` : "";
       const imp = Number(qs("#pv-f-importe")?.value || 0);
       const dist = !!qs("#pv-f-distribuir")?.checked;
       if (dist) {
         let resto = imp; const plan = [];
         for (const c of cuotasData()) { if (resto <= 0.009) break; if (c.saldo <= 0.009) continue; const m = Math.min(resto, c.saldo); plan.push({ num: c.num, monto: m }); resto = Math.round((resto - m) * 100) / 100; }
-        box.innerHTML = imp > 0 ? `Se repartirá: ${plan.map(p => `#${p.num} ${money(p.monto)}`).join(" · ") || "—"}${resto > 0.009 ? ` · <span class="text-warn">sobran ${money(resto)} (sobrepago en la última cuota)</span>` : ""}` : "Escribe el importe para ver cómo se repartirá.";
+        box.innerHTML = imp > 0 ? `${vendLbl}Se repartirá: ${plan.map(p => `#${p.num} ${money(p.monto)}`).join(" · ") || "—"}${resto > 0.009 ? ` · <span class="text-warn">sobran ${money(resto)} (sobrepago en la última cuota)</span>` : ""}` : `${vendLbl}Escribe el importe para ver cómo se repartirá.`;
         return;
       }
       const o = qs("#pv-f-cuota")?.selectedOptions?.[0];
-      if (!o || !o.value) { box.textContent = "Elige la cuota (o marca repartir automáticamente)."; return; }
+      if (!o || !o.value) { box.innerHTML = `${vendLbl}Elige la cuota (o marca repartir automáticamente).`; return; }
       const saldo = Number(o.dataset.saldo || 0), pagado = Number(o.dataset.pagado || 0), prog = Number(o.dataset.prog || 0);
       const despues = Math.round((saldo - imp) * 100) / 100;
-      box.innerHTML = `Cuota #${o.dataset.num} · programado ${money(prog)} · abonado ${money(pagado)} · <strong>saldo ${money(saldo)}</strong>${imp > 0 ? (despues < 0 ? ` · <span class="text-warn">sobrepago ${money(-despues)} (marca repartir para evitarlo)</span>` : ` · después del pago: <strong>${money(despues)}</strong>`) : ""}`;
+      box.innerHTML = `${vendLbl}Cuota #${o.dataset.num} · programado ${money(prog)} · abonado ${money(pagado)} · <strong>saldo ${money(saldo)}</strong>${imp > 0 ? (despues < 0 ? ` · <span class="text-warn">sobrepago ${money(-despues)} (marca repartir para evitarlo)</span>` : ` · después del pago: <strong>${money(despues)}</strong>`) : ""}`;
     };
     const bindHint = () => { qs("#pv-f-cuota")?.addEventListener("change", hintPago); hintPago(); };
     qs("#pv-f-importe")?.addEventListener("input", hintPago);
     qs("#pv-f-distribuir")?.addEventListener("change", (ev) => { const s = qs("#pv-f-cuota"); if (s) s.disabled = ev.target.checked; hintPago(); });
     bindHint();
+    // Cliente fijo (detalle de un cliente): las cuotas ya vienen cargadas; se preselecciona la más antigua con saldo
+    if (fijoCli && !opts.idCuota) {
+      const s0 = qs("#pv-f-cuota");
+      if (s0) { const primera = [...s0.options].find(o => o.value && Number(o.dataset.saldo || 0) > 0.009); if (primera) s0.value = primera.value; }
+      hintPago();
+    }
     qs("#pv-f-cliente")?.addEventListener("change", async (ev) => {
       const wrap = qs("#pv-cuota-wrap"); if (wrap) wrap.innerHTML = `<label>Cuota *</label>` + await pvCuotasClienteSelect(ev.target.value);
       // Preselecciona la cuota mas antigua con saldo (la que toca cobrar primero)
@@ -6270,7 +6285,7 @@ async function loadPreventas(opts = {}) {
   }
   async function pvFormDespacho() {
     const r = await API.preventaCreditos({ pin: state.session.pin, idPreventa: state.pv.id });
-    const creds = (r?.creditos || []).filter(c => c.estado !== "ANULADO" && c.saldoDespacho > 0.009);
+    const creds = (r?.creditos || []).filter(c => c.estado !== "ANULADO" && c.saldoDespacho > 0.009 && (!state.pv.filtroCli || String(c.idCliente) === String(state.pv.filtroCli)));
     const html = `<div class="span2"><label>Crédito (cliente · marca) *</label><select id="pv-f-credito"><option value="">Selecciona…</option>${creds.map(c => `<option value="${esc(c.idCredito)}" data-cliente="${esc(c.idCliente || "")}" data-aprobado="${c.montoAprobado}" data-despachado="${c.despachado}" data-saldo="${c.saldoDespacho}">${esc(c.clienteNombre)} · ${esc(c.marca)} · aprobado ${money(c.montoAprobado)} · por despachar ${money(c.saldoDespacho)}</option>`).join("")}</select>${creds.length ? "" : '<div class="muted small mt">No hay créditos con saldo por despachar. Registra el crédito por marca primero.</div>'}</div>
       <div><label>Fecha *</label><input id="pv-f-fecha" type="date" value="${todayISO()}"></div>
       <div><label>Monto (S/) *</label><input id="pv-f-monto" type="number" step="0.01" min="0.01" inputmode="decimal"></div>
@@ -6612,7 +6627,7 @@ async function loadPreventas(opts = {}) {
         const evRows = (res.eventos || []).map(e => `
           <div class="item" style="margin:0 0 8px"><div class="item-head"><div>
             <div class="item-name">${e.tipo === 'DEUDA' ? 'Deuda generada' : 'Abono de deuda'} <span class="muted small">· ${esc(e.idDeuda || '')}${e.idRuta ? ` · ${esc(e.idRuta)}` : ''}</span></div>
-            <div class="item-addr">${esc(fmtFechaLocal(e.fechaHora, true))} · Usuario: <strong>${esc(e.usuario || '-')}</strong>${e.tipo === 'ABONO' ? ` · Ef ${money(e.efectivo || 0)} · Ya ${money(e.yape || 0)} · Tr ${money(e.transferencia || 0)}` : ''}${e.vencimiento ? ` · Vence: ${esc(fmtFechaCorta(e.vencimiento))}` : ''}${e.tipo === 'DEUDA' && e.vendedor ? ` · Vendedor: <strong>${esc(e.vendedor)}</strong>` : ''}</div>
+            <div class="item-addr">${esc(fmtFechaLocal(e.fechaHora, true))} · Usuario: <strong>${esc(e.usuario || '-')}</strong>${e.tipo === 'ABONO' ? ` · Ef ${money(e.efectivo || 0)} · Ya ${money(e.yape || 0)} · Tr ${money(e.transferencia || 0)}${e.vendedor ? ` · Vendedor: <strong>${esc(e.vendedor)}</strong>` : ''}` : ''}${e.vencimiento ? ` · Vence: ${esc(fmtFechaCorta(e.vencimiento))}` : ''}${e.tipo === 'DEUDA' && e.vendedor ? ` · Vendedor: <strong>${esc(e.vendedor)}</strong>` : ''}</div>
             ${e.observacion ? `<div class="muted small obs-strong"><strong>${esc(e.observacion)}</strong></div>` : ''}
           </div><div style="text-align:right"><div><strong class="${e.monto >= 0 ? 'text-danger' : 'text-success'}">${e.monto >= 0 ? '+' : '−'} ${money(Math.abs(e.monto))}</strong></div><div class="muted small">Saldo: <strong>${money(e.saldoResultante || 0)}</strong></div>${e.tipo === 'DEUDA' ? `<div class="muted small">Pendiente: <strong>${money(e.saldoActual ?? 0)}</strong></div>${puedeBorrarDeuda && Math.abs(num(e.saldoActual) - num(e.montoOriginal)) < 0.011 && String(e.estadoDeuda || '').toUpperCase() !== 'ANULADA' ? `<button type="button" class="btn btn-danger btn-small" style="margin-top:4px" data-del-deuda-cuenta="${esc(e.idDeuda)}" data-monto="${esc(e.montoOriginal)}">Eliminar</button>` : ""}` : ""}</div></div></div>`).join("") || `<div class="muted">Sin movimientos de deuda registrados.</div>`;
         const movRows = (res.movimientos || []).slice(0, 30).map(m => `<div class="item" style="margin:0 0 8px"><div class="item-head"><div><div class="item-name">${esc(m.tipo || '-')} <span class="muted small">· ${esc(m.resultado || '')}</span></div><div class="item-addr">${esc(fmtFechaLocal(m.fechaHora, true))} · Usuario: <strong>${esc(m.usuario || '-')}</strong> · ${money(m.montoAplicado || 0)}${m.idDeuda ? ` · ${esc(m.idDeuda)}` : ''}${m.idRuta ? ` · ${esc(m.idRuta)}` : ''}</div></div></div></div>`).join("");
@@ -6634,7 +6649,7 @@ async function loadPreventas(opts = {}) {
           const prevs = dv?.preventas || [];
           if (!prevs.length) { bloque.innerHTML = ""; return; }
           bloque.innerHTML = `<div class="card" style="margin:0"><h3 style="margin-bottom:6px">Deudas PRE VENTAS</h3>` + prevs.map(p => `
-            <div class="muted small" style="margin:6px 0 2px"><strong>${esc(p.codigo || "PRE VENTAS")}</strong> · ${esc(p.nombre || "")} · ${money(p.total)}</div>
+            <div class="muted small" style="margin:6px 0 2px"><strong>${esc(p.codigo || "PRE VENTAS")}</strong> · ${esc(p.nombre || "")} · ${money(p.total)}${p.vendedor ? ` · Vendedor: <strong>${esc(p.vendedor)}</strong>` : ""}</div>
             ${p.cuotas.map(c => `<div class="item" style="margin:0 0 6px"><div class="item-head"><div><div class="item-name">Cuota #${esc(c.numCuota)}${c.vencida ? ' <span class="badge st-RECHAZADO">VENCIDA</span>' : ''}</div><div class="item-addr">Vence: ${esc(fmtFechaCorta(c.fechaVencimiento) || "-")} · Programado: ${money(c.montoProgramado)} · Abonado: ${money(c.pagado)}</div></div><span class="badge st-CREDITO">Saldo ${money(c.saldo)}</span></div></div>`).join("")}`).join("")
             + `<div class="mt"><strong>Total PRE VENTAS pendiente: ${money(dv.totalPreventa)}</strong></div></div>`;
         }).catch(() => { const bloque = qs("#cuenta-pv-block"); if (bloque) bloque.innerHTML = ""; });
@@ -6669,7 +6684,7 @@ async function loadPreventas(opts = {}) {
       <td class="c">${i + 1}</td>
       <td class="c">${esc(fmtFechaLocal(e.fechaHora, true) || "-")}</td>
       <td><strong>${e.tipo === 'DEUDA' ? 'Deuda generada' : 'Abono de deuda'}</strong><div class="sm">${esc(e.idDeuda || "-")}${e.idRuta ? ` · ${esc(e.idRuta)}` : ""}</div></td>
-      <td>${e.tipo === 'ABONO' ? `Ef ${money(e.efectivo || 0)} · Ya ${money(e.yape || 0)} · Tr ${money(e.transferencia || 0)}` : ((e.vencimiento ? `Vence: ${esc(fmtFechaCorta(e.vencimiento))}` : "-") + (e.vendedor ? ` · Vend: ${esc(e.vendedor)}` : ""))}</td>
+      <td>${e.tipo === 'ABONO' ? `Ef ${money(e.efectivo || 0)} · Ya ${money(e.yape || 0)} · Tr ${money(e.transferencia || 0)}${e.vendedor ? ` · Vend: ${esc(e.vendedor)}` : ''}` : ((e.vencimiento ? `Vence: ${esc(fmtFechaCorta(e.vencimiento))}` : "-") + (e.vendedor ? ` · Vend: ${esc(e.vendedor)}` : ""))}</td>
       <td class="r"><strong>${e.monto >= 0 ? '+' : '−'} ${money(Math.abs(e.monto))}</strong></td>
       <td class="r"><strong>${money(e.saldoResultante || 0)}</strong></td>
       <td>${esc(e.usuario || "-")}</td>

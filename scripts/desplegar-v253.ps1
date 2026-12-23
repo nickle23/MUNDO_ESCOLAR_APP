@@ -19,7 +19,11 @@ $Files = @(
   'js/api.js',
   'sw.js',
   'api/src/index.js',
-  'api/src/services/admin.js'
+  'api/src/services/admin.js',
+  'api/src/services/debts.js',
+  'api/src/services/preventas.js',
+  'api/src/services/saveEntrega.js',
+  'api/src/services/auth.js'
 )
 
 Write-Host "Conectando a $Remote para ubicar la app..."
