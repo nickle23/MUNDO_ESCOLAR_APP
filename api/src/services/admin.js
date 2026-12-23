@@ -266,9 +266,11 @@ export async function adminPresencia(params) {
   const pool = await getPool();
   const hasSes = (await pool.request().query("SELECT OBJECT_ID('dbo.SESIONES_USUARIO','U') AS o")).recordset[0]?.o != null;
   if (!hasSes) return { ok: true, enLinea: 0, usuarios: [] };
+  const hasGeoP = ((await pool.request().query("SELECT COL_LENGTH('dbo.SESIONES_USUARIO','LATITUD') AS c")).recordset[0]?.c != null);
   const r = await pool.request().query(`
     SELECT u.ID_USUARIO, u.NOMBRE, u.ROL, s.DISPOSITIVO, s.ULTIMA_VEZ, s.CONECTADO_EN,
       CASE WHEN s.ULTIMA_VEZ >= DATEADD(minute,-5,SYSUTCDATETIME()) THEN 1 ELSE 0 END AS ENLINEA
+      ${hasGeoP ? ', s.LATITUD AS SES_LAT, s.LONGITUD AS SES_LON, s.PRECISION_M AS SES_PREC, s.UBICACION_EN AS SES_UBI_EN' : ', NULL AS SES_LAT, NULL AS SES_LON, NULL AS SES_PREC, NULL AS SES_UBI_EN'}
     FROM dbo.SESIONES_USUARIO s
     INNER JOIN dbo.USUARIOS u ON u.ID_USUARIO = s.ID_USUARIO
     WHERE s.ACTIVA = 1
@@ -280,6 +282,10 @@ export async function adminPresencia(params) {
     sesionDispositivo: u.DISPOSITIVO || '',
     sesionConectadaEn: fmtFechaISO(u.CONECTADO_EN),
     sesionUltimaVez: fmtFechaISO(u.ULTIMA_VEZ),
+    sesionLatitud: u.SES_LAT != null ? Number(u.SES_LAT) : null,
+    sesionLongitud: u.SES_LON != null ? Number(u.SES_LON) : null,
+    sesionPrecisionM: u.SES_PREC != null ? Number(u.SES_PREC) : null,
+    sesionUbicacionEn: fmtFechaISO(u.SES_UBI_EN),
     enLinea: !!Number(u.ENLINEA || 0)
   }));
   return { ok: true, enLinea: usuarios.filter(u => u.enLinea).length, usuarios };

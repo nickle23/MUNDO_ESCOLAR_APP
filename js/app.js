@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v256";
+  const APP_VERSION = "v257";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina", OFICINA_TRANSFERENCIA: "por transferencia de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -169,7 +169,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
         if (t && t.textContent.includes('En línea')) {
           const n = it.querySelector('.n');
           if (n) n.textContent = String(res.enLinea || 0);
-          t.title = usuarios.filter(u => u.enLinea).map(u => u.nombre || u.idUsuario).join(', ') || 'Sin usuarios en línea';
+          t.title = usuarios.filter(u => u.enLinea).map(u => (u.nombre || u.idUsuario) + (u.sesionLatitud != null && u.sesionLongitud != null ? ' (con ubicación)' : '')).join(', ') || 'Sin usuarios en línea';
         }
       });
       if (_presenciaIds) {
@@ -369,12 +369,39 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     _watchId = null;
     _ultimaGeoReportada = null;
   }
+  // --- Permiso de ubicacion: la app NUNCA lo pide sola. Si ya fue permitido, el seguimiento
+  // es silencioso para siempre; si fue denegado o aun no se decide, solo se pide cuando el
+  // repartidor toca el boton "Permitir ubicacion" (una sola vez por toque explicito). ---
+  function geoEstadoGuardado() { try { return localStorage.getItem("me_geo_estado") || ""; } catch (e) { return ""; } }
+  function geoGuardarEstado(est) { try { if (est) localStorage.setItem("me_geo_estado", est); } catch (e) {} }
+  async function geoPermisoActual() {
+    try {
+      if (navigator.permissions && navigator.permissions.query) {
+        const st = await navigator.permissions.query({ name: "geolocation" });
+        if (st && st.state) { geoGuardarEstado(st.state); return st.state; }
+      }
+    } catch (e) {}
+    return geoEstadoGuardado() || "prompt";
+  }
+  function actualizarChipGeo() {
+    const btn = qs("#btn-geo"); if (!btn) return;
+    const visible = !!state.session && !state.isAdmin;
+    if (!visible) { btn.classList.add("hidden"); return; }
+    const est = geoEstadoGuardado();
+    if (est === "granted" && _watchId != null) { btn.classList.add("hidden"); return; }
+    btn.classList.remove("hidden");
+    btn.textContent = est === "denied" ? "Ubicación desactivada" : "Permitir ubicación";
+    btn.title = est === "denied"
+      ? "El permiso de ubicación está denegado en el navegador. Toca para ver cómo activarlo."
+      : "Toca para permitir que la oficina vea tu ubicación en ruta (solo se pide al tocar este botón).";
+  }
   function iniciarSeguimientoTiempoReal() {
     detenerSeguimiento();
-    if (!navigator.geolocation || !state.session) return;
+    if (!navigator.geolocation || !state.session || state.isAdmin) return;
     try {
       _watchId = navigator.geolocation.watchPosition(pos => {
         if (!state.session) return;
+        if (geoEstadoGuardado() !== "granted") geoGuardarEstado("granted");
         const c = pos.coords || {};
         const lat = c.latitude, lon = c.longitude;
         if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
@@ -388,8 +415,47 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
           _ultimaGeoReportada = { lat, lon, ts: ahora };
           API.reportarUbicacion({ pin: state.session.pin, latitud: lat, longitud: lon, precision: Math.round(c.accuracy || 0) }).catch(() => {});
         }
-      }, () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+      }, (err) => {
+        // Denegado en el navegador: se detiene y NO se vuelve a insistir solo (queda el boton manual)
+        if (err && err.code === 1) { geoGuardarEstado("denied"); detenerSeguimiento(); actualizarChipGeo(); }
+      }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+      actualizarChipGeo();
     } catch (e) {}
+  }
+  // Al entrar: solo se inicia el seguimiento si el permiso YA esta concedido. En prompt/denied
+  // no se llama a watchPosition (eso dispararia el aviso del navegador en cada apertura).
+  async function prepararSeguimiento() {
+    if (!state.session || state.isAdmin || !navigator.geolocation) { actualizarChipGeo(); return; }
+    const est = await geoPermisoActual();
+    if (est === "granted") iniciarSeguimientoTiempoReal();
+    else actualizarChipGeo();
+    try {
+      if (navigator.permissions && navigator.permissions.query) {
+        navigator.permissions.query({ name: "geolocation" }).then(st => {
+          st.onchange = () => { geoGuardarEstado(st.state); if (st.state === "granted") iniciarSeguimientoTiempoReal(); else { detenerSeguimiento(); actualizarChipGeo(); } };
+        }).catch(() => {});
+      }
+    } catch (e) {}
+  }
+  // Unico punto donde se solicita el permiso: el toque explicito del boton.
+  function pedirUbicacionManual() {
+    if (!navigator.geolocation) { toast("Este dispositivo no tiene geolocalización.", 4000); return; }
+    navigator.geolocation.getCurrentPosition(pos => {
+      geoGuardarEstado("granted");
+      iniciarSeguimientoTiempoReal();
+      if (state.session && Number.isFinite(pos.coords?.latitude)) {
+        _ultimaGeoReportada = { lat: pos.coords.latitude, lon: pos.coords.longitude, ts: Date.now() };
+        API.reportarUbicacion({ pin: state.session.pin, latitud: pos.coords.latitude, longitud: pos.coords.longitude, precision: Math.round(pos.coords.accuracy || 0) }).catch(() => {});
+      }
+      toast("Ubicación activada. La oficina podrá verte en ruta.", 3500);
+    }, (err) => {
+      if (err && err.code === 1) {
+        geoGuardarEstado("denied"); actualizarChipGeo();
+        toast("Permiso denegado. Para activarlo: en la barra del navegador toca el candado (o los tres puntos) → Permisos → Ubicación → Permitir, y vuelve a tocar el botón.", 6500);
+      } else {
+        toast("No se pudo obtener tu ubicación ahora. Toca el botón de nuevo en un lugar con señal.", 4500);
+      }
+    }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
   }
 
   async function handleLogin() {
@@ -405,7 +471,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       state.puedeVerDeudas = res.usuario?.puedeVerDeudas !== false;
       state.isAdmin = String(res.usuario?.rol || "").toUpperCase() === "ADMIN";
       saveSession();
-      iniciarSeguimientoTiempoReal();
+      prepararSeguimiento();
       startLiveSync();
       if (state.isAdmin) await loadAdminDashboard();
       else await loadRoute();
@@ -680,6 +746,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       <span class="pill">Pendientes: ${pendientes}</span>`;
 
     renderRouteTotals();
+    actualizarChipGeo();
     renderList();
   }
 
@@ -7648,6 +7715,7 @@ async function loadPreventas(opts = {}) {
     const routeDate = qs("#route-date"); if (routeDate) { routeDate.value = state.routeDate || savedRouteDateLS() || todayISO(); routeDate.addEventListener("change", async () => { state.routeDate = routeDate.value || todayISO(); await loadRoute({ fecha: state.routeDate, idRuta: null, forceToday: false }); }); }
     const btnRouteToday = qs("#btn-route-today"); if (btnRouteToday) btnRouteToday.addEventListener("click", async () => { const t=todayISO(); const de=qs("#route-date"); if(de) de.value=t; state.routeDate=t; await loadRoute({ fecha:t, idRuta:null, forceToday:true }); });
     const btnRouteLoadDate = qs("#btn-route-load-date"); if (btnRouteLoadDate) btnRouteLoadDate.addEventListener("click", async () => { const d=qs("#route-date")?.value || todayISO(); state.routeDate=d; await loadRoute({ fecha:d, idRuta:null }); });
+    qs("#btn-geo")?.addEventListener("click", () => pedirUbicacionManual());
     const sd=qs("#search-deudores"); if(sd) sd.addEventListener("input", renderDeudores);
     const searchEl = qs("#search"); if (searchEl) searchEl.addEventListener("input", renderList);
     const fq = qs("#f-q"); if (fq) fq.addEventListener("input", renderList);
@@ -7816,7 +7884,7 @@ async function loadPreventas(opts = {}) {
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveScrollPos(); });
     const savedMe = (() => { try { return JSON.parse(sessionStorage.getItem("me_scroll") || "null"); } catch (e) { return null; } })();
     if (state.session && state.session.pin && state.session.usuario && state.session.usuario.token) {
-      iniciarSeguimientoTiempoReal();
+      prepararSeguimiento();
       if (state.isAdmin) { if (savedMe && savedMe.view === "admin" && savedMe.admSec) state.admin.section = savedMe.admSec; loadAdminDashboard(); }
       else loadRoute();
     } else {
