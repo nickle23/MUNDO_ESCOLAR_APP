@@ -3,6 +3,17 @@ import crypto from 'crypto';
 
 export function hashToken(t) { return crypto.createHash('sha256').update(String(t || '')).digest('hex'); }
 
+// PINs guardados como 'h:' + SHA-256 (nunca en texto plano en BD ni en respaldos).
+// La verificacion acepta el formato viejo en plano (migracion oportunista al entrar) y el nuevo hasheado.
+export function hashPin(pin) { return 'h:' + crypto.createHash('sha256').update(String(pin ?? '')).digest('hex'); }
+export function pinEsHash(almacenado) { return String(almacenado || '').startsWith('h:'); }
+export function pinCoincide(almacenado, provisto) {
+  const a = String(almacenado ?? '');
+  const p = String(provisto ?? '').trim();
+  if (!a || !p) return false;
+  return pinEsHash(a) ? a === hashPin(p) : a === p;
+}
+
 async function verifyPin(params = {}) {
   const pin = String(params.pin || '').trim();
   if (!pin) throw new Error('PIN requerido.');
@@ -11,26 +22,32 @@ async function verifyPin(params = {}) {
   try {
     r = await pool.request()
       .input('pin', sql.NVarChar(50), pin)
+      .input('pinHash', sql.NVarChar(66), hashPin(pin))
       .query(`
-        SELECT TOP 1 ID_USUARIO, NOMBRE, CONDUCTOR_HOJA, ROL, PUEDE_COBRAR_DEUDAS, ACTIVO,
+        SELECT TOP 1 ID_USUARIO, NOMBRE, CONDUCTOR_HOJA, ROL, PUEDE_COBRAR_DEUDAS, ACTIVO, PIN,
                PUEDE_VER_RUTAS_ANTIGUAS, PUEDE_VER_RUTAS_FUTURAS, PUEDE_VER_DEUDAS, ES_ADMIN_MAESTRO, PUEDE_VER_ASISTENCIAS, PUEDE_VER_PREVENTAS, PUEDE_ELIMINAR_DEUDAS, PUEDE_VER_PINES,
-               (SELECT COUNT(*) FROM dbo.USUARIOS WHERE PIN = @pin AND ACTIVO = 1) AS NCONPIN
+               (SELECT COUNT(*) FROM dbo.USUARIOS WHERE (PIN = @pin OR PIN = @pinHash) AND ACTIVO = 1) AS NCONPIN
         FROM dbo.USUARIOS
-        WHERE PIN = @pin AND ACTIVO = 1
+        WHERE (PIN = @pin OR PIN = @pinHash) AND ACTIVO = 1
       `);
   } catch (e) {
     r = await pool.request()
       .input('pin', sql.NVarChar(50), pin)
+      .input('pinHash', sql.NVarChar(66), hashPin(pin))
       .query(`
-        SELECT TOP 1 ID_USUARIO, NOMBRE, CONDUCTOR_HOJA, ROL, PUEDE_COBRAR_DEUDAS, ACTIVO, ES_ADMIN_MAESTRO,
-               (SELECT COUNT(*) FROM dbo.USUARIOS WHERE PIN = @pin AND ACTIVO = 1) AS NCONPIN
+        SELECT TOP 1 ID_USUARIO, NOMBRE, CONDUCTOR_HOJA, ROL, PUEDE_COBRAR_DEUDAS, ACTIVO, PIN, ES_ADMIN_MAESTRO,
+               (SELECT COUNT(*) FROM dbo.USUARIOS WHERE (PIN = @pin OR PIN = @pinHash) AND ACTIVO = 1) AS NCONPIN
         FROM dbo.USUARIOS
-        WHERE PIN = @pin AND ACTIVO = 1
+        WHERE (PIN = @pin OR PIN = @pinHash) AND ACTIVO = 1
       `);
   }
   const row = r.recordset[0];
   if (!row) throw new Error('PIN inválido o usuario inactivo.');
   if (Number(row.NCONPIN || 0) > 1) throw new Error('Este PIN está asignado a más de un usuario. Contacta al administrador para corregirlo.');
+  // Migracion oportunista: PIN legado en plano -> se guarda hasheado al entrar correctamente
+  if (row.PIN && !pinEsHash(row.PIN)) {
+    try { await pool.request().input('id', sql.NVarChar(50), String(row.ID_USUARIO)).input('h', sql.NVarChar(66), hashPin(pin)).query('UPDATE dbo.USUARIOS SET PIN=@h WHERE ID_USUARIO=@id'); } catch (e) {}
+  }
   // Permisos por seccion del panel: sin fila guardada la seccion queda permitida (compatibilidad)
   const SECCIONES_PANEL = ['dashboard', 'rutas', 'usuarios', 'vendedores', 'clientes', 'deudas'];
   const secciones = {};

@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v257";
+  const APP_VERSION = "v258";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina", OFICINA_TRANSFERENCIA: "por transferencia de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -745,6 +745,23 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       <span class="pill">Rechazadas: ${rechazados}</span>
       <span class="pill">Pendientes: ${pendientes}</span>`;
 
+    // Franja inteligente: proxima parada, total por cobrar y deuda vencida de los clientes de la ruta
+    const smartEl = qs("#route-smart");
+    if (smartEl) {
+      if (!r) { smartEl.classList.add("hidden"); smartEl.innerHTML = ""; }
+      else {
+        const pend = state.entregas.filter(e => !["PAGADO", "ENTREGADO", "RECHAZADO"].includes(String(e.estadoEntrega || "PENDIENTE").toUpperCase()));
+        const prox = pend[0] || null;
+        const porCobrar = roundMoney(pend.reduce((a, e) => a + Math.max(0, num(e.montoCobrar ?? e.totMont) - num(e.totalPagadoHoy)), 0));
+        let deudaVenc = 0;
+        for (const dc of Object.values(state.debtsByClient || {})) for (const it of (dc.items || [])) { if (it.fechaVencimiento && String(it.fechaVencimiento) < todayISO() && num(it.saldoPendiente) > 0) deudaVenc = roundMoney(deudaVenc + num(it.saldoPendiente)); }
+        smartEl.classList.remove("hidden");
+        smartEl.classList.toggle("warn", deudaVenc > 0);
+        smartEl.innerHTML = prox
+          ? `Siguiente parada: <strong>${esc(prox.cliente || "")}</strong>${prox.zona ? ` · Zona: ${esc(prox.zona)}` : ""} · Por cobrar en pendientes: <strong>${money(porCobrar)}</strong>${deudaVenc > 0 ? ` · <strong>Deuda vencida en tus clientes: ${money(deudaVenc)}</strong>` : ""}`
+          : `Ruta al día: no quedan pendientes por cobrar.${deudaVenc > 0 ? ` Ojo: tus clientes tienen <strong>${money(deudaVenc)}</strong> en deuda vencida (revísala en Deudores).` : ""}`;
+      }
+    }
     renderRouteTotals();
     actualizarChipGeo();
     renderList();
@@ -2373,6 +2390,22 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     } catch (e) { box.innerHTML = `<span class="msg err">${esc(e.message || String(e))}</span>`; }
   }
 
+  function renderAlertasDashboard(res) {
+    const card = qs("#admin-alertas-card"), body = qs("#admin-alertas-body");
+    if (!card || !body) return;
+    const lista = Array.isArray(res?.rutasAbiertasAnteriores) ? res.rutasAbiertasAnteriores : [];
+    if (!lista.length) { card.classList.add("hidden"); body.innerHTML = ""; return; }
+    card.classList.remove("hidden");
+    body.innerHTML = lista.map(r => `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:5px 0;border-top:1px solid var(--border)"><span><strong>${esc(r.conductor || r.idRuta)}</strong> · ${esc(fmtFechaCorta(r.fecha))} · ${esc(r.hoja || r.idRuta)} <span class="badge st-PARCIAL">${esc(r.estado || "ABIERTA")}</span></span><button type="button" class="btn btn-light btn-small" data-alerta-ver="${esc(r.fecha)}">Ver</button></div>`).join("")
+      + `<div style="margin-top:6px">Estas rutas quedaron sin finalizar: cada repartidor las verá automáticamente al abrir la app (puede seguir trabajando en ellas). Ábrelas desde aquí para revisarlas.</div>`;
+    qsa("[data-alerta-ver]", body).forEach(b => b.addEventListener("click", async () => {
+      const f = b.getAttribute("data-alerta-ver");
+      const fe = qs("#admin-fecha"); if (fe) fe.value = f;
+      state.admin.fecha = f;
+      await loadAdminSection("rutas");
+    }));
+  }
+
   function renderAdminDashboard(res) {
     const sum = qs("#admin-summary");
     const tot = qs("#admin-totals");
@@ -2395,6 +2428,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     const avRutTot = roundMoney(rutas.reduce((a,r)=>a+num(r.autoventaTotal),0));
     const notaEl = qs("#admin-summary-note");
     if (notaEl) notaEl.textContent = `Recaudado en las rutas de la fecha = pagos de pedidos ${money(pagPedTot)} + cobro de deudas en esas rutas ${money(cobRutTot)} + autoventa ${money(avRutTot)}. El monto de pedidos es el valor vendido de la fecha (cobrado o por cobrar); por eso el recaudado puede ser menor — o mayor si incluye cobros de deudas anteriores.`;
+    renderAlertasDashboard(res);
     if (tot) {
       tot.classList.remove("hidden");
       tot.innerHTML = `

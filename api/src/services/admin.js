@@ -1,5 +1,5 @@
 ﻿import { getPool, sql } from '../db.js';
-import { requireAuth } from './auth.js';
+import { requireAuth, hashPin, pinCoincide, pinEsHash } from './auth.js';
 import { toNum, round2, toDateStr, todayISO, parseAgregados, calcAgregadosTotals } from '../utils.js';
 import { actualizarSaldoClienteTx, registrarMovimientoTx, crearDeudaTx } from './debts.js';
 
@@ -229,10 +229,21 @@ export async function adminDashboard(params) {
     }
   } catch (e) {}
 
+  // Alerta inteligente: rutas que quedaron ABIERTAS de dias anteriores (sin finalizar)
+  let rutasAbiertasAnteriores = [];
+  try {
+    const raPrev = await pool.request().input('hoy', sql.Date, todayISO()).query(`
+      SELECT TOP 10 ID_RUTA, FECHA, CONDUCTOR, HOJA, ESTADO FROM dbo.INDICE_RUTAS
+      WHERE FECHA < @hoy AND UPPER(ISNULL(ESTADO,'')) NOT IN ('FINALIZADA','CERRADA','ANULADA')
+      ORDER BY FECHA DESC, CREADO_EN DESC`);
+    rutasAbiertasAnteriores = raPrev.recordset.map(r => ({ idRuta: String(r.ID_RUTA), fecha: toDateStr(r.FECHA), conductor: r.CONDUCTOR || '', hoja: r.HOJA || '', estado: String(r.ESTADO || '') }));
+  } catch (e) {}
+
   return {
     ok: true,
     fecha,
     enLinea,
+    rutasAbiertasAnteriores,
     rutas: rutas.recordset.map(r => {
       const avD = avDashboard[String(r.ID_RUTA)] || {};
       const avTotD = round2(toNum(avD.TOT));
@@ -438,7 +449,7 @@ export async function adminDeleteDeuda(params) {
   const confirmPin = cleanStr(params.confirmPin ?? params.password ?? params.contrasena, 50);
   if (!confirmPin) throw new Error('Ingresa tu contraseña para eliminar la deuda.');
   const pr = await pool.request().input('id', sql.NVarChar(50), user.id).query('SELECT TOP 1 PIN FROM dbo.USUARIOS WHERE ID_USUARIO=@id AND ACTIVO=1');
-  if (!pr.recordset[0] || String(pr.recordset[0].PIN || '') !== confirmPin) throw new Error('Contraseña incorrecta. No se eliminó nada.');
+  if (!pr.recordset[0] || !pinCoincide(pr.recordset[0].PIN, confirmPin)) throw new Error('Contraseña incorrecta. No se eliminó nada.');
   const dr = await pool.request().input('id', sql.NVarChar(100), idDeuda).query('SELECT TOP 1 * FROM dbo.DEUDAS WHERE ID_DEUDA=@id');
   const d = dr.recordset[0];
   if (!d) throw new Error('La deuda indicada no existe (puede que ya se haya eliminado).');
@@ -628,7 +639,7 @@ export async function adminListUsuarios(params) {
     return {
       idUsuario: u.ID_USUARIO, nombre: u.NOMBRE || '', conductorHoja: u.CONDUCTOR_HOJA || '', dni: hasDniL ? (u.DNI || '') : '',
       // PIN enmascarado salvo maestro, permiso explicito o la propia cuenta
-      pin: (puedeVerPines || String(u.ID_USUARIO) === String(user.id)) ? (u.PIN || '') : (u.PIN ? '••••' : ''),
+      pin: pinEsHash(u.PIN) ? '••••••' : (puedeVerPines || String(u.ID_USUARIO) === String(user.id)) ? (u.PIN || '') : (u.PIN ? '••••' : ''),
       puedeVerPines: hasPpinL ? !!u.PUEDE_VER_PINES : false,
       secciones: permisosMap[String(u.ID_USUARIO)] || {},
       rol: u.ROL || 'REPARTIDOR', activo: !!u.ACTIVO, puedeCobrarDeudas: !!u.PUEDE_COBRAR_DEUDAS, notas: u.NOTAS || '',
@@ -671,6 +682,7 @@ export async function adminSaveUsuario(params) {
   const nombre = cleanStr(params.nombre, 150);
   const conductorHoja = cleanStr(params.conductorHoja, 150) || nombre;
   let pinUsuario = cleanStr(params.userPin ?? params.pinUsuario ?? params.nuevoPin, 50);
+  if (pinUsuario && /^[•·*]+$/.test(pinUsuario)) pinUsuario = ''; // viene enmascarado (hash): se conserva el actual
   const rol = cleanStr(params.rol, 30).toUpperCase() || 'REPARTIDOR';
   const activo = params.activo === false || String(params.activo) === '0' ? 0 : 1;
   const puedeCobrarIn = params.puedeCobrarDeudas === true || String(params.puedeCobrarDeudas) === '1' ? 1 : 0;
@@ -695,8 +707,8 @@ export async function adminSaveUsuario(params) {
   if (!['ADMIN','REPARTIDOR'].includes(rol)) throw new Error('Rol inválido.');
   const dni = validarDniObligatorio(params.dni);
   // PIN único por usuario: sin esto, dos cuentas con el mismo PIN se cruzan al ingresar
-  const pinDup = await pool.request().input('pin', sql.NVarChar(50), pinUsuario).input('id', sql.NVarChar(50), idUsuario)
-    .query('SELECT TOP 1 ID_USUARIO, NOMBRE, ACTIVO FROM dbo.USUARIOS WHERE PIN=@pin AND ID_USUARIO<>@id ORDER BY ACTIVO DESC, ID_USUARIO ASC');
+  const pinDup = await pool.request().input('pin', sql.NVarChar(50), pinUsuario).input('pinHash', sql.NVarChar(66), pinEsHash(pinUsuario) ? pinUsuario : hashPin(pinUsuario)).input('id', sql.NVarChar(50), idUsuario)
+    .query('SELECT TOP 1 ID_USUARIO, NOMBRE, ACTIVO FROM dbo.USUARIOS WHERE (PIN=@pin OR PIN=@pinHash) AND ID_USUARIO<>@id ORDER BY ACTIVO DESC, ID_USUARIO ASC');
   if (pinDup.recordset[0]) {
     const uDup = pinDup.recordset[0];
     throw new Error(`Ese PIN ya está en uso por ${uDup.NOMBRE || uDup.ID_USUARIO}${uDup.ACTIVO ? '' : ' (usuario inactivo)'} (${uDup.ID_USUARIO}). Usa un PIN nuevo y único.`);
@@ -745,7 +757,8 @@ export async function adminSaveUsuario(params) {
   // Permisos por seccion del panel: SOLO el admin maestro los cambia
   const seccionesIn = (actorEsMaestro && params.secciones && typeof params.secciones === 'object') ? params.secciones : null;
   if (seccionesIn && editingSelf && !user.esAdminMaestro && seccionesIn.usuarios === false) throw new Error('No puedes quitarte el acceso a la sección Usuarios desde tu propia sesión.');
-  const req = pool.request().input('id',sql.NVarChar(50),idUsuario).input('nombre',sql.NVarChar(150),nombre).input('conductor',sql.NVarChar(150),conductorHoja).input('pin',sql.NVarChar(50),pinUsuario).input('rol',sql.NVarChar(30),rol).input('activo',sql.Bit,activo).input('pcd',sql.Bit,puedeCobrar).input('notas',sql.NVarChar(500),notas);
+  const pinAGuardar = pinEsHash(pinUsuario) ? pinUsuario : hashPin(pinUsuario);
+  const req = pool.request().input('id',sql.NVarChar(50),idUsuario).input('nombre',sql.NVarChar(150),nombre).input('conductor',sql.NVarChar(150),conductorHoja).input('pin',sql.NVarChar(100),pinAGuardar).input('rol',sql.NVarChar(30),rol).input('activo',sql.Bit,activo).input('pcd',sql.Bit,puedeCobrar).input('notas',sql.NVarChar(500),notas);
   if (hasTel1) req.input('tel', sql.NVarChar(50), telefono);
   if (hasTel) req.input('tels', sql.NVarChar(sql.MAX), JSON.stringify(telefonos));
   if (hasDir) req.input('dir', sql.NVarChar(300), direccion);
@@ -769,13 +782,15 @@ export async function adminSaveUsuario(params) {
         .query("IF EXISTS (SELECT 1 FROM dbo.PERMISOS_USUARIO WHERE ID_USUARIO=@id AND SECCION=@sec) UPDATE dbo.PERMISOS_USUARIO SET PERMITIDO=@perm, ACTUALIZADO_POR=@usr, ACTUALIZADO_EN=SYSUTCDATETIME() WHERE ID_USUARIO=@id AND SECCION=@sec; ELSE INSERT INTO dbo.PERMISOS_USUARIO (ID_USUARIO,SECCION,PERMITIDO,ACTUALIZADO_POR) VALUES (@id,@sec,@perm,@usr);");
     }
   }
+  let pinCambio = false;
   try {
-    const pinCambio = !!exists.recordset[0] && String(exists.recordset[0].PIN_ACTUAL || '') !== pinUsuario;
+    const pinActualDb = String(exists.recordset[0]?.PIN_ACTUAL || '');
+    pinCambio = !!exists.recordset[0] && !(pinEsHash(pinUsuario) ? pinActualDb === pinUsuario : pinCoincide(pinActualDb, pinUsuario));
     if (exists.recordset[0] && (pinCambio || !activo)) {
       await pool.request().input('id', sql.NVarChar(50), idUsuario).query('UPDATE dbo.SESIONES_USUARIO SET ACTIVA=0, DESCONECTADO_EN=SYSUTCDATETIME() WHERE ID_USUARIO=@id AND ACTIVA=1');
     }
   } catch (e) {}
-  await logMovSuelto(pool, user, { tipo: 'USUARIO_GUARDADO', resultado: exists.recordset[0] ? 'USUARIO_ACTUALIZADO' : 'USUARIO_CREADO', observacion: `Usuario ${idUsuario} (${rol}) ${activo ? 'activo' : 'INACTIVO'}${(!!exists.recordset[0] && String(exists.recordset[0].PIN_ACTUAL || '') !== pinUsuario) ? ' · PIN cambiado (sesiones cerradas)' : ''}${!activo ? ' · sesiones cerradas' : ''}` });
+  await logMovSuelto(pool, user, { tipo: 'USUARIO_GUARDADO', resultado: exists.recordset[0] ? 'USUARIO_ACTUALIZADO' : 'USUARIO_CREADO', observacion: `Usuario ${idUsuario} (${rol}) ${activo ? 'activo' : 'INACTIVO'}${pinCambio ? ' · PIN cambiado (sesiones cerradas)' : ''}${!activo ? ' · sesiones cerradas' : ''}` });
   return { ok:true, idUsuario };
 }
 
@@ -1489,7 +1504,7 @@ export async function adminDeleteRuta(params) {
   if (!confirmPin) throw new Error('Ingresa tu contraseña para eliminar definitivamente la ruta.');
   const pr = await pool.request().input('id', sql.NVarChar(50), user.id).query('SELECT TOP 1 PIN FROM dbo.USUARIOS WHERE ID_USUARIO=@id AND ACTIVO=1');
   const pinReal = cleanStr(pr.recordset[0]?.PIN, 50);
-  if (!pinReal || confirmPin !== pinReal) throw new Error('Contraseña incorrecta. La ruta no fue eliminada.');
+  if (!pinReal || !pinCoincide(pinReal, confirmPin)) throw new Error('Contraseña incorrecta. La ruta no fue eliminada.');
 
   const tx = new sql.Transaction(pool);
   await tx.begin();
@@ -1756,7 +1771,7 @@ export async function adminRestore(params) {
   const confirmPin = cleanStr(params.confirmPin ?? params.password ?? params.contrasena, 50);
   if (!confirmPin) throw new Error('Ingresa tu contraseña para restaurar el respaldo.');
   const pr = await pool.request().input('id', sql.NVarChar(50), user.id).query('SELECT TOP 1 PIN FROM dbo.USUARIOS WHERE ID_USUARIO=@id AND ACTIVO=1');
-  if (!pr.recordset[0] || String(pr.recordset[0].PIN || '') !== confirmPin) throw new Error('Contraseña incorrecta. No se restauró nada.');
+  if (!pr.recordset[0] || !pinCoincide(pr.recordset[0].PIN, confirmPin)) throw new Error('Contraseña incorrecta. No se restauró nada.');
   const backup = params.backup;
   if (!backup || typeof backup !== 'object' || !backup.tablas || !Array.isArray(backup.tablas.USUARIOS) || !backup.tablas.USUARIOS.length) {
     throw new Error('Respaldo inválido o vacío.');
@@ -1848,7 +1863,7 @@ export async function adminResetSistema(params) {
   const confirmPin = cleanStr(params.confirmPin ?? params.password ?? params.contrasena, 50);
   if (!confirmPin) throw new Error('Ingresa tu contraseña para reiniciar el sistema.');
   const pr = await pool.request().input('id', sql.NVarChar(50), user.id).query('SELECT TOP 1 PIN FROM dbo.USUARIOS WHERE ID_USUARIO=@id AND ACTIVO=1');
-  if (!pr.recordset[0] || String(pr.recordset[0].PIN || '') !== confirmPin) throw new Error('Contraseña incorrecta. No se reinició nada.');
+  if (!pr.recordset[0] || !pinCoincide(pr.recordset[0].PIN, confirmPin)) throw new Error('Contraseña incorrecta. No se reinició nada.');
   let respaldoPrevio = '';
   try { const rb = await crearBackupJSON({ generadoPor: 'previo-reinicio-' + user.id }); respaldoPrevio = rb.archivo || ''; } catch (e) {}
   const maestroRes = await pool.request().input('id', sql.NVarChar(50), String(user.id)).query('SELECT * FROM dbo.USUARIOS WHERE ID_USUARIO=@id');
@@ -2195,7 +2210,7 @@ export async function adminDeleteMovimiento(params) {
   const confirmPin = cleanStr(params.confirmPin ?? params.password ?? params.contrasena, 50);
   if (!confirmPin) throw new Error('Ingresa tu contraseña para eliminar el registro.');
   const pr = await pool.request().input('id', sql.NVarChar(50), user.id).query('SELECT TOP 1 PIN FROM dbo.USUARIOS WHERE ID_USUARIO=@id AND ACTIVO=1');
-  if (!pr.recordset[0] || String(pr.recordset[0].PIN || '') !== confirmPin) throw new Error('Contraseña incorrecta. No se eliminó nada.');
+  if (!pr.recordset[0] || !pinCoincide(pr.recordset[0].PIN, confirmPin)) throw new Error('Contraseña incorrecta. No se eliminó nada.');
   const cur = await pool.request().input('id', sql.NVarChar(100), idMovimiento).query('SELECT TOP 1 * FROM dbo.MOVIMIENTOS WHERE ID_MOVIMIENTO=@id');
   const mov = cur.recordset[0];
   if (!mov) throw new Error('El movimiento indicado no existe.');
@@ -2227,7 +2242,7 @@ export async function adminDeleteMovimientosRango(params) {
   const confirmPin = cleanStr(params.confirmPin ?? params.password ?? params.contrasena, 50);
   if (!confirmPin) throw new Error('Ingresa tu contraseña para eliminar movimientos.');
   const pr = await pool.request().input('id', sql.NVarChar(50), user.id).query('SELECT TOP 1 PIN FROM dbo.USUARIOS WHERE ID_USUARIO=@id AND ACTIVO=1');
-  if (!pr.recordset[0] || String(pr.recordset[0].PIN || '') !== confirmPin) throw new Error('Contraseña incorrecta. No se eliminó nada.');
+  if (!pr.recordset[0] || !pinCoincide(pr.recordset[0].PIN, confirmPin)) throw new Error('Contraseña incorrecta. No se eliminó nada.');
   const todos = params.todos === true || params.todos === 'true' || params.todos === 1 || params.todos === '1';
   const desde = toDateStr(params.desde || '');
   const hasta = toDateStr(params.hasta || '');

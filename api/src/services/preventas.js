@@ -1,5 +1,5 @@
 import { getPool, sql } from '../db.js';
-import { requireAuth } from './auth.js';
+import { requireAuth, pinCoincide } from './auth.js';
 import { toNum, round2, toDateStr, todayISO } from '../utils.js';
 import { clienteEsDelRepartidor, clienteTieneCobroAsignadoAbierto } from './debts.js';
 
@@ -197,7 +197,7 @@ async function verificarPin(pool, user, pin) {
   const confirmPin = cleanStr(pin, 50);
   if (!confirmPin) throw new Error('Ingresa tu contraseña para confirmar.');
   const pr = await pool.request().input('id', sql.NVarChar(50), String(user.id)).query('SELECT TOP 1 PIN FROM dbo.USUARIOS WHERE ID_USUARIO=@id AND ACTIVO=1');
-  if (!pr.recordset[0] || String(pr.recordset[0].PIN || '') !== confirmPin) throw new Error('Contraseña incorrecta. No se hizo ningún cambio.');
+  if (!pr.recordset[0] || !pinCoincide(pr.recordset[0].PIN, confirmPin)) throw new Error('Contraseña incorrecta. No se hizo ningún cambio.');
 }
 
 // Cuotas con sus abonos activos y estado calculado (regla unica para todo el modulo)

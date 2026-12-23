@@ -1,5 +1,5 @@
 import { getPool, sql } from '../db.js';
-import { requireAuth } from './auth.js';
+import { requireAuth, pinCoincide } from './auth.js';
 import { toNum, round2, toDateStr, todayISO, feriadosPeru } from '../utils.js';
 import { registrarMovimientoTx } from './debts.js';
 
@@ -401,7 +401,7 @@ export async function asistenciasEliminarRegistros(params) {
   const confirmPin = cleanStr(params.confirmPin ?? params.password ?? params.contrasena, 50);
   if (!confirmPin) throw new Error('Ingresa tu contraseña para eliminar registros.');
   const pr = await pool.request().input('id', sql.NVarChar(50), user.id).query('SELECT TOP 1 PIN FROM dbo.USUARIOS WHERE ID_USUARIO=@id AND ACTIVO=1');
-  if (!pr.recordset[0] || String(pr.recordset[0].PIN || '') !== confirmPin) throw new Error('Contraseña incorrecta. No se eliminó nada.');
+  if (!pr.recordset[0] || !pinCoincide(pr.recordset[0].PIN, confirmPin)) throw new Error('Contraseña incorrecta. No se eliminó nada.');
   const desde = fechaValida(params.desde);
   const hasta = fechaValida(params.hasta || params.desde);
   if (hasta < desde) throw new Error('La fecha hasta no puede ser anterior a la fecha desde.');
