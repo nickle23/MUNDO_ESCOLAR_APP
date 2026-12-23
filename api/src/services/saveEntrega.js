@@ -6,8 +6,8 @@ import { registrarPagoPreventaTx, auditarPreventa } from './preventas.js';
 
 // Medios con los que se puede entregar el vuelto (todos los metodos de pago del sistema + oficina).
 // REPARTIDOR_EFECTIVO es el valor legado y se conserva para leer datos antiguos.
-export const VUELTO_VIAS = ['EFECTIVO', 'YAPE', 'TRANSFERENCIA', 'OFICINA_YAPE', 'OFICINA_EFECTIVO', 'REPARTIDOR_EFECTIVO'];
-export const VUELTO_VIA_LABEL = { EFECTIVO: 'en efectivo por el repartidor', REPARTIDOR_EFECTIVO: 'en efectivo por el repartidor', YAPE: 'por Yape del repartidor', TRANSFERENCIA: 'por transferencia del repartidor', OFICINA_YAPE: 'vía Yape de oficina', OFICINA_EFECTIVO: 'en efectivo de oficina' };
+export const VUELTO_VIAS = ['EFECTIVO', 'YAPE', 'TRANSFERENCIA', 'OFICINA_YAPE', 'OFICINA_EFECTIVO', 'OFICINA_TRANSFERENCIA', 'REPARTIDOR_EFECTIVO'];
+export const VUELTO_VIA_LABEL = { EFECTIVO: 'en efectivo por el repartidor', REPARTIDOR_EFECTIVO: 'en efectivo por el repartidor', YAPE: 'por Yape del repartidor', TRANSFERENCIA: 'por transferencia del repartidor', OFICINA_YAPE: 'vía Yape de oficina', OFICINA_EFECTIVO: 'en efectivo de oficina', OFICINA_TRANSFERENCIA: 'por transferencia de oficina' };
 
 function ensureAssigned(route, user, { adminEdit=false } = {}) {
   const estado = norm(route.ESTADO);
