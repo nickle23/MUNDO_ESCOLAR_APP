@@ -59,13 +59,15 @@
     }
 
     // POST: send as text/plain to avoid preflight where possible; Apps Script reads e.postData.contents
+    // Restaurar/reiniciar tardan mas que una consulta normal: se les da timeout amplio
+    const timeoutMs = (action === "adminRestore" || action === "adminResetSistema") ? 180000 : 20000;
     const body = JSON.stringify({ action, ...payload });
     const res = await fetchWithTimeout(base, {
       method: "POST",
       redirect: "follow",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
       body,
-    });
+    }, timeoutMs);
     const text = await res.text();
     const __j = parseResponse(text);
     checkSessionClosed(__j, action);

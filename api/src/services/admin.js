@@ -1701,6 +1701,8 @@ export async function adminFinalizarRuta(params) {
 // ===== ADMIN: RESPALDOS =====
 const BACKUP_TABLAS = ['CONFIG', 'USUARIOS', 'PERMISOS_USUARIO', 'VENDEDORES', 'CLIENTES', 'INDICE_RUTAS', 'ENTREGAS', 'DEUDAS', 'MOVIMIENTOS', 'SESIONES_USUARIO', 'CARGA_AUTOVENTA', 'VENTAS_AUTOVENTA', 'EMPLEADOS_ASISTENCIA', 'REGISTROS_ASISTENCIA', 'FERIADOS_ASISTENCIA'];
 const BACKUP_ORDEN_BORRADO = ['REGISTROS_ASISTENCIA', 'EMPLEADOS_ASISTENCIA', 'FERIADOS_ASISTENCIA', 'VENTAS_AUTOVENTA', 'CARGA_AUTOVENTA', 'SESIONES_USUARIO', 'MOVIMIENTOS', 'DEUDAS', 'ENTREGAS', 'INDICE_RUTAS', 'CLIENTES', 'VENDEDORES', 'PERMISOS_USUARIO', 'USUARIOS', 'CONFIG'];
+// PRE VENTAS (hijos antes que padres por sus FKs: PAGOS->CRONOGRAMA->PREVENTA_CLIENTES->PREVENTAS)
+const ORDEN_BORRADO_PV = ['PAGOS_PREVENTA', 'DESPACHOS_PREVENTA', 'CRONOGRAMA_PREVENTA', 'CREDITOS_PREVENTA', 'PERMISOS_PREVENTA', 'AUDITORIA_PREVENTA', 'PREVENTA_CLIENTES', 'PREVENTAS'];
 
 export async function adminBackup(params) {
   const user = await requireAuth(params);
@@ -1764,7 +1766,9 @@ export async function adminRestore(params) {
   for (const t of tablasNuevasAsist) if (!Array.isArray(backup.tablas[t])) backup.tablas[t] = [];
   if (backup.conteos) for (const t of tablasNuevasAsist) if (backup.conteos[t] !== undefined && Number(backup.conteos[t]) !== backup.tablas[t].length) throw new Error('Los conteos del respaldo no calzan con su contenido. No se restauró nada.');
   const colsDe = async (t) => {
-    const r = await pool.request().input('t', sql.NVarChar(100), t)
+    // Por la MISMA conexion de la transaccion: otra conexion del pool se bloquea con los
+    // bloqueos de esquema que dejan los ALTER TABLE ... NOCHECK dentro de la transaccion
+    const r = await new sql.Request(tx).input('t', sql.NVarChar(100), t)
       .query("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA='dbo' AND TABLE_NAME=@t");
     return new Set(r.recordset.map(x => String(x.COLUMN_NAME)));
   };
@@ -1773,7 +1777,12 @@ export async function adminRestore(params) {
   try {
     // Unica via autorizada para borrar movimientos: contexto de sesion solo durante la restauracion confirmada
     await new sql.Request(tx).query("EXEC sp_set_session_context N'ME_PERMITIR_BORRADO_MOVIMIENTOS', '1'");
-    for (const t of [...tablasBackup.filter(t => !BACKUP_TABLAS.includes(t)), ...BACKUP_ORDEN_BORRADO]) {
+    const ordenBorrar = [...new Set([...ORDEN_BORRADO_PV, ...tablasBackup.filter(t => !BACKUP_TABLAS.includes(t)), ...BACKUP_ORDEN_BORRADO])];
+    for (const t of tablasBackup) {
+      const hasT = (await new sql.Request(tx).query(`SELECT OBJECT_ID('dbo.${t}','U') AS o`)).recordset[0]?.o != null;
+      if (hasT) await new sql.Request(tx).query(`ALTER TABLE dbo.${t} NOCHECK CONSTRAINT ALL`);
+    }
+    for (const t of ordenBorrar) {
       const has = (await new sql.Request(tx).query(`SELECT OBJECT_ID('dbo.${t}','U') AS o`)).recordset[0]?.o != null;
       if (has) await new sql.Request(tx).query(`DELETE FROM dbo.${t}`);
     }
@@ -1786,11 +1795,15 @@ export async function adminRestore(params) {
       for (const f of filas) { if (f && typeof f === 'object') Object.keys(f).forEach(k => { if (colsSet.has(k)) colSet.add(k); }); }
       const colList = [...colSet];
       if (!colList.length) continue;
-      for (const fila of filas) {
-        if (!fila || typeof fila !== 'object') continue;
+      // Insercion por lotes (una fila por viaje tardaba demasiado y agotaba el timeout del driver)
+      const validas = filas.filter(f => f && typeof f === 'object');
+      const porLote = Math.max(1, Math.min(200, Math.floor(1900 / colList.length)));
+      for (let i = 0; i < validas.length; i += porLote) {
+        const lote = validas.slice(i, i + porLote);
         const req = new sql.Request(tx);
-        colList.forEach((c, i) => req.input('v' + i, fila[c] === undefined ? null : fila[c]));
-        await req.query(`INSERT INTO dbo.${t} (${colList.join(',')}) VALUES (${colList.map((c, i) => '@v' + i).join(',')})`);
+        req.timeout = 120000;
+        const grupos = lote.map((fila, fi) => `(${colList.map((c, ci) => { req.input(`v${fi}_${ci}`, fila[c] === undefined ? null : fila[c]); return `@v${fi}_${ci}`; }).join(',')})`);
+        await req.query(`INSERT INTO dbo.${t} (${colList.join(',')}) VALUES ${grupos.join(',')}`);
       }
     }
     // Verificacion final dentro de la transaccion: cada tabla debe quedar con exactamente las filas del respaldo
@@ -1798,6 +1811,10 @@ export async function adminRestore(params) {
       const esperado = backup.tablas[t].length;
       const actual = (await new sql.Request(tx).query(`SELECT COUNT(*) AS n FROM dbo.${t}`)).recordset[0]?.n;
       if (Number(actual) !== esperado) throw new Error(`La restauración no quedó completa en la tabla ${t} (${actual} de ${esperado} filas). No se restauró nada.`);
+    }
+    for (const t of tablasBackup) {
+      const hasT = (await new sql.Request(tx).query(`SELECT OBJECT_ID('dbo.${t}','U') AS o`)).recordset[0]?.o != null;
+      if (hasT) await new sql.Request(tx).query(`ALTER TABLE dbo.${t} WITH CHECK CHECK CONSTRAINT ALL`);
     }
     await tx.commit();
   } catch (e) {
@@ -1835,11 +1852,18 @@ export async function adminResetSistema(params) {
   await tx.begin();
   try {
     await new sql.Request(tx).query("EXEC sp_set_session_context N'ME_PERMITIR_BORRADO_MOVIMIENTOS', '1'");
-    for (const t of BACKUP_ORDEN_BORRADO) {
-      const has = (await new sql.Request(tx).query(`SELECT OBJECT_ID('dbo.${t}','U') AS o`)).recordset[0]?.o != null;
-      if (has) await new sql.Request(tx).query(`DELETE FROM dbo.${t}`);
+    const todasTablas = (await new sql.Request(tx).query("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA='dbo' AND TABLE_TYPE='BASE TABLE'")).recordset.map(x => String(x.TABLE_NAME));
+    const ordenReset = [...new Set([...ORDEN_BORRADO_PV, ...BACKUP_ORDEN_BORRADO, ...todasTablas])];
+    for (const t of ordenReset) {
+      if (todasTablas.includes(t)) await new sql.Request(tx).query(`ALTER TABLE dbo.${t} NOCHECK CONSTRAINT ALL`);
     }
-    const colsSet = new Set((await pool.request().query("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA='dbo' AND TABLE_NAME='USUARIOS'")).recordset.map(x => String(x.COLUMN_NAME)));
+    for (const t of ordenReset) {
+      if (todasTablas.includes(t)) await new sql.Request(tx).query(`DELETE FROM dbo.${t}`);
+    }
+    for (const t of ordenReset) {
+      if (todasTablas.includes(t)) await new sql.Request(tx).query(`ALTER TABLE dbo.${t} WITH CHECK CHECK CONSTRAINT ALL`);
+    }
+    const colsSet = new Set((await new sql.Request(tx).query("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA='dbo' AND TABLE_NAME='USUARIOS'")).recordset.map(x => String(x.COLUMN_NAME)));
     const colList = Object.keys(maestroRow).filter(c => colsSet.has(c));
     const rq = new sql.Request(tx);
     colList.forEach((c, i) => rq.input('v' + i, maestroRow[c] === undefined ? null : maestroRow[c]));

@@ -10,6 +10,7 @@ const config = {
   user: process.env.DB_USER,
   password: process.env.DB_PASSWORD,
   database: process.env.DB_NAME || 'MUNDO_ESCOLAR',
+  requestTimeout: 120000, // operaciones largas (restaurar/reiniciar/cierres) sin abortar a los 15s
   options: {
     encrypt: String(process.env.DB_ENCRYPT || 'false') === 'true',
     trustServerCertificate: String(process.env.DB_TRUST_SERVER_CERT || 'true') === 'true',

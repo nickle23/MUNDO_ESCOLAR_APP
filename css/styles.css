@@ -1,14 +1,14 @@
 ﻿:root {
-  /* Light theme - SAP Fiori style, suave para la vista: grises calidos, sin blanco puro */
-  --bg: #e9eae7;
-  --bg-subtle: #e0e2de;
-  --card: #fafaf8;
-  --text: #2f3437;
-  --text-strong: #1d2327;
-  --muted: #5c6266;
+  /* Light theme - SAP Fiori 3: fondo frio suave, tarjetas blancas, azul SAP */
+  --bg: #f4f6f8;
+  --bg-subtle: #eaeef2;
+  --card: #ffffff;
+  --text: #32363a;
+  --text-strong: #1d2d3d;
+  --muted: #5b6770;
   --primary: #0a6ed1;
   --primary-dark: #0854a0;
-  --primary-soft: #e8f2fb;
+  --primary-soft: #eaf3fc;
   --danger: #bb0000;
   --danger-soft: #fdecec;
   --success: #107e3e;
@@ -16,12 +16,13 @@
   --warning: #925f00;
   --warning-soft: #fbf0d9;
   --info-soft: #e8f2fb;
-  --border: #c9cec9;
-  --border-strong: #9aa39a;
-  --input-bg: #fcfcfa;
-  --focus: rgba(10, 110, 209, 0.22);
+  --border: #d9d9d9;
+  --border-strong: #89919a;
+  --input-bg: #ffffff;
+  --focus: rgba(10, 110, 209, 0.28);
   --radius: 6px;
-  --shadow: 0 1px 2px rgba(0,0,0,0.05);
+  --shadow: 0 1px 3px rgba(16, 24, 40, 0.07), 0 1px 2px rgba(16, 24, 40, 0.05);
+  --shadow-lg: 0 12px 32px rgba(16, 24, 40, 0.20), 0 2px 6px rgba(16, 24, 40, 0.10);
 }
 * { box-sizing: border-box; }
 html { min-height: 100%; background: var(--bg); }
@@ -239,15 +240,16 @@ textarea { resize: vertical; min-height: 64px; }
 
 /* ================= DARK THEME (low eye strain, high contrast) ================= */
 body.dark {
-  --bg: #1d2126;
-  --bg-subtle: #262b30;
-  --card: #2b2f34;
-  --text: #e8eaeb;
-  --text-strong: #f5f6f7;
-  --muted: #b2b9be;
-  --primary: #5aa7f0;
-  --primary-dark: #7db8ff;
-  --primary-soft: #1d3a57;
+  /* Dark theme - SAP Fiori dark: azul-gris profundo, alto contraste */
+  --bg: #14181d;
+  --bg-subtle: #1e242b;
+  --card: #232a32;
+  --text: #d9dee3;
+  --text-strong: #f4f7fa;
+  --muted: #a7b0ba;
+  --primary: #6db3f2;
+  --primary-dark: #9cc8f8;
+  --primary-soft: #173a5c;
   --danger: #ff9b9b;
   --danger-soft: #3d2525;
   --success: #8fd19e;
@@ -255,10 +257,12 @@ body.dark {
   --warning: #ffd480;
   --warning-soft: #3e331d;
   --info-soft: #1d3550;
-  --border: #43484e;
-  --border-strong: #6a7076;
-  --input-bg: #222528;
-  --focus: rgba(90, 167, 240, 0.32);
+  --border: #39424c;
+  --border-strong: #5c6773;
+  --input-bg: #1a2027;
+  --focus: rgba(109, 179, 242, 0.38);
+  --shadow: 0 1px 3px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-lg: 0 14px 36px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.40);
   color-scheme: dark;
 }
 body.dark .topbar { background: #1c2b3a; border-bottom-color: #4ea1ff; }
@@ -1197,3 +1201,53 @@ body.dark .admin-nav-btn:hover, body.dark .route-nav-btn:hover { background: #2d
 body.dark .admin-nav-btn.active, body.dark .route-nav-btn.active { background: var(--card); border-color: #79a8df; border-bottom-color: #79a8df; color: #9dc9ff; }
 @media (min-width: 640px) { .admin-nav { flex-wrap: wrap; overflow: visible; } }
 @media (max-width: 639px) { .admin-nav-btn, .route-nav-btn { padding: 9px 12px; font-size: 13px; } }
+
+/* ============================================================
+   v255 - Refinamiento SAP Fiori 3: shell bar, botones de 36px,
+   inputs con foco suave, modales, pills, scrollbars finos.
+   ============================================================ */
+body { font-family: "72", "72full", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif; }
+::selection { background: var(--primary-soft); }
+* { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
+*::-webkit-scrollbar-thumb:hover { background: var(--muted); border: 2px solid transparent; background-clip: padding-box; }
+
+.topbar { background: linear-gradient(90deg, #0854a0 0%, #0a6ed1 55%, #0b7ae0 100%); border-bottom: 3px solid rgba(8, 47, 92, .55); box-shadow: 0 2px 10px rgba(8, 47, 92, .28); }
+body.dark .topbar { background: linear-gradient(90deg, #0a1f38 0%, #0f2c4f 60%, #143a66 100%); border-bottom-color: #2f6fb3; box-shadow: 0 2px 10px rgba(0, 0, 0, .45); }
+.topbar .btn-light, .topbar .theme-toggle { border-color: rgba(255, 255, 255, .55); min-height: 34px; }
+.user-greeting { background: rgba(255, 255, 255, .12); }
+
+.btn { min-height: 36px; padding: 8px 16px; }
+.btn-small { min-height: 32px; padding: 5px 12px; }
+.btn-block { min-height: 42px; font-size: 14px; }
+.btn-primary { box-shadow: 0 1px 2px rgba(10, 110, 209, .28); }
+body.dark .btn-primary { box-shadow: 0 1px 2px rgba(0, 0, 0, .4); }
+.btn:focus-visible, .btn-back:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.btn-back { min-height: 32px; padding: 6px 12px; }
+
+input, select, textarea { padding: 8px 12px; min-height: 40px; }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px var(--focus); }
+.pin-wrap input { min-height: 44px; font-size: 16px; }
+
+.label { color: var(--muted); }
+.item { transition: border-color .15s ease, box-shadow .15s ease; }
+.item:hover { border-color: var(--border-strong); box-shadow: var(--shadow); }
+.pill { border-radius: 999px; padding: 4px 12px; }
+.badge { border-radius: 999px; padding: 3px 10px; }
+
+.msg { border-left: 4px solid var(--border-strong); }
+.msg.ok { border-left-color: var(--success); }
+.msg.err { border-left-color: var(--danger); }
+.msg.muted { background: var(--bg-subtle); }
+
+.admin-table th { background: var(--bg-subtle); color: var(--muted); }
+.admin-table td { padding: 9px 12px; }
+
+.modal-backdrop { background: rgba(13, 26, 38, .55); backdrop-filter: blur(2px); }
+.modal-panel { border-radius: 10px; box-shadow: var(--shadow-lg); border: 1px solid var(--border); }
+.modal-head { padding: 12px 20px; }
+
+#view-login .card { border-top: 4px solid var(--primary); border-radius: 10px; box-shadow: 0 10px 30px rgba(16, 24, 40, .16); }
+#view-login h1 { font-size: 22px; }
