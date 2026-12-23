@@ -24,11 +24,11 @@ const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
 app.use(cors({ origin: process.env.CORS_ORIGIN || '*', exposedHeaders: ['Content-Disposition', 'Content-Type', 'Content-Length'] }));
-// Cabeceras de seguridad en toda respuesta de la API
+// Cabeceras de seguridad en toda respuesta de la API.
+// OJO: X-Content-Type-Options/X-Frame-Options/Referrer-Policy ya los pone nginx en todas las rutas
+// (incl. /api): si Express tambien los emite, el cliente recibe valores duplicados (DENY,DENY).
+// Aqui solo va Cache-Control, que nginx no define para /api.
 app.use((req, res, next) => {
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'DENY');
-  res.setHeader('Referrer-Policy', 'same-origin');
   res.setHeader('Cache-Control', 'no-store');
   next();
 });
