@@ -693,6 +693,15 @@
             </div>
           </div>
 
+          <button type="button" class="btn detalle-pedido-btn" id="btn-toggle-detalle-pedido" aria-expanded="false">
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M1.5 8S3.9 3.5 8 3.5 14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8Z" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="8" r="2.1" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
+            <span>Ver detalle del pedido</span>
+            <svg class="det-chev" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div id="detalle-pedido-top" class="card list hidden" style="margin-top:8px">
+            <div id="detail-agregados-breakdown-top"></div>
+          </div>
+
           <div id="debt-permission-msg" class="debt-alert err hidden"></div>
 
           <div class="detail-cols">
@@ -847,25 +856,10 @@
                   </div>
                 </div>
               </div>
-            </div>
 
-            <div class="detail-col">
-              <div class="card hidden" id="cobro-resumen-card">
-                <h3>Resumen del cobro</h3>
-                <div class="muted small" style="margin-bottom:4px">A cobrar en esta visita: <strong id="resumen-plan-count">0</strong> deuda(s)/cuota(s) · <strong id="resumen-plan-total">S/ 0.00</strong></div>
-                <div id="resumen-plan" class="resumen-plan"></div>
-                <div class="muted small" style="margin:6px 0 0">Métodos ingresados: <span id="resumen-metodos">S/ 0.00</span></div>
-                <div class="calc" style="margin-top:8px">
-                  <div>Deuda total del cliente: <strong id="resumen-deuda-total">S/ 0.00</strong></div>
-                  <div>Total a abonar: <strong id="resumen-abonar">S/ 0.00</strong></div>
-                  <div>Total ingresado: <strong id="resumen-ingresado">S/ 0.00</strong></div>
-                  <div>Falta por cuadrar: <strong id="resumen-falta">S/ 0.00</strong></div>
-                  <div id="resumen-vuelto-wrap" class="hidden text-success">Cambio a devolver: <strong id="resumen-vuelto">S/ 0.00</strong></div>
-                </div>
-                <p class="muted small" style="margin:8px 0 0">Las casillas eligen qué deudas o cuotas cobrar; el monto que ingreses se reparte entre ellas (más antiguas primero) y puedes ajustar cada una a mano.</p>
-              </div>
+              <!-- Al final del flujo: se llena al entregar o cerrar el pedido -->
               <div class="card" id="obs-card">
-                <h3>Observaciones y estado</h3>
+                <h3>Cierre · Observaciones y estado</h3>
                 <label for="estado-entrega">Estado de entrega</label>
                 <select id="estado-entrega">
                   <option value="PENDIENTE">Pendiente</option>
@@ -883,7 +877,23 @@
                 <label for="observacion" class="mt">Observación / motivo</label>
                 <textarea id="observacion" rows="3" placeholder="Escribe una observación... (obligatoria si reprogramas o rechazan)"></textarea>
               </div>
+            </div>
 
+            <div class="detail-col">
+              <div class="card hidden" id="cobro-resumen-card">
+                <h3>Resumen del cobro</h3>
+                <div class="muted small" style="margin-bottom:4px">A cobrar en esta visita: <strong id="resumen-plan-count">0</strong> deuda(s)/cuota(s) · <strong id="resumen-plan-total">S/ 0.00</strong></div>
+                <div id="resumen-plan" class="resumen-plan"></div>
+                <div class="muted small" style="margin:6px 0 0">Métodos ingresados: <span id="resumen-metodos">S/ 0.00</span></div>
+                <div class="calc" style="margin-top:8px">
+                  <div>Deuda total del cliente: <strong id="resumen-deuda-total">S/ 0.00</strong></div>
+                  <div>Total a abonar: <strong id="resumen-abonar">S/ 0.00</strong></div>
+                  <div>Total ingresado: <strong id="resumen-ingresado">S/ 0.00</strong></div>
+                  <div>Falta por cuadrar: <strong id="resumen-falta">S/ 0.00</strong></div>
+                  <div id="resumen-vuelto-wrap" class="hidden text-success">Cambio a devolver: <strong id="resumen-vuelto">S/ 0.00</strong></div>
+                </div>
+                <p class="muted small" style="margin:8px 0 0">Las casillas eligen qué deudas o cuotas cobrar; el monto que ingreses se reparte entre ellas (más antiguas primero) y puedes ajustar cada una a mano.</p>
+              </div>
               <div class="card" id="agregados-card">
                 <div class="detail-head" style="margin-bottom:0">
                   <h3 style="margin:0">Pedido / Agregados (Admin)</h3>

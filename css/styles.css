@@ -1171,3 +1171,11 @@ body.dark .cobro-paso-n { color: #0c1b2a; }
 body.dark .metodo-chip.active { color: #0c1b2a; }
 .metodos-grid { display: flex; flex-wrap: wrap; gap: 10px; }
 .metodos-grid > * { flex: 1 1 180px; min-width: 0; }
+
+/* ===== v251: detalle del pedido arriba, desglosable y llamativo ===== */
+.detalle-pedido-btn { width: 100%; display: flex; align-items: center; gap: 8px; justify-content: flex-start; margin: 10px 0 0; background: var(--primary-soft); border: 1px solid var(--primary); color: var(--primary-dark); font-weight: 700; }
+.detalle-pedido-btn:hover:not(:disabled) { background: var(--primary); border-color: var(--primary-dark); color: #fff; }
+.detalle-pedido-btn .det-chev { margin-left: auto; transition: transform .15s ease; }
+.detalle-pedido-btn.abierto .det-chev { transform: rotate(180deg); }
+body.dark .detalle-pedido-btn { background: #1d3a57; color: #cfe6ff; border-color: #6fb2f5; }
+body.dark .detalle-pedido-btn:hover:not(:disabled) { background: #0a6ed1; color: #fff; }

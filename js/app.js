@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v250";
+  const APP_VERSION = "v251";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -762,8 +762,8 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     tog("detail-estado-wrap", isDebtMode);
     const agCard = qs("#agregados-card"); if (agCard) agCard.classList.toggle("hidden", isDebtMode || !!state.current?.esSoloCobro || !state.isAdmin);
     const agRead = qs("#detail-agregados-readonly");
-    // El desglose (original + agregados + totales) se ve siempre en un pedido normal del repartidor, aunque no tenga agregados
-    if (agRead) agRead.classList.toggle("hidden", isDebtMode || !!state.current?.esSoloCobro || !!state.isAdmin);
+    // El desglose vive arriba, en su botón desglosable (esta tarjeta antigua ya no se usa)
+    if (agRead) agRead.classList.add("hidden");
     if (isDebtMode || state.current?.esSoloCobro || noEntrega) qs("#ajuste-wrap")?.classList.add("hidden");
     tog("reprogramacion-wrap", isDebtMode || est !== "REPROGRAMADO");
     const fr = qs("#fecha-reprogramacion");
@@ -841,6 +841,11 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     const otrasChk = qs("#cd-incluir-otras"); if (otrasChk) otrasChk.checked = false;
     resetMetodoChips();
     resetOpcionesPago();
+    // El detalle del pedido arranca plegado y el cobro de deudas oculto hasta saber si hay algo que cobrar
+    const detTop = qs("#detalle-pedido-top"); if (detTop) detTop.classList.add("hidden");
+    const bDet = qs("#btn-toggle-detalle-pedido");
+    if (bDet) { bDet.setAttribute("aria-expanded", "false"); bDet.classList.remove("abierto"); const s = bDet.querySelector("span"); if (s) s.textContent = "Ver detalle del pedido"; }
+    qs("#cobro-deuda-card")?.classList.add("hidden");
     state.returnTo = from;
     const dc=qs("#detail-cliente"); if(dc) dc.textContent = e.cliente || "(Sin cliente)";
     const dm=qs("#detail-meta"); if(dm) {
@@ -1077,6 +1082,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       + (otrasCuotas.length ? `<div class="cobro-otras hidden">${grupos(otrasCuotas).map(htmlGrupo).join("")}</div>` : "");
     bind(list);
     updateCalcs();
+    actualizarVisibilidadCobro();
   }
 
   function autoAllocateDebts() {
@@ -1119,6 +1125,17 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     const destino = String(qs("#cd-destino-abono")?.value || "AUTO").toUpperCase();
     if (destino === "PREVENTA") { autoPv.forEach(repartir); autoDeu.forEach(repartir); }
     else { autoDeu.forEach(repartir); autoPv.forEach(repartir); }
+  }
+
+  // La tarjeta de cobro de deudas solo existe si hay algo que cobrar o un cobro asignado a la visita
+  function actualizarVisibilidadCobro() {
+    const card = qs("#cobro-deuda-card"); if (!card) return;
+    if (state.returnTo === "deudores") { card.classList.remove("hidden"); return; }
+    const hayFilas = !!qs("#cobro-deudas-list .debt-row");
+    const hayCuotas = !!qs("#cobro-pv-detail-list .cdpv-monto");
+    const plan = Array.isArray(state.current?.idsCobro) ? state.current.idsCobro.filter(Boolean) : [];
+    const tienePlan = plan.length > 0 || !!String(state.current?.idDeudaCobro || "").trim();
+    card.classList.toggle("hidden", !(hayFilas || hayCuotas || (state.current?.esSoloCobro && tienePlan)));
   }
 
   function renderDebts(data) {
@@ -1220,6 +1237,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       + (otras.length ? `<div class="cobro-otras hidden"><div class="muted small mt">Otras deudas del cliente (${otras.length}):</div>${otras.map(filaDeuda).join("")}</div>` : "");
     bindDeuda(cobroList);
     updateCalcs();
+    actualizarVisibilidadCobro();
   }
 
 
@@ -1287,6 +1305,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     const html = rows.join("");
     const box = qs("#detail-agregados-breakdown"); if (box) box.innerHTML = html;
     const ro = qs("#detail-agregados-readonly-body"); if (ro) ro.innerHTML = html;
+    const top = qs("#detail-agregados-breakdown-top"); if (top) top.innerHTML = html;
   }
 
   function updateAgregadosTotals() {
@@ -7446,6 +7465,13 @@ qs('#adm-ne-save')?.addEventListener('click', async () => {
     _syncMetodosPago = initMetodoChips("p-metodos-chips", "p");
     _syncMetodosCobro = initMetodoChips("cd-metodos-chips", "cd");
     qs('#p-metodos-chips [data-metodo="credito"]')?.addEventListener("click", () => setTimeout(sincronizarCredito, 0));
+    qs("#btn-toggle-detalle-pedido")?.addEventListener("click", () => {
+      const box = qs("#detalle-pedido-top"); if (!box) return;
+      const abrir = box.classList.contains("hidden");
+      box.classList.toggle("hidden", !abrir);
+      const b = qs("#btn-toggle-detalle-pedido");
+      if (b) { b.setAttribute("aria-expanded", String(abrir)); b.classList.toggle("abierto", abrir); const s = b.querySelector("span"); if (s) s.textContent = abrir ? "Ocultar detalle del pedido" : "Ver detalle del pedido"; }
+    });
     qs("#btn-ajuste-toggle")?.addEventListener("click", () => {
       const w = qs("#ajuste-wrap"); if (!w) return;
       const abrir = w.classList.contains("hidden");
