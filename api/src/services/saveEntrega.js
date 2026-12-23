@@ -14,7 +14,10 @@ function ensureAssigned(route, user, { adminEdit=false } = {}) {
   if (estado === 'ANULADA') throw new Error('Esta ruta está anulada y no permite modificaciones.');
   if (adminEdit && String(user.rol||'').toUpperCase()==='ADMIN') return;
   if (estado === 'FINALIZADA' || estado === 'CERRADA') throw new Error('Esta ruta ya fue finalizada. No se pueden modificar cobros de entregas.');
-  if (toDateStr(route.FECHA) !== todayISO()) throw new Error('Solo se puede editar la ruta del día actual. Las rutas de otras fechas son solo de consulta.');
+  const fRutaG = toDateStr(route.FECHA);
+  if (fRutaG && fRutaG > todayISO()) throw new Error('Esta es una ruta de una fecha futura: aún no se puede editar.');
+  // Ruta ABIERTA de un dia anterior (no finalizada): sigue siendo trabajo pendiente de su repartidor
+  // asignado y se puede seguir editando hasta finalizarla. Las FINALIZADA/CERRADA ya se rechazaron arriba.
   const userId = String(user.id||'').trim();
   const routeUserId = String(route.ID_USUARIO||'').trim();
   const matchUser = userId && routeUserId && userId===routeUserId;

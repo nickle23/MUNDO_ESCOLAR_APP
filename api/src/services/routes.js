@@ -173,7 +173,41 @@ export async function getRouteToday(params) {
       ORDER BY CASE WHEN UPPER(r.ESTADO) IN ('FINALIZADA','CERRADA') THEN 1 ELSE 0 END, r.CREADO_EN ASC, r.ID_RUTA ASC
     `);
   const rows = rr.recordset || [];
-  if (!rows.length) return { ok: true, usuario: user, ruta: null, entregas: [], deudasPorCliente: {}, totales: null, rutasHoy: [], sinRuta: true, fecha };
+  if (!rows.length) {
+    // Sin ruta en la fecha pedida: en la carga inicial (permitirReciente) se muestra la ruta
+    // abierta mas reciente del repartidor (p. ej. la de ayer que quedo sin finalizar), para que
+    // el trabajo pendiente no quede invisible al dia siguiente. Solo aplica sin idRuta explicito.
+    const permitirReciente = requestedId ? false : (params.permitirReciente === true || params.permitirReciente === 'true' || params.permitirReciente === 1 || params.permitirReciente === '1');
+    if (permitirReciente) {
+      const soloAbiertas = user.puedeVerRutasAntiguas === false;
+      const fr = await pool.request()
+        .input('fecha', sql.Date, fecha)
+        .input('idUsuario', sql.NVarChar(50), user.id)
+        .input('conductor', sql.NVarChar(150), user.conductorHoja || user.nombre || '')
+        .query(`
+          SELECT TOP 1 r.*, ISNULL(e.TOTAL_ENTREGAS_CALC,0) AS TOTAL_ENTREGAS_CALC
+          FROM dbo.INDICE_RUTAS r
+          OUTER APPLY (SELECT COUNT(*) AS TOTAL_ENTREGAS_CALC FROM dbo.ENTREGAS WHERE ID_RUTA=r.ID_RUTA) e
+          WHERE r.FECHA < @fecha AND UPPER(r.ESTADO) <> 'ANULADA'
+            ${soloAbiertas ? "AND UPPER(ISNULL(r.ESTADO,'')) NOT IN ('FINALIZADA','CERRADA')" : ""}
+            AND (
+              (r.ID_USUARIO IS NOT NULL AND LTRIM(RTRIM(r.ID_USUARIO)) <> '' AND r.ID_USUARIO = @idUsuario)
+              OR ((r.ID_USUARIO IS NULL OR LTRIM(RTRIM(r.ID_USUARIO)) = '') AND UPPER(LTRIM(RTRIM(r.CONDUCTOR))) = UPPER(LTRIM(RTRIM(@conductor))))
+            )
+          ORDER BY CASE WHEN UPPER(r.ESTADO) IN ('FINALIZADA','CERRADA') THEN 1 ELSE 0 END, r.FECHA DESC, r.CREADO_EN DESC
+        `);
+      const frRow = (fr.recordset || [])[0];
+      if (frRow) {
+        await assertRouteAssigned(pool, frRow, user);
+        const payload = await getRoutePayloadByRow(pool, frRow, user);
+        payload.rutaReciente = true;
+        payload.fechaSolicitada = fecha;
+        payload.rutasHoy = [{ idRuta: String(frRow.ID_RUTA), fecha: toDateStr(frRow.FECHA), conductor: frRow.CONDUCTOR || '', idUsuario: String(frRow.ID_USUARIO || ''), hoja: frRow.HOJA || '', estado: String(frRow.ESTADO || ''), totalEntregas: Number(frRow.TOTAL_ENTREGAS_CALC ?? 0) }];
+        return payload;
+      }
+    }
+    return { ok: true, usuario: user, ruta: null, entregas: [], deudasPorCliente: {}, totales: null, rutasHoy: [], sinRuta: true, fecha };
+  }
   const rutasHoy = rows.map(r => ({
     idRuta: String(r.ID_RUTA),
     fecha: toDateStr(r.FECHA),

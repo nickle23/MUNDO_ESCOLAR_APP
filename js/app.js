@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v255";
+  const APP_VERSION = "v256";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina", OFICINA_TRANSFERENCIA: "por transferencia de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -222,7 +222,8 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
   }
 
   function isViewingHistory() {
-    return !!state.viewingHistory;
+    // La ruta reciente abierta (fallback de un dia anterior) NO es historial: es trabajo en vivo
+    return !!state.viewingHistory && !state.rutaRecienteActiva;
   }
 
   function setRouteSection(sec, { skipLoad = false } = {}) {
@@ -424,7 +425,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       }
     } catch (e) {}
     detenerSeguimiento();
-    state.session = null; state.route = null; state.entregas = []; state.current = null; state.debtsByClient = {}; state.deudores = []; state.puedeCobrarDeudas = false; state.puedeVerDeudas = true; state.sinPermisoDeudas = false; state.sinPermisoRuta = null; state.returnTo = "route"; state.debtBackTo = "deudores"; state.routeHistory = []; state.viewingHistory = false; state.activeRouteId = null; state.routeTotals = null; state.rutasHoy = []; state.autoventa = null;
+    state.session = null; state.route = null; state.entregas = []; state.current = null; state.debtsByClient = {}; state.deudores = []; state.puedeCobrarDeudas = false; state.puedeVerDeudas = true; state.sinPermisoDeudas = false; state.sinPermisoRuta = null; state.returnTo = "route"; state.debtBackTo = "deudores"; state.routeHistory = []; state.viewingHistory = false; state.rutaRecienteActiva = false; state.rutaRecienteFecha = null; state.activeRouteId = null; state.routeTotals = null; state.rutasHoy = []; state.autoventa = null;
     state.isAdmin = false; state.admin = { fecha: "", dashboard: null, deudas: [], movimientos: [], section: "dashboard", usuarios: [], vendedores: [], clientes: [] };
     state.cal = { rep: { cursor: todayISO().slice(0, 7), map: {} }, adm: { cursor: todayISO().slice(0, 7), map: {} } };
     closeAllModals();
@@ -451,6 +452,11 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     if (res.deudasPorCliente) state.debtsByClient = { ...state.debtsByClient, ...res.deudasPorCliente };
     state.activeRouteId = state.route ? state.route.idRuta : null;
     state.sinPermisoRuta = res.sinPermiso || null;
+    // Ruta reciente traida por fallback (abierta de un dia anterior): es trabajo vivo, no historial
+    const estRes = String(res.ruta?.estado || "").toUpperCase();
+    const esFinalizadaRes = estRes === "FINALIZADA" || estRes === "CERRADA";
+    if (res.rutaReciente && res.ruta) { state.rutaRecienteActiva = !esFinalizadaRes; state.rutaRecienteFecha = res.ruta.fecha || null; }
+    else if (!res.ruta || esFinalizadaRes || String(res.ruta?.fecha || "") !== String(state.rutaRecienteFecha || "")) { state.rutaRecienteActiva = false; state.rutaRecienteFecha = null; }
     const fRes = res.ruta?.fecha || res.fecha || null;
     if (fRes) { state.routeDate = fRes; const de=qs("#route-date"); if(de) de.value = fRes; try { localStorage.setItem("me_route_date", fRes); } catch (e) {} }
     else if (state.route?.fecha) { state.routeDate = state.route.fecha; const de=qs("#route-date"); if(de) de.value = state.route.fecha; }
@@ -496,6 +502,8 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
       const paramsReq = { pin: state.session.pin, fecha };
       if (opts.idRuta) paramsReq.idRuta = opts.idRuta;
       else if (state.activeRouteId && !opts.forceToday && !opts.fecha) paramsReq.idRuta = state.activeRouteId;
+      // Carga inicial (sin fecha explicita): si no hay ruta hoy, el servidor trae la abierta mas reciente
+      if (!opts.fecha && !opts.idRuta) paramsReq.permitirReciente = true;
       const res = await API.getRouteToday(paramsReq);
       if (!res || !res.ok) throw new Error(res && res.error || "No se pudo cargar la ruta.");
       if (res.ruta) saveRouteCache(res);
@@ -583,7 +591,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     const t = getRouteTotals();
     const finalizada = routeIsFinalizada();
     const viewing = isViewingHistory();
-    const isOldDate = String(state.route?.fecha || state.routeDate || todayISO()) !== String(todayISO());
+    const isOldDate = String(state.route?.fecha || state.routeDate || todayISO()) !== String(todayISO()) && !state.rutaRecienteActiva;
     const fRutaT = String(state.route?.fecha || state.routeDate || todayISO());
     const relFechaT = fRutaT < String(todayISO()) ? "anterior" : (fRutaT > String(todayISO()) ? "futura" : "hoy");
     box.classList.remove("hidden");
@@ -634,14 +642,15 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
 
     const finalizada = routeIsFinalizada();
     const viewingHistory = isViewingHistory();
-    const isOldDate = String(r?.fecha || state.routeDate || todayISO()) !== String(todayISO());
+    const isOldDate = String(r?.fecha || state.routeDate || todayISO()) !== String(todayISO()) && !state.rutaRecienteActiva;
     const fRutaR = String(r?.fecha || state.routeDate || todayISO());
     const relFecha = fRutaR < String(todayISO()) ? "anterior" : (fRutaR > String(todayISO()) ? "futura" : "hoy");
-    setText("subtitle", r ? (relFecha === "anterior" ? "Ruta de fecha anterior (solo lectura)" : relFecha === "futura" ? "Ruta de fecha futura (solo lectura)" : (finalizada ? "Ruta finalizada" : "Ruta del día")) : "Sin ruta para la fecha seleccionada");
+    setText("subtitle", r ? (state.rutaRecienteActiva ? "Ruta pendiente de un día anterior" : relFecha === "anterior" ? "Ruta de fecha anterior (solo lectura)" : relFecha === "futura" ? "Ruta de fecha futura (solo lectura)" : (finalizada ? "Ruta finalizada" : "Ruta del día")) : "Sin ruta para la fecha seleccionada");
 
     const st = qs("#route-status");
     if (st) {
-      if (relFecha === "anterior") st.textContent = "Estás viendo una ruta de una fecha anterior en modo solo consulta. No se pueden hacer modificaciones.";
+      if (state.rutaRecienteActiva && r) st.textContent = `Esta ruta quedó abierta del ${fmtFechaCorta(r.fecha)}. Puedes seguir trabajando en ella y finalizarla. Para ir a la ruta de hoy usa «Rutas de hoy».`;
+      else if (relFecha === "anterior") st.textContent = "Estás viendo una ruta de una fecha anterior en modo solo consulta. No se pueden hacer modificaciones.";
       else if (relFecha === "futura") st.textContent = "Estás viendo una ruta de una fecha futura en modo solo consulta. No se pueden hacer modificaciones.";
       else if (viewingHistory) st.textContent = "Estás viendo otra ruta en modo solo consulta. No se pueden hacer modificaciones.";
       else if (finalizada) st.textContent = "Ruta finalizada: ya no puedes modificar cobros de pedidos. Solo queda disponible la consulta/cobro de deudores (si estás autorizado).";
@@ -677,7 +686,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
   function renderList() {
     const finalizada = routeIsFinalizada();
     const viewingHistory = isViewingHistory();
-    const isOldDate = String(state.route?.fecha || state.routeDate || todayISO()) !== String(todayISO());
+    const isOldDate = String(state.route?.fecha || state.routeDate || todayISO()) !== String(todayISO()) && !state.rutaRecienteActiva;
     const qEl = qs("#f-q") || qs("#search");
     const estEl = qs("#f-estado");
     const q = ((qEl && qEl.value) || "").toLowerCase().trim();
@@ -692,7 +701,7 @@ const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EF
     const empty = qs("#route-empty");
     if (empty) {
       if (items.length === 0) {
-        empty.textContent = state.entregas.length === 0 ? "No se te asignaron pedidos para esta fecha." : "No hay resultados para tu búsqueda.";
+        empty.textContent = state.entregas.length === 0 ? "No se te asignaron pedidos para esta fecha. Si tu ruta fue otro día y quedó abierta, aparecerá sola al recargar." : "No hay resultados para tu búsqueda.";
         empty.classList.remove("hidden");
       } else {
         empty.classList.add("hidden");
