@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v261";
+  const APP_VERSION = "v262";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina", OFICINA_TRANSFERENCIA: "por transferencia de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -5562,8 +5562,7 @@ async function loadPreventas(opts = {}) {
     const grid = qs("#fecha-grid"); if (!grid) return;
     pvLlenarSelectsCal("fecha", _fechaMes);
     const [y, m] = _fechaMes.split("-").map(Number);
-    const lbl = qs("#fecha-label");
-    if (lbl) { const t = new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString("es-PE", { timeZone: "UTC", month: "long", year: "numeric" }); lbl.textContent = t.charAt(0).toUpperCase() + t.slice(1); }
+    // (la etiqueta con nombre de mes no existe como elemento: el mes se elige con los selects)
     const firstDow = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7;
     const diasMes = new Date(Date.UTC(y, m, 0)).getUTCDate();
     const val = _fechaTarget?.value || "", hoy = todayISO();
@@ -5613,8 +5612,7 @@ async function loadPreventas(opts = {}) {
     const grid = qs("#pv-cal-grid"); if (!grid) return;
     pvLlenarSelectsCal("pv-cal", state.pv.calMes || todayISO().slice(0, 7));
     const [y, m] = String(state.pv.calMes || todayISO().slice(0, 7)).split("-").map(Number);
-    const lbl = qs("#pv-cal-label");
-    if (lbl) { const t = new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString("es-PE", { timeZone: "UTC", month: "long", year: "numeric" }); lbl.textContent = t.charAt(0).toUpperCase() + t.slice(1); }
+    // (sin etiqueta de mes: mandan los selects de mes/anio)
     const firstDow = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7; // lunes primero, igual que el calendario de rutas
     const diasMes = new Date(Date.UTC(y, m, 0)).getUTCDate();
     const f = state.pv.filtro || {};
@@ -6867,8 +6865,7 @@ async function loadPreventas(opts = {}) {
     const sug = qs("#dm-suggestions"); if (sug) { sug.classList.add("hidden"); sug.innerHTML = ""; }
     // Cliente nuevo registrable aqui mismo (solo admin y cuando no viene un cliente fijo)
     const wrapN = qs("#dm-nuevo-wrap"); if (wrapN) wrapN.classList.toggle("hidden", !state.isAdmin || !!_dmClienteId);
-    qs("#dm-nuevo")?.classList.add("hidden");
-    ["dm-nc-nombre", "dm-nc-dni", "dm-nc-tel", "dm-nc-dir", "dm-nc-zona"].forEach(id => { const el = qs("#" + id); if (el) el.value = ""; });
+    // (el cliente nuevo se registra con el modalito de alta rapida; no hay campos dm-nc-* en el HTML)
     // Vendedor responsable: se guarda con la deuda (según su fecha de origen) y se preselecciona el del cliente
     await llenarSelectVendedores("dm-vendedor");
     if (_dmClienteId) {
@@ -7139,6 +7136,16 @@ async function loadPreventas(opts = {}) {
         const esNumerico = String(el.type || '').toLowerCase() === 'number' || el.inputMode === 'decimal' || el.inputMode === 'numeric';
         if (!esNumerico) return;
         if (/^0+(\.0+)?$/.test(String(el.value || '').trim())) el.value = '';
+      } catch (err) {}
+    });
+    // DNI/RUC: solo digitos, maximo 11. Lo pegado con espacios/guiones/letras se limpia al instante
+    // para que ningun caracter extra exista y los numeros nunca queden escondidos.
+    document.addEventListener('input', (e) => {
+      try {
+        const el = e.target;
+        if (!el || el.tagName !== 'INPUT' || !/dni$/i.test(el.id || '')) return;
+        const limpio = String(el.value || '').replace(/\D/g, '').slice(0, 11);
+        if (el.value !== limpio) el.value = limpio;
       } catch (err) {}
     });
 

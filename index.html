@@ -447,7 +447,7 @@
             <div class="form-section-title">Datos del cliente</div>
             <div class="form-grid">
               <div class="span2"><label for="adm-c-nombre">Nombre completo *</label><input id="adm-c-nombre" placeholder="Ej: María Fernández" /></div>
-              <div><label for="adm-c-dni">DNI/RUC *</label><div class="dni-field"><input id="adm-c-dni" inputmode="numeric" maxlength="15" placeholder="DNI 8 / RUC 11" /><button class="btn btn-light btn-small" type="button" data-dni-cero="adm-c-dni" title="Rellenar con 00000000 si aún no tienes el DNI/RUC">Sin DNI</button></div></div>
+              <div><label for="adm-c-dni">DNI/RUC *</label><div class="dni-field"><input id="adm-c-dni" inputmode="numeric" maxlength="11" placeholder="DNI 8 / RUC 11" autocomplete="off" /><button class="btn btn-light btn-small" type="button" data-dni-cero="adm-c-dni" title="Rellenar con 00000000 si aún no tienes el DNI/RUC">Sin DNI</button></div></div>
               <div><label for="adm-c-zona">Zona / barrio</label><input id="adm-c-zona" placeholder="Ej: San Juan" /></div>
               <div><label for="adm-c-cumple">Cumpleaños</label><input id="adm-c-cumple" type="date" /></div>
               <div><label for="adm-c-vendedor">Vendedor asignado</label><select id="adm-c-vendedor"><option value="">Sin vendedor</option></select>
@@ -487,7 +487,7 @@
             <div class="form-section-title">Datos del usuario</div>
             <div class="form-grid">
               <div class="span2"><label for="adm-u-nombre">Nombre completo *</label><input id="adm-u-nombre" placeholder="Ej: Juan Pérez" /></div>
-              <div><label for="adm-u-dni">DNI/RUC *</label><div class="dni-field"><input id="adm-u-dni" inputmode="numeric" maxlength="15" placeholder="DNI 8 / RUC 11" /><button class="btn btn-light btn-small" type="button" data-dni-cero="adm-u-dni" title="Rellenar con 00000000 si aún no tienes el DNI/RUC">Sin DNI</button></div></div>
+              <div><label for="adm-u-dni">DNI/RUC *</label><div class="dni-field"><input id="adm-u-dni" inputmode="numeric" maxlength="11" placeholder="DNI 8 / RUC 11" autocomplete="off" /><button class="btn btn-light btn-small" type="button" data-dni-cero="adm-u-dni" title="Rellenar con 00000000 si aún no tienes el DNI/RUC">Sin DNI</button></div></div>
               <div><label for="adm-u-conductor">Nombre en hoja / ruta</label><input id="adm-u-conductor" placeholder="Si está vacío, se usa el nombre" /></div>
               <div><label for="adm-u-pin">PIN de acceso *</label><input id="adm-u-pin" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Ej: 1234 o clave con letras" /><p class="muted small" style="margin:4px 0 0">PIN único por usuario: no puede repetirse entre cuentas. Puede tener números, letras y símbolos.</p></div>
               <div><label for="adm-u-rol">Rol</label><select id="adm-u-rol"><option value="REPARTIDOR">Repartidor</option><option value="ADMIN">Administrador</option></select></div>
@@ -547,7 +547,7 @@
             <div class="form-section-title">Datos del vendedor</div>
             <div class="form-grid">
               <div class="span2"><label for="adm-v-nombre">Nombre *</label><input id="adm-v-nombre" placeholder="Ej: Carlos Rojas" /></div>
-              <div><label for="adm-v-dni">DNI/RUC *</label><div class="dni-field"><input id="adm-v-dni" inputmode="numeric" maxlength="15" placeholder="DNI 8 / RUC 11" /><button class="btn btn-light btn-small" type="button" data-dni-cero="adm-v-dni" title="Rellenar con 00000000 si aún no tienes el DNI/RUC">Sin DNI</button></div></div>
+              <div><label for="adm-v-dni">DNI/RUC *</label><div class="dni-field"><input id="adm-v-dni" inputmode="numeric" maxlength="11" placeholder="DNI 8 / RUC 11" autocomplete="off" /><button class="btn btn-light btn-small" type="button" data-dni-cero="adm-v-dni" title="Rellenar con 00000000 si aún no tienes el DNI/RUC">Sin DNI</button></div></div>
               <div><label for="adm-v-cumple">Cumpleaños</label><input id="adm-v-cumple" type="date" /></div>
               <div><label for="adm-v-activo">Estado</label><select id="adm-v-activo"><option value="1">Activo</option><option value="0">Inactivo</option></select></div>
               <div><label for="adm-v-id">ID (opcional)</label><input id="adm-v-id" placeholder="Automático" /></div>
@@ -584,7 +584,7 @@
             <div class="form-section-title">Datos del empleado</div>
             <div class="form-grid">
               <div class="span2"><label for="adm-e-nombre">Nombre completo *</label><input id="adm-e-nombre" placeholder="Ej: María Fernández" /></div>
-              <div><label for="adm-e-dni">DNI/RUC *</label><div class="dni-field"><input id="adm-e-dni" inputmode="numeric" maxlength="15" placeholder="DNI 8 / RUC 11" /><button class="btn btn-light btn-small" type="button" data-dni-cero="adm-e-dni" title="Rellenar con 00000000 si aún no tienes el DNI/RUC">Sin DNI</button></div></div>
+              <div><label for="adm-e-dni">DNI/RUC *</label><div class="dni-field"><input id="adm-e-dni" inputmode="numeric" maxlength="11" placeholder="DNI 8 / RUC 11" autocomplete="off" /><button class="btn btn-light btn-small" type="button" data-dni-cero="adm-e-dni" title="Rellenar con 00000000 si aún no tienes el DNI/RUC">Sin DNI</button></div></div>
               <div><label for="adm-e-fing">Fecha de ingreso</label><input id="adm-e-fing" type="date" /></div>
               <div><label for="adm-e-cargo">Cargo</label><input id="adm-e-cargo" placeholder="Ej: Repartidor, almacén…" /></div>
               <div><label for="adm-e-jornada">Jornada</label><select id="adm-e-jornada"><option value="Completa">Completa</option><option value="Media jornada">Media jornada</option><option value="Por turnos">Por turnos</option><option value="Otra">Otra</option></select></div>
@@ -636,7 +636,7 @@
               </div>
               <div class="form-grid">
                 <div class="span2"><label for="adm-qc-nombre">Nombre *</label><div class="ar-search-wrap"><input id="adm-qc-nombre" placeholder="Nombre del cliente" autocomplete="off" /><div id="adm-qc-suggestions" class="ar-suggestions hidden"></div></div></div>
-                <div><label for="adm-qc-dni">DNI/RUC *</label><div class="dni-field"><input id="adm-qc-dni" inputmode="numeric" maxlength="15" placeholder="DNI 8 / RUC 11" /><button class="btn btn-light btn-small" type="button" data-dni-cero="adm-qc-dni" title="Rellenar con 00000000 si aún no tienes el DNI/RUC">Sin DNI</button></div></div>
+                <div><label for="adm-qc-dni">DNI/RUC *</label><div class="dni-field"><input id="adm-qc-dni" inputmode="numeric" maxlength="11" placeholder="DNI 8 / RUC 11" autocomplete="off" /><button class="btn btn-light btn-small" type="button" data-dni-cero="adm-qc-dni" title="Rellenar con 00000000 si aún no tienes el DNI/RUC">Sin DNI</button></div></div>
                 <div><label for="adm-qc-tel">Teléfono</label><input id="adm-qc-tel" placeholder="Opcional" /></div>
                 <div class="span2"><label for="adm-qc-dir">Dirección</label><input id="adm-qc-dir" placeholder="Dirección de entrega" /></div>
                 <div><label for="adm-qc-zona">Zona</label><input id="adm-qc-zona" placeholder="Zona o barrio" /></div>
@@ -1375,7 +1375,7 @@
       <div class="modal-body">
         <div class="form-grid">
           <div class="span2"><label for="alta-c-nombre">Nombre completo *</label><input id="alta-c-nombre" placeholder="Ej: María Fernández" /></div>
-          <div><label for="alta-c-dni">DNI/RUC *</label><div class="dni-field"><input id="alta-c-dni" inputmode="numeric" maxlength="15" placeholder="DNI 8 / RUC 11" /><button class="btn btn-light btn-small" type="button" data-dni-cero="alta-c-dni">Sin DNI</button></div></div>
+          <div><label for="alta-c-dni">DNI/RUC *</label><div class="dni-field"><input id="alta-c-dni" inputmode="numeric" maxlength="11" placeholder="DNI 8 / RUC 11" autocomplete="off" /><button class="btn btn-light btn-small" type="button" data-dni-cero="alta-c-dni">Sin DNI</button></div></div>
           <div><label for="alta-c-tel">Teléfono</label><input id="alta-c-tel" placeholder="Opcional" /></div>
           <div class="span2"><label for="alta-c-dir">Dirección</label><input id="alta-c-dir" placeholder="Opcional" /></div>
           <div><label for="alta-c-zona">Zona / barrio</label><input id="alta-c-zona" placeholder="Opcional" /></div>
@@ -1401,7 +1401,7 @@
       <div class="modal-body">
         <div class="form-grid">
           <div class="span2"><label for="alta-v-nombre">Nombre *</label><input id="alta-v-nombre" placeholder="Ej: Carlos Rojas" /></div>
-          <div><label for="alta-v-dni">DNI/RUC *</label><div class="dni-field"><input id="alta-v-dni" inputmode="numeric" maxlength="15" placeholder="DNI 8 / RUC 11" /><button class="btn btn-light btn-small" type="button" data-dni-cero="alta-v-dni">Sin DNI</button></div></div>
+          <div><label for="alta-v-dni">DNI/RUC *</label><div class="dni-field"><input id="alta-v-dni" inputmode="numeric" maxlength="11" placeholder="DNI 8 / RUC 11" autocomplete="off" /><button class="btn btn-light btn-small" type="button" data-dni-cero="alta-v-dni">Sin DNI</button></div></div>
           <div><label for="alta-v-tel">Teléfono</label><input id="alta-v-tel" placeholder="Opcional" /></div>
         </div>
         <div id="alta-v-msg" class="msg"></div>
@@ -1426,7 +1426,7 @@
         <div class="form-grid">
           <div class="span2"><label for="alta-u-nombre">Nombre completo *</label><input id="alta-u-nombre" placeholder="Ej: Juan Pérez" /></div>
           <div><label for="alta-u-pin">PIN de acceso *</label><input id="alta-u-pin" type="text" autocomplete="off" placeholder="Ej: 1234" /></div>
-          <div><label for="alta-u-dni">DNI/RUC *</label><div class="dni-field"><input id="alta-u-dni" inputmode="numeric" maxlength="15" placeholder="DNI 8 / RUC 11" /><button class="btn btn-light btn-small" type="button" data-dni-cero="alta-u-dni">Sin DNI</button></div></div>
+          <div><label for="alta-u-dni">DNI/RUC *</label><div class="dni-field"><input id="alta-u-dni" inputmode="numeric" maxlength="11" placeholder="DNI 8 / RUC 11" autocomplete="off" /><button class="btn btn-light btn-small" type="button" data-dni-cero="alta-u-dni">Sin DNI</button></div></div>
           <div><label for="alta-u-tel">Teléfono</label><input id="alta-u-tel" placeholder="Opcional" /></div>
         </div>
         <div id="alta-u-msg" class="msg"></div>
