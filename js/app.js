@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v263";
+  const APP_VERSION = "v264";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina", OFICINA_TRANSFERENCIA: "por transferencia de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -7833,12 +7833,29 @@ async function loadPreventas(opts = {}) {
     ["btn-add-agregado","btn-add-agregado-bottom"].forEach(id => { const b = qs("#"+id); if (b) b.addEventListener("click", () => { addAgregadoRow({}, (qsa(".ag-row").length+1), { focus: true }); updateAgregadosTotals(); }); });
     ["ag-base-bultos","ag-base-monto"].forEach(id => { const el=qs("#"+id); if (el) el.addEventListener("input", updateAgregadosTotals); });
 
-    // Nueva version SIN cerrar/recargar de sorpresa: el SW se descarga solo en segundo plano y
-    // esta pagina NUNCA se recarga sola (una recarga en la PWA instalada se ve como si la app se
-    // hubiera cerrado). Solo se muestra un aviso discreto con botones; al tocar "Actualizar ahora"
-    // recien ahi se recarga (protegido: una sola vez por version y nunca con datos sin guardar).
-    // Si el usuario no toca nada, la version nueva aplica igual en la proxima apertura natural.
+    // Actualizacion inteligente de version:
+    // - Si hay manipulacion/uso (toques, teclas, escritura, scroll, modal activo reciente o datos
+    //   sin guardar) NUNCA recarga: solo muestra el aviso y reintenta.
+    // - Si no hay manipulacion (30s sin actividad; 90s si hay un modal abierto), recarga sola una
+    //   vez por version nueva. Nunca recarga en segundo plano ni al volver a la app: al retomarla
+    //   el reloj de inactividad vuelve a cero y recien cuenta desde ahi.
+    // - El usuario tambien puede tocar "Actualizar ahora" (inmediato, salvo datos sin guardar)
+    //   o "Ahora no" (descarta esa version en esta sesion).
     let pendingReloadVersion = null;
+    let _ultimaActividad = Date.now();
+    const _marcarActividad = () => { _ultimaActividad = Date.now(); };
+    ["pointerdown", "keydown", "touchstart", "input", "change", "wheel", "scroll"].forEach(tn => window.addEventListener(tn, _marcarActividad, { passive: true }));
+    const puedeRecargarAuto = () => {
+      try {
+        if (document.visibilityState !== "visible") return false; // en segundo plano, jamas
+        if (_modalesSucios && _modalesSucios.size) return false; // datos sin guardar: jamas recargar encima
+        const saveBtn = qs("#btn-save"); if (saveBtn && saveBtn.disabled && saveBtn.textContent.includes("Guardando")) return false;
+        if (document.querySelector("#loading:not(.hidden)")) return false;
+        const inactivoMs = Date.now() - _ultimaActividad;
+        if (anyModalOpen()) return inactivoMs >= 90000; // modal abierto: exige 90s sin tocar nada
+        return inactivoMs >= 30000; // sin manipulacion hace 30s (aunque quede un campo enfocado)
+      } catch (e) { return false; }
+    };
     const mostrarBannerVersion = (ver) => {
       const b = qs("#update-banner"); if (!b) return;
       pendingReloadVersion = ver;
@@ -7866,10 +7883,12 @@ async function loadPreventas(opts = {}) {
           let yaIntentado = "", descartada = "";
           try { yaIntentado = sessionStorage.getItem("me_reload_for_version") || ""; descartada = sessionStorage.getItem("me_update_dismissed") || ""; } catch (e) {}
           if (yaIntentado === res.version || descartada === res.version) { pendingReloadVersion = null; ocultarBannerVersion(); return; }
-          // Sin recarga automatica: solo aviso. El SW ya se actualizo solo en segundo plano y la
-          // pagina sigue en la version actual hasta que el usuario toque Actualizar (o reabra la app).
+          // Aviso + recarga automatica SOLO si no hay manipulacion (ver puedeRecargarAuto).
+          // El SW ya se actualizo solo en segundo plano; esta pagina sigue en la version actual
+          // mientras el usuario este usando el sistema.
           if (pendingReloadVersion !== res.version) mostrarBannerVersion(res.version);
           else pendingReloadVersion = res.version;
+          if (puedeRecargarAuto()) { pendingReloadVersion = null; reloadOnce(res.version); }
         } else if (res && res.ok) {
           pendingReloadVersion = null; ocultarBannerVersion();
         }
@@ -7877,9 +7896,10 @@ async function loadPreventas(opts = {}) {
     };
     checkAppVersion();
     setInterval(checkAppVersion, 60 * 1000);
-    window.addEventListener("focus", checkAppVersion);
-    window.addEventListener("pageshow", () => checkAppVersion());
-    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkAppVersion(); });
+    setInterval(() => { if (pendingReloadVersion) checkAppVersion(); }, 10000);
+    window.addEventListener("focus", () => { _marcarActividad(); checkAppVersion(); });
+    window.addEventListener("pageshow", () => { _marcarActividad(); checkAppVersion(); });
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { _marcarActividad(); checkAppVersion(); } });
     qs("#btn-update-now")?.addEventListener("click", () => {
       const ver = pendingReloadVersion; if (!ver) return;
       try { if (_modalesSucios && _modalesSucios.size) { toast("Guarda o cierra primero el formulario abierto y luego toca Actualizar.", 5000); return; } } catch (e) {}
@@ -7887,6 +7907,7 @@ async function loadPreventas(opts = {}) {
     });
     qs("#btn-update-later")?.addEventListener("click", () => {
       try { if (pendingReloadVersion) sessionStorage.setItem("me_update_dismissed", pendingReloadVersion); } catch (e) {}
+      pendingReloadVersion = null;
       ocultarBannerVersion();
     });
     // (La sincronizacion en vivo de presencia/usuarios/dashboard la hace startLiveSync cada 10s)
