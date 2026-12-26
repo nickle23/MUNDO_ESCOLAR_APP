@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v260";
+  const APP_VERSION = "v261";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina", OFICINA_TRANSFERENCIA: "por transferencia de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -7831,15 +7831,22 @@ async function loadPreventas(opts = {}) {
     // - Solo una vez por version nueva (aunque el chequeo corra cada minuto, jamas entra en bucle).
     // - Mientras tanto avisa una sola vez y reintenta cada 15s hasta poder recargar en un momento seguro.
     let pendingReloadVersion = null;
+    // Actividad real del usuario: sin toques/teclas por unos segundos = "no esta manipulando".
+    // (El foco residual en un campo o un modal abierto hace rato NO debe bloquear la actualizacion.)
+    let _ultimaActividad = Date.now();
+    const _marcarActividad = () => { _ultimaActividad = Date.now(); };
+    ["pointerdown", "keydown", "touchstart", "input", "change"].forEach(tn => window.addEventListener(tn, _marcarActividad, { passive: true }));
     const puedeRecargarYa = () => {
       try {
-        if (anyModalOpen()) return false;
-        const ae = document.activeElement;
-        if (ae && ["INPUT", "TEXTAREA", "SELECT"].includes(ae.tagName)) return false;
-        if (document.querySelector("#loading:not(.hidden)")) return false;
+        if (_modalesSucios && _modalesSucios.size) return false; // hay datos sin guardar: jamas recargar encima
         const saveBtn = qs("#btn-save"); if (saveBtn && saveBtn.disabled && saveBtn.textContent.includes("Guardando")) return false;
-      } catch (e) {}
-      return true;
+        if (document.querySelector("#loading:not(.hidden)")) return false;
+        const inactivoMs = Date.now() - _ultimaActividad;
+        if (anyModalOpen()) return inactivoMs >= 60000; // modal abierto pero sin tocarlo hace 1 minuto
+        const ae = document.activeElement;
+        if (ae && ["INPUT", "TEXTAREA", "SELECT"].includes(ae.tagName)) return inactivoMs >= 20000; // foco residual sin escribir hace 20s
+        return true;
+      } catch (e) { return true; }
     };
     const reloadOnce = (ver) => {
       try {
@@ -7864,7 +7871,7 @@ async function loadPreventas(opts = {}) {
           if (!puedeRecargarYa()) {
             if (pendingReloadVersion !== res.version) {
               pendingReloadVersion = res.version;
-              try { toast("Hay una nueva versión lista. Se aplicará sola cuando cierres lo que estás haciendo.", 5000); } catch (e) {}
+              try { toast("Hay una nueva versión lista. Se aplicará sola en cuanto dejes de tocar la pantalla unos segundos.", 5000); } catch (e) {}
             }
             return;
           }
@@ -7879,6 +7886,8 @@ async function loadPreventas(opts = {}) {
     setInterval(checkAppVersion, 60 * 1000);
     setInterval(() => { if (pendingReloadVersion) checkAppVersion(); }, 15000);
     window.addEventListener("focus", checkAppVersion);
+    window.addEventListener("pageshow", () => checkAppVersion());
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkAppVersion(); });
     // (La sincronizacion en vivo de presencia/usuarios/dashboard la hace startLiveSync cada 10s)
     // Año del pie: siempre el año actual del dispositivo (se actualiza solo al cambiar de año, sin recargar)
     function actualizarAnioFooter() {
