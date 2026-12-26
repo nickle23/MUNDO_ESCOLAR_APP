@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v259";
+  const APP_VERSION = "v260";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina", OFICINA_TRANSFERENCIA: "por transferencia de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -7128,6 +7128,19 @@ async function loadPreventas(opts = {}) {
         el.blur();
       }
     }, { passive: false });
+    // Campos numericos en cero (0 / 0.00): al darles clic o foco el cero se limpia, asi lo primero
+    // que se escribe entra limpio en vez de quedar delante ("02"). (select() no aplica en Chromium
+    // para type=number: selectionStart es null; limpiar el valor si funciona en todos los campos.)
+    // Aplica tambien a inputs creados despues (modales) por delegacion. Un campo vacio vale 0 al guardar.
+    document.addEventListener('focusin', (e) => {
+      try {
+        const el = e.target;
+        if (!el || el.tagName !== 'INPUT') return;
+        const esNumerico = String(el.type || '').toLowerCase() === 'number' || el.inputMode === 'decimal' || el.inputMode === 'numeric';
+        if (!esNumerico) return;
+        if (/^0+(\.0+)?$/.test(String(el.value || '').trim())) el.value = '';
+      } catch (err) {}
+    });
 
     const themeBtn = qs("#btn-theme"); if (themeBtn) themeBtn.addEventListener("click", () => applyTheme(document.body.classList.contains("dark") ? "light" : "dark"));
     qs("#btn-login").addEventListener("click", handleLogin);
