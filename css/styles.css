@@ -417,7 +417,7 @@ body.dark .modal-head { background: var(--card); border-bottom-color: var(--bord
 
 @media print { .topbar, .admin-nav, .route-nav, .noprint, .app-footer, #watermark, #content-shield, #minimized-bar { display:none !important; } body { background:#fff; } .card { box-shadow:none; border:1px solid #999; } }
 @media print {
-  .btn, .btn-back, .item-actions, .filters, .toolbar, .admin-date-actions, .form-actions, .detail-actions, .order-bar, .toast, .loading, #app-splash { display: none !important; }
+  .btn, .btn-back, .item-actions, .filters, .toolbar, .admin-date-actions, .form-actions, .detail-actions, .order-bar, .toast, .update-banner, .loading, #app-splash { display: none !important; }
   .card, .item, .debt-row, .history-item { break-inside: avoid; }
 }
 
@@ -1255,6 +1255,12 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--p
 /* v258: franja inteligente de la ruta del repartidor */
 .smart-strip { background: var(--primary-soft); border: 1px solid var(--border); border-left: 4px solid var(--primary); border-radius: var(--radius); padding: 9px 12px; font-size: 13px; font-weight: 600; color: var(--text-strong); margin-top: 8px; }
 .smart-strip.warn { border-left-color: var(--warning); background: var(--warning-soft); }
+
+/* v263: aviso de nueva version SIN recargar solo: el SW se actualiza en silencio y la pagina
+   nunca se recarga sin que el usuario toque "Actualizar ahora" (una recarga automatica en la
+   PWA instalada se ve como si la app/navegador se hubiera cerrado y vuelto a abrir). */
+.update-banner { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 130; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: center; background: var(--card); color: var(--text-strong); border: 1px solid var(--border-strong); border-left: 4px solid var(--primary); border-radius: 10px; box-shadow: var(--shadow-lg); padding: 10px 14px; font-size: 13px; font-weight: 600; max-width: calc(100vw - 24px); }
+.update-banner-actions { display: inline-flex; gap: 8px; flex-wrap: wrap; }
 
 /* v262: DNI/RUC jamas recortado: el boton baja de linea si el espacio no alcanza y el campo
    conserva un ancho minimo util para los 11 digitos, en cualquier modal o columna. */

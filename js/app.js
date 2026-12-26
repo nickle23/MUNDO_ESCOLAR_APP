@@ -1,7 +1,7 @@
 ﻿(function () {
   const { qs, qsa, showLoading, toast, money, num, esc, badgeEstado, todayISO } = window.UI;
   const API = window.API;
-  const APP_VERSION = "v262";
+  const APP_VERSION = "v263";
 // Medios con los que se entrega el vuelto (todos los metodos de pago + oficina); REPARTIDOR_EFECTIVO es el valor legado
 const VUELTO_VIA_LABEL = { EFECTIVO: "efectivo por el repartidor", REPARTIDOR_EFECTIVO: "efectivo por el repartidor", YAPE: "por Yape del repartidor", TRANSFERENCIA: "por transferencia del repartidor", OFICINA_YAPE: "vía Yape de oficina", OFICINA_EFECTIVO: "en efectivo de oficina", OFICINA_TRANSFERENCIA: "por transferencia de oficina" }; // Interno (desarrollo): debe coincidir con ping del API y con CACHE en sw.js; no se muestra en pantalla
 
@@ -7833,28 +7833,19 @@ async function loadPreventas(opts = {}) {
     ["btn-add-agregado","btn-add-agregado-bottom"].forEach(id => { const b = qs("#"+id); if (b) b.addEventListener("click", () => { addAgregadoRow({}, (qsa(".ag-row").length+1), { focus: true }); updateAgregadosTotals(); }); });
     ["ag-base-bultos","ag-base-monto"].forEach(id => { const el=qs("#"+id); if (el) el.addEventListener("input", updateAgregadosTotals); });
 
-    // Recarga por nueva version: AMABLE, nunca a mitad de una accion.
-    // - Solo recarga si estas libre (sin modal abierto, sin escribir en un campo y sin guardar en curso).
-    // - Solo una vez por version nueva (aunque el chequeo corra cada minuto, jamas entra en bucle).
-    // - Mientras tanto avisa una sola vez y reintenta cada 15s hasta poder recargar en un momento seguro.
+    // Nueva version SIN cerrar/recargar de sorpresa: el SW se descarga solo en segundo plano y
+    // esta pagina NUNCA se recarga sola (una recarga en la PWA instalada se ve como si la app se
+    // hubiera cerrado). Solo se muestra un aviso discreto con botones; al tocar "Actualizar ahora"
+    // recien ahi se recarga (protegido: una sola vez por version y nunca con datos sin guardar).
+    // Si el usuario no toca nada, la version nueva aplica igual en la proxima apertura natural.
     let pendingReloadVersion = null;
-    // Actividad real del usuario: sin toques/teclas por unos segundos = "no esta manipulando".
-    // (El foco residual en un campo o un modal abierto hace rato NO debe bloquear la actualizacion.)
-    let _ultimaActividad = Date.now();
-    const _marcarActividad = () => { _ultimaActividad = Date.now(); };
-    ["pointerdown", "keydown", "touchstart", "input", "change"].forEach(tn => window.addEventListener(tn, _marcarActividad, { passive: true }));
-    const puedeRecargarYa = () => {
-      try {
-        if (_modalesSucios && _modalesSucios.size) return false; // hay datos sin guardar: jamas recargar encima
-        const saveBtn = qs("#btn-save"); if (saveBtn && saveBtn.disabled && saveBtn.textContent.includes("Guardando")) return false;
-        if (document.querySelector("#loading:not(.hidden)")) return false;
-        const inactivoMs = Date.now() - _ultimaActividad;
-        if (anyModalOpen()) return inactivoMs >= 60000; // modal abierto pero sin tocarlo hace 1 minuto
-        const ae = document.activeElement;
-        if (ae && ["INPUT", "TEXTAREA", "SELECT"].includes(ae.tagName)) return inactivoMs >= 20000; // foco residual sin escribir hace 20s
-        return true;
-      } catch (e) { return true; }
+    const mostrarBannerVersion = (ver) => {
+      const b = qs("#update-banner"); if (!b) return;
+      pendingReloadVersion = ver;
+      const vEl = qs("#update-banner-ver"); if (vEl) vEl.textContent = ver ? `(${ver})` : "";
+      b.classList.remove("hidden");
     };
+    const ocultarBannerVersion = () => { const b = qs("#update-banner"); if (b) b.classList.add("hidden"); };
     const reloadOnce = (ver) => {
       try {
         const lastFor = sessionStorage.getItem("me_reload_for_version") || "";
@@ -7872,29 +7863,32 @@ async function loadPreventas(opts = {}) {
       try {
         const res = await API.ping();
         if (res && res.ok && res.version && res.version !== APP_VERSION) {
-          let yaIntentado = "";
-          try { yaIntentado = sessionStorage.getItem("me_reload_for_version") || ""; } catch (e) {}
-          if (yaIntentado === res.version) { pendingReloadVersion = null; return; }
-          if (!puedeRecargarYa()) {
-            if (pendingReloadVersion !== res.version) {
-              pendingReloadVersion = res.version;
-              try { toast("Hay una nueva versión lista. Se aplicará sola en cuanto dejes de tocar la pantalla unos segundos.", 5000); } catch (e) {}
-            }
-            return;
-          }
-          pendingReloadVersion = null;
-          reloadOnce(res.version);
+          let yaIntentado = "", descartada = "";
+          try { yaIntentado = sessionStorage.getItem("me_reload_for_version") || ""; descartada = sessionStorage.getItem("me_update_dismissed") || ""; } catch (e) {}
+          if (yaIntentado === res.version || descartada === res.version) { pendingReloadVersion = null; ocultarBannerVersion(); return; }
+          // Sin recarga automatica: solo aviso. El SW ya se actualizo solo en segundo plano y la
+          // pagina sigue en la version actual hasta que el usuario toque Actualizar (o reabra la app).
+          if (pendingReloadVersion !== res.version) mostrarBannerVersion(res.version);
+          else pendingReloadVersion = res.version;
         } else if (res && res.ok) {
-          pendingReloadVersion = null;
+          pendingReloadVersion = null; ocultarBannerVersion();
         }
       } catch (e) {}
     };
     checkAppVersion();
     setInterval(checkAppVersion, 60 * 1000);
-    setInterval(() => { if (pendingReloadVersion) checkAppVersion(); }, 15000);
     window.addEventListener("focus", checkAppVersion);
     window.addEventListener("pageshow", () => checkAppVersion());
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkAppVersion(); });
+    qs("#btn-update-now")?.addEventListener("click", () => {
+      const ver = pendingReloadVersion; if (!ver) return;
+      try { if (_modalesSucios && _modalesSucios.size) { toast("Guarda o cierra primero el formulario abierto y luego toca Actualizar.", 5000); return; } } catch (e) {}
+      reloadOnce(ver);
+    });
+    qs("#btn-update-later")?.addEventListener("click", () => {
+      try { if (pendingReloadVersion) sessionStorage.setItem("me_update_dismissed", pendingReloadVersion); } catch (e) {}
+      ocultarBannerVersion();
+    });
     // (La sincronizacion en vivo de presencia/usuarios/dashboard la hace startLiveSync cada 10s)
     // Año del pie: siempre el año actual del dispositivo (se actualiza solo al cambiar de año, sin recargar)
     function actualizarAnioFooter() {
